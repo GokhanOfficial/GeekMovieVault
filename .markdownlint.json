@@ -1,0 +1,33 @@
+{
+  "//": "markdownlint config. See https://github.com/DavidAnson/markdownlint",
+  "default": true,
+
+  "//MD012": "Multiple consecutive blank lines are used deliberately as section breaks in the README and the plans/ documents.",
+  "MD012": false,
+
+  "//MD013": "Long lines are allowed up to 120 chars; Markdown tables and endpoint lists are not worth wrapping.",
+  "MD013": {
+    "line_length": 120,
+    "code_blocks": false,
+    "tables": false
+  },
+
+  "//MD033": "The README embeds raw HTML (<img>, <br>, <details>) for the logo and collapsible notes.",
+  "MD033": false,
+
+  "//MD041": "The first line of a document must be a top-level heading.",
+  "MD041": true,
+
+  "//MD024": "Duplicate headings are legitimate in plans/ (repeated '## Notes' per section).",
+  "MD024": {
+    "siblings_only": true
+  },
+
+  "//MD034": "Bare URLs are used in probe/prose output samples.",
+  "MD034": false,
+
+  "//MD046": "Both indented and fenced code blocks are in use.",
+  "MD046": {
+    "style": "consistent"
+  }
+}

@@ -1,0 +1,173 @@
+# Repository-root build context exclusions.
+#
+# The two images in docker-compose.yml are built with `context: ./backend-go`
+# and `context: ./frontend`, so Docker reads the .dockerignore *inside those
+# directories* and this file does not apply to the current build. It is here
+# because:
+#
+#   1. Both services' own .dockerignore files say this in a comment: it is the
+#      thing standing between a build and .env plus the SQLite database if
+#      anyone ever widens a context to the repository root (to share one cache
+#      between the two images, or to add a CI build that runs from the top).
+#   2. `docker build .` at the root is a mistake someone will make, and without
+#      this file it would succeed and bake .env into a layer.
+#
+# Verified by building `COPY . /ctx` from this context and listing the result:
+# no .env, no *.db, no data/, no plans/, no node_modules.
+#
+# Note `../`-style patterns are deliberately absent — Docker only applies a
+# .dockerignore to the context directory, so they would silently never match.
+# A file named .dockerignore in the root of the context is the only thing that
+# works, and that is what this is.
+#
+# --- Read the `**/` prefixes, they are load-bearing --------------------------
+# A .dockerignore pattern is matched against the path relative to the context
+# root, one path segment at a time. `*.db` therefore matches `./geekmovie.db` and
+# nothing else: it does NOT match `backend-go/smoke.db`. Every rule that has to
+# hold at any depth is written `**/name` as well as `name`, because getting this
+# wrong fails silently — the build succeeds and ships the file.
+
+# --- Secrets ---------------------------------------------------------------
+# .env holds JWT_SECRET, ADMIN_PASSWORD and the upstream provider credentials.
+# Also .env.local and the editor swap/recovery files that shadow them.
+#
+# .env.example is excluded along with them and deliberately NOT re-included,
+# unlike the .dockerignore in backend-go/ and frontend/. Those two are read with
+# the directory as the context root, where a `!.env.example` negation behaves;
+# here `**/` needs at least one directory segment to match, so the negation
+# silently does nothing at the top level. Re-including it would also be pointless:
+# it is documentation, and neither Dockerfile COPYs it, so its absence from a
+# build context costs nothing and is one less file to reason about.
+.env
+**/.env
+.env.*
+**/.env.*
+*password*
+**/*password*
+*api-keys*
+**/*api-keys*
+*api_key*
+**/*api_key*
+pg-*url*
+**/pg-*url*
+postgres-config.json
+**/postgres-config.json
+**/*-swp
+**/*-swo
+**/*.tmp
+
+# --- Runtime data: user data, not source ------------------------------------
+# The SQLite database and its WAL sidecars. A copied .db without its -wal is
+# corrupt, so all three are excluded together.
+data/
+**/data/
+*.db
+**/*.db
+*.sqlite3
+**/*.sqlite3
+*.db-journal
+**/*.db-journal
+*.db-wal
+**/*.db-wal
+*.db-shm
+**/*.db-shm
+
+# --- VCS and tooling -------------------------------------------------------
+# .git and the editor/OS droppings can sit at any depth.
+.git
+**/.git
+.gitignore
+**/.gitignore
+.github
+**/.github
+.vscode
+**/.vscode
+.idea
+**/.idea
+*.swp
+*.swo
+*~
+**/*.swp
+**/*.swo
+**/*~
+.DS_Store
+**/.DS_Store
+Thumbs.db
+**/Thumbs.db
+
+# --- Build outputs and caches -----------------------------------------------
+# Rebuilt inside the image; shipping the host's copy would defeat the point of
+# a reproducible build and can be stale. The dist/ and coverage/ directories
+# are git-ignored, so they are the ones most likely to be sitting in a
+# developer's working tree at the moment they run a root-level build.
+node_modules
+**/node_modules
+dist
+**/dist
+build
+**/build
+coverage
+**/coverage
+.vite
+**/.vite
+htmlcov
+**/htmlcov
+*.log
+**/*.log
+npm-debug.log*
+**/npm-debug.log*
+yarn-debug.log*
+**/yarn-debug.log*
+yarn-error.log*
+**/yarn-error.log*
+
+# --- Documentation, plans, scratch ------------------------------------------
+# plans/ has carried real credentials in the past; it is git-ignored too, but
+# an ignore rule in .gitignore and one in .dockerignore are independent files
+# and either can be edited independently.
+plans/
+**/plans/
+demo-player/
+**/demo-player/
+*.md
+**/*.md
+!README.md
+!**/README.md
+
+# --- Local prototype / tooling material --------------------------------------
+backend/
+**/backend/
+__pycache__
+**/__pycache__
+*.py[cod]
+**/*.py[cod]
+.venv/
+**/.venv/
+venv/
+**/venv/
+.mypy_cache/
+**/.mypy_cache/
+.pyright/
+**/.pyright/
+coverage.out
+**/coverage.out
+golangci-lint*
+**/golangci-lint*
+
+# --- Provider sidecar --------------------------------------------------------
+# Exclude local sidecar runtime artifacts if building from repository root.
+#
+# sidecar/config.json is written by the service at startup and holds the TMDB
+# key in clear text. It is git-ignored, but .gitignore and .dockerignore are
+# independent files: without this line the key would still be packed into every
+# build context and shipped to the daemon, which is a place it has no reason to
+# be.
+#
+# sidecar/providers/ is a build artifact of the fetch stage; a copy in the
+# context would be thrown away by the Dockerfile's own COPY, but only after
+# travelling to the daemon, and a stale local copy is exactly the thing the
+# lock-file check exists to catch.
+sidecar/config.json
+**/sidecar/config.json
+sidecar/providers/
+**/sidecar/providers/

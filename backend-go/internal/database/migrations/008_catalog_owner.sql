@@ -1,0 +1,22 @@
+-- Migration 008: record which scraper owns a bundle catalogue.
+--
+-- A `via:"bundle"` catalogue exists only inside one `scrapers[]` entry of its
+-- manifest. Only that bundle's own `getCatalog()` can answer one, so the shelf
+-- builder has to call the sidecar's `POST /catalog` with the OWNER's namespaced
+-- key ("<manifest_id>-<provider_id>").
+--
+-- That key was not recoverable from the row before this column: catalogue ids
+-- (e.g. "provider_a_movies") carry no reliable relationship to the scraper id
+-- that declared them. The alternative — matching ids by prefix, or asking every
+-- scraper — would either guess or fan out across every bundle per shelf.
+--
+-- Empty for an `via:"http"` catalogue, which is served by the manifest's own root
+-- route and has no owner. That is why this is a plain TEXT default rather than a
+-- foreign key: there is nothing to point at for the HTTP case.
+--
+-- ADD COLUMN, not a table rebuild: every existing row stays valid, the primary key
+-- is untouched, and a database that already ran 007 gains the column with its
+-- rows intact. A rebuild would have to re-declare the three-column primary key and
+-- copy every row to add one nullable-in-practice string.
+
+ALTER TABLE manifest_catalogs ADD COLUMN owner TEXT NOT NULL DEFAULT '';

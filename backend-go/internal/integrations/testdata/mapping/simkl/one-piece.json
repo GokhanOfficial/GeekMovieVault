@@ -1,0 +1,27 @@
+{
+  "_synthetic": true,
+  "records": [
+    {
+      "ids": {
+        "simkl": 110,
+        "tmdb": "37854"
+      },
+      "episodes": [
+        {
+          "episode": 1000,
+          "tmdb": {
+            "season": 21,
+            "episode": 1000
+          }
+        },
+        {
+          "episode": 1001,
+          "tvdb": {
+            "season": 21,
+            "episode": 110
+          }
+        }
+      ]
+    }
+  ]
+}

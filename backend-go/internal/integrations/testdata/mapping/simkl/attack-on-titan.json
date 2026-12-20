@@ -1,0 +1,37 @@
+{
+  "_synthetic": true,
+  "records": [
+    {
+      "ids": {
+        "simkl": 120,
+        "tmdb": "1429",
+        "mal": "40028"
+      },
+      "episodes": [
+        {
+          "episode": 16,
+          "tmdb": {
+            "season": 4,
+            "episode": 16
+          }
+        }
+      ]
+    },
+    {
+      "ids": {
+        "simkl": 121,
+        "tmdb": "1429",
+        "mal": "48583"
+      },
+      "episodes": [
+        {
+          "episode": 1,
+          "tmdb": {
+            "season": 4,
+            "episode": 17
+          }
+        }
+      ]
+    }
+  ]
+}

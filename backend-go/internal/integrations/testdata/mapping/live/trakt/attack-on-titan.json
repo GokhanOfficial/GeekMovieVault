@@ -1,0 +1,22 @@
+{
+  "records": [
+    {
+      "ids": {
+        "tmdb": 1429,
+        "trakt": 1420
+      },
+      "episodes": [
+        {
+          "number_abs": 75,
+          "season": 4,
+          "number": 16
+        },
+        {
+          "number_abs": 76,
+          "season": 4,
+          "number": 17
+        }
+      ]
+    }
+  ]
+}

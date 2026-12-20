@@ -1,0 +1,12 @@
+version: "2"
+
+linters:
+  settings:
+    staticcheck:
+      # Keep the correctness and simplification checks from v1. Style checks
+      # and quick-fix suggestions are outside this CI gate.
+      checks: ["all", "-ST*", "-QF*"]
+  exclusions:
+    # This preset carries forward the v1 standard error-handling exceptions.
+    presets:
+      - std-error-handling

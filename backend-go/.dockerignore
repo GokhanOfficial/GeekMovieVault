@@ -1,0 +1,39 @@
+# Build context is ./backend-go (see docker-compose.yml and the CI docker job),
+# so these patterns only ever apply inside that directory. They are still worth
+# having: without this file the context carries the Makefile, the coverage
+# profile and every editor/OS droppings, and if anyone ever widens the context
+# to the repository root (to share one cache between the two images) this file
+# is the thing standing between them and .env plus the SQLite database.
+#
+# Note: `../`-style patterns are deliberately absent — Docker only applies
+# .dockerignore to the context directory, so they would silently never match.
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data: database, WAL sidecars, thumbnails
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Dockerfiles are passed to the builder out of band; shipping them in the
+# context only wastes bandwidth and creates a stale second copy in the image.
+Dockerfile*
+.dockerignore
+
+# Tooling and documentation
+Makefile
+*.md
+coverage.out
+golangci-lint*
+.vscode/
+.idea/
+
+# VCS
+.git
+.gitignore
+.github
