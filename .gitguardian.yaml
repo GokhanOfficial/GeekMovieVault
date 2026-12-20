@@ -1,0 +1,9 @@
+# GitGuardian / ggshield ayarları.
+# Testlerdeki sabit, sahte kimlik bilgisi yer tutucuları (gerçek değil).
+version: 2
+secret:
+  ignored_matches:
+    - name: SettingsPage.test.tsx sahte SIMKL client id
+      match: 2eac1fa4da2f010367076447aff3c617ba214e8faf38079e88f09866a9d26d0a
+    - name: SettingsPage.test.tsx sahte SIMKL client secret
+      match: 07ae4f83c868391107b2e9f183faaab6a814257f8e5481e5e764b925a97e1be8

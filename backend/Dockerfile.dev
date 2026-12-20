@@ -1,0 +1,8 @@
+# GeekMovieVault — CGO/SQLite derleme araçlarıyla hazırlanmış Go imajı.
+# Dockerfile'daki golang:1.25-alpine + gcc/musl-dev. `go mod tidy` her çalıştırmada
+# gcc aramasın diye imaj seviyesinde kurulur (CI cache'i hızlandırır, ~10s kazandırır).
+FROM golang:1.27-alpine
+
+RUN apk add --no-cache gcc musl-dev git
+
+WORKDIR /app

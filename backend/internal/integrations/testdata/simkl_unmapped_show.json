@@ -1,0 +1,10 @@
+{
+  "shows": [{
+    "status": "watching",
+    "show": {"title": "Example", "ids": {"simkl": 456, "tmdb": "123"}},
+    "seasons": [{"number": 2, "episodes": [
+      {"number": 4, "watched_at": "2026-01-03T11:00:00Z"},
+      {"number": 5, "watched_at": "2026-01-04T11:00:00Z"}
+    ]}]
+  }]
+}

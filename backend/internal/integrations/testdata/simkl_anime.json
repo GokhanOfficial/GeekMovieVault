@@ -1,0 +1,6 @@
+{"anime":[
+ {"status":"hold","show":{"title":"One Piece","ids":{"simkl":501,"tmdb":"37854"}},"seasons":[{"number":1,"episodes":[
+ {"number":45,"tvdb":{"season":2,"episode":1}},{"number":46,"tmdb":{"season":2,"episode":2},"watched_at":"1970-01-01T00:00:01Z"}]}]},
+ {"status":"dropped","show":{"title":"Attack on Titan","ids":{"simkl":"502","tmdb":1429}},"seasons":[{"number":1,"episodes":[
+ {"number":26,"tmdb":{"season":2,"episode":1},"watched_at":"2020-01-01T00:00:00Z"}]}]}
+]}

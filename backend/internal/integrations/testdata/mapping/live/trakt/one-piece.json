@@ -1,0 +1,22 @@
+{
+  "records": [
+    {
+      "ids": {
+        "tmdb": 37854,
+        "trakt": 37696
+      },
+      "episodes": [
+        {
+          "number_abs": 1000,
+          "season": 21,
+          "number": 1000
+        },
+        {
+          "number_abs": 1001,
+          "season": 21,
+          "number": 1001
+        }
+      ]
+    }
+  ]
+}

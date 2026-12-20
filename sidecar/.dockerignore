@@ -1,0 +1,9 @@
+# Exclusions when building with sidecar/ as the Docker build context.
+
+node_modules/
+providers/
+registry/
+config.json
+config.json.*.tmp
+npm-debug.log*
+*.md

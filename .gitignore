@@ -1,0 +1,113 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.whl
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Node
+node_modules/
+frontend/node_modules/
+
+# Build output
+frontend/dist/
+frontend/build/
+
+# Database
+data/
+*.db
+*.sqlite3
+# SQLite sidecars: a copied .db without its -wal is corrupt, and all three are
+# user data rather than source.
+*.db-journal
+*.db-wal
+*.db-shm
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+# Editor recovery/swap files hold a copy of the buffer they shadow, so a
+# recovered `.env` (Kate writes `.env.kate-swp`) leaks everything in it.
+.*-swp
+.*-swo
+.*.tmp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.log
+
+# Plans
+plans/
+
+# Local prototypes kept as reference material only (no Dockerfile, no compose
+# service, not imported by the app).
+/demo-player/
+
+# Coverage
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+coverage.out
+# Vitest's HTML report (frontend/npm run test:coverage)
+frontend/coverage/
+
+# MyPy / Pyright
+.mypy_cache/
+.pyright/
+
+# --- Secret material: never commit, even by accident -----------------------
+# Defence in depth. These are deliberately name-based rather than path-based:
+# the leak that matters is `git add -f` on a credential file, and a path rule
+# (like plans/ above) is the kind of rule people override without reading.
+*password*
+*api-keys*
+*api_key*
+pg-*url*
+postgres-config.json
+# The name patterns above are broad on purpose, but they must never hide source
+# code: backend/internal/auth/password.go matches `*password*`, and a file
+# git thinks is ignored is a file nobody thinks to `git add`. Last match wins,
+# so these re-include anything that is obviously a source file.
+!*.go
+!*.ts
+!*.tsx
+!*.sql
+!*.py
+# .env variants, as a backstop behind the explicit list at the top.
+.env.*
+# The committed template must stay committable; it holds no real values.
+!.env.example
+
+# Local agent/editor tooling config
+opencode.json
+docker-compose.override.yml
+*.bak
+
+# Sidecar runtime artifacts (never committed)
+sidecar/providers/
+sidecar/node_modules/
+sidecar/registry/
+sidecar/config.json
+sidecar/config.json.*.tmp
