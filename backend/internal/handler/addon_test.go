@@ -653,14 +653,14 @@ func TestAddonShelfWithNoOwnerIsReportedNotFetched(t *testing.T) {
 	}
 }
 
-func TestAddonShelfCapKeepsFourAndDropsTheRest(t *testing.T) {
-	// More than four enabled catalogues is the normal case (a single manifest can declare
-	// 41). The cap is what keeps one slow addon from turning every home request into a
-	// timeout, so it is asserted rather than assumed.
+func TestAddonShelfCapKeepsSixAndDropsTheRest(t *testing.T) {
+	// More enabled catalogues than catalogsPerHomeShelf is the normal case. The
+	// cap keeps one slow addon from turning every home request into a timeout, so
+	// it is asserted rather than assumed.
 	h, _, client, store := addonHandler(t)
-	for i := 0; i < 7; i++ {
+	for i := 0; i < catalogsPerHomeShelf+3; i++ {
 		id := fmt.Sprintf("cat%d", i)
-		setCatalogRow(t, store, "1", bundleRow("1", id, "movie", "imu"))
+		setCatalogRow(t, store, "1", bundleRow("1", id, "movie", "provider-a"))
 		client.cards[id] = []manifests.CatalogCard{
 			{ID: fmt.Sprintf("tt%07d", i), Title: id, Type: "movie"},
 		}
@@ -672,6 +672,42 @@ func TestAddonShelfCapKeepsFourAndDropsTheRest(t *testing.T) {
 	}
 	if got := client.fetchCount(); got != catalogsPerHomeShelf {
 		t.Errorf("%d fetches, want %d: the rest must not be asked", got, catalogsPerHomeShelf)
+	}
+}
+
+func TestAddonShelfHomeOrderPinsAcrossManifests(t *testing.T) {
+	h, _, client, store := addonHandler(t)
+	ctx := context.Background()
+	m2, err := store.Upsert(ctx, manifests.Entry{
+		URL: "https://addon-b.example/manifest.json", Label: "Addon B", Enabled: true, SortOrder: 20,
+	})
+	if err != nil {
+		t.Fatalf("upsert manifest 2: %v", err)
+	}
+	r1 := bundleRow("1", "unpinned", "movie", "provider-a")
+	r2 := bundleRow("1", "pin-second", "movie", "provider-a")
+	r2.HomeOrder = 2
+	if err := store.ReplaceCatalogs(ctx, "1", []manifests.CatalogRow{r1, r2}); err != nil {
+		t.Fatalf("replace catalogs m1: %v", err)
+	}
+	r3 := bundleRow(m2.ID, "pin-first", "movie", "provider-b")
+	r3.HomeOrder = 1
+	if err := store.ReplaceCatalogs(ctx, m2.ID, []manifests.CatalogRow{r3}); err != nil {
+		t.Fatalf("replace catalogs m2: %v", err)
+	}
+	for _, id := range []string{"unpinned", "pin-second", "pin-first"} {
+		client.cards[id] = []manifests.CatalogCard{{ID: "tt0133093", Title: id, Type: "movie"}}
+	}
+
+	shelves := addonShelvesOf(t, doGet(h.Home, "/api/media/home"))
+	if len(shelves) != 3 {
+		t.Fatalf("got %d shelves, want 3", len(shelves))
+	}
+	wantKeys := []string{"addon:" + m2.ID + ":pin-first", "addon:1:pin-second", "addon:1:unpinned"}
+	for i, want := range wantKeys {
+		if got := shelves[i]["key"]; got != want {
+			t.Errorf("shelf[%d].key = %v, want %q", i, got, want)
+		}
 	}
 }
 

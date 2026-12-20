@@ -359,6 +359,9 @@ type CatalogRow struct {
 	// only that bundle can answer it, so it is the sidecar key the shelf builder
 	// must use. Empty for a root catalogue, which the manifest serves itself.
 	Owner string `db:"owner" json:"owner"`
+	// HomeOrder pins a catalogue to an explicit homepage shelf slot across all
+	// manifests when > 0 (smaller numbers appear first); 0 uses manifest order.
+	HomeOrder int `db:"home_order" json:"home_order"`
 }
 
 // providerRowDB is the scan target: the JSON columns as the TEXT SQLite stores.
@@ -386,6 +389,7 @@ type catalogRowDB struct {
 	Extra      string `db:"extra_json"`
 	Enabled    bool   `db:"enabled"`
 	Owner      string `db:"owner"`
+	HomeOrder  int    `db:"home_order"`
 }
 
 // ListProviders returns the providers of one manifest, in id order so two reads of
@@ -467,7 +471,7 @@ func (s *Store) ListCatalogs(ctx context.Context, manifestID string) ([]CatalogR
 	}
 	var rows []catalogRowDB
 	if err := s.DB.SelectContext(ctx, &rows,
-		`SELECT manifest_id, catalog_id, type, name, via, extra_json, enabled, owner
+		`SELECT manifest_id, catalog_id, type, name, via, extra_json, enabled, owner, home_order
 		   FROM manifest_catalogs WHERE manifest_id = ?
 		  ORDER BY rowid`, n); err != nil {
 		return nil, fmt.Errorf("manifests: list catalogs of %s: %w", manifestID, err)
@@ -488,6 +492,7 @@ func (s *Store) ListCatalogs(ctx context.Context, manifestID string) ([]CatalogR
 			Extra:      extra,
 			Enabled:    row.Enabled,
 			Owner:      row.Owner,
+			HomeOrder:  row.HomeOrder,
 		})
 	}
 	return out, nil
@@ -589,8 +594,8 @@ func replaceCatalogRows(ctx context.Context, tx *sqlx.Tx, manifestID int64, rows
 	}
 	stmt, err := tx.PreparexContext(ctx,
 		`INSERT INTO manifest_catalogs
-		   (manifest_id, catalog_id, type, name, via, extra_json, enabled, owner)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+		   (manifest_id, catalog_id, type, name, via, extra_json, enabled, owner, home_order)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
 	}
@@ -605,7 +610,7 @@ func replaceCatalogRows(ctx context.Context, tx *sqlx.Tx, manifestID int64, rows
 			extra = []byte("[]")
 		}
 		if _, err := stmt.ExecContext(ctx,
-			manifestID, row.CatalogID, row.Type, row.Name, row.Via, string(extra), row.Enabled, row.Owner,
+			manifestID, row.CatalogID, row.Type, row.Name, row.Via, string(extra), row.Enabled, row.Owner, row.HomeOrder,
 		); err != nil {
 			// The primary key is (manifest_id, catalog_id, type). Parse collapses a
 			// duplicate that normalises to the same triple, so reaching here means a

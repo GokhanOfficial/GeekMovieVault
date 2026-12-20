@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,11 +52,10 @@ const (
 
 	// catalogsPerHomeShelf is how many addon shelves one home response carries.
 	//
-	// Four: the nine TMDB sections already share homeMaxConcurrency (6) and each
-	// shelf is another upstream request. More is how one slow addon turns every
-	// home request into a timeout — the failure this cap prevents rather than a
-	// limit nobody would otherwise reach.
-	catalogsPerHomeShelf = 4
+	// Six: enough to show new releases, popular movies/series, anime, and live
+	// channels side by side while bounding concurrent upstream fetches inside
+	// addonShelvesBudget.
+	catalogsPerHomeShelf = 6
 )
 
 // AddonCard is one card on a home shelf, as the browser sees it.
@@ -253,6 +253,8 @@ func (h *Handler) enabledAddonCatalogs(ctx context.Context) addonRead {
 			print.WriteString(row.Via)
 			print.WriteByte('/')
 			print.WriteString(row.Owner)
+			print.WriteByte('/')
+			print.WriteString(strconv.Itoa(row.HomeOrder))
 
 			if baseErr != nil {
 				// A manifest URL that cannot be turned into a base has no fetchable
@@ -281,11 +283,18 @@ func (h *Handler) enabledAddonCatalogs(ctx context.Context) addonRead {
 		sum := sha256.Sum256([]byte(print.String()))
 		out.fingerprint = hex.EncodeToString(sum[:8])
 	}
-	// Preserve manifest sort_order while keeping each manifest's own declared
-	// catalog order intact (so curated catalogs like Popular -> Top Rated ->
-	// Genres stay in their intended order).
+	// Catalogues with an explicit home_order (>0) sort first globally across all
+	// manifests; the rest preserve manifest sort_order and each manifest's own
+	// declared catalog order.
 	sort.SliceStable(out.catalogs, func(i, j int) bool {
 		a, b := out.catalogs[i], out.catalogs[j]
+		aPin, bPin := a.Row.HomeOrder > 0, b.Row.HomeOrder > 0
+		if aPin != bPin {
+			return aPin
+		}
+		if aPin && a.Row.HomeOrder != b.Row.HomeOrder {
+			return a.Row.HomeOrder < b.Row.HomeOrder
+		}
 		if a.SortOrder != b.SortOrder {
 			return a.SortOrder < b.SortOrder
 		}

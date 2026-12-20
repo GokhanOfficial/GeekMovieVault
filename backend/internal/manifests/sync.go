@@ -249,13 +249,21 @@ func (s *Syncer) preserveRuntimeState(ctx context.Context, manifestID string, pr
 	// under two media types (a "top" catalogue can be both a film and a series
 	// shelf), and they are two independent toggles.
 	type catalogKey struct{ id, mediaType string }
-	enabled := make(map[catalogKey]bool, len(oldCatalogs))
+	type catalogPrefs struct {
+		enabled   bool
+		homeOrder int
+	}
+	prefs := make(map[catalogKey]catalogPrefs, len(oldCatalogs))
 	for _, row := range oldCatalogs {
-		enabled[catalogKey{row.CatalogID, row.Type}] = row.Enabled
+		prefs[catalogKey{row.CatalogID, row.Type}] = catalogPrefs{
+			enabled:   row.Enabled,
+			homeOrder: row.HomeOrder,
+		}
 	}
 	for i := range catalogs {
-		if on, ok := enabled[catalogKey{catalogs[i].CatalogID, catalogs[i].Type}]; ok {
-			catalogs[i].Enabled = on
+		if prev, ok := prefs[catalogKey{catalogs[i].CatalogID, catalogs[i].Type}]; ok {
+			catalogs[i].Enabled = prev.enabled
+			catalogs[i].HomeOrder = prev.homeOrder
 		}
 	}
 	return nil
