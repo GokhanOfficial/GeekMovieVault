@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="tr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Tells the browser to render native form controls, scrollbars and
+         autofill dropdowns dark instead of flashing a white select on a dark
+         page. Required for the app's dark-only theme to look intentional. -->
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#130c18" />
+
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <title>Movie Archive</title>
+    <meta
+      name="description"
+      content="Kendi sunucunuzda çalışan, davet bazlı kişisel film ve dizi arşivi."
+    />
+    <!-- No robots meta: the app is entirely behind a login, so a crawler can
+         only ever see this page. Spending crawl budget here would be a lie. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Movie Archive" />
+    <meta property="og:description" content="Kendi sunucunuzda çalışan, davet bazlı kişisel film ve dizi arşivi." />
+    <meta property="og:locale" content="tr_TR" />
+    <meta name="twitter:card" content="summary" />
+
+  </head>
+  <body class="bg-background font-sans text-foreground">
+    <div id="root"></div>
+    <noscript>
+      <div class="noscript-notice">
+        <h1>JavaScript gerekli</h1>
+        <p>
+          Movie Archive arayüzü JavaScript ile çalışır. Lütfen tarayıcınızda JavaScript'i etkinleştirin veya sayfayı
+          yenileyin.
+        </p>
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

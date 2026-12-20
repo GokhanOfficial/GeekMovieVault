@@ -1,0 +1,669 @@
+/*
+ * ArtPlayer, dressed for the screening room.
+ *
+ * Everything hangs off `.gmv-art`, which VideoPlayer puts on ArtPlayer's own
+ * root: the wide-screen mode moves that root into <body>, so an ancestor
+ * selector would lose the theme there. Two classes also outrank the stylesheet
+ * ArtPlayer injects at runtime.
+ */
+.gmv-art.art-video-player {
+  --art-theme: hsl(var(--primary));
+  --art-font-color: hsl(var(--foreground));
+  --art-padding: clamp(12px, 2cqw, 28px);
+  --art-bottom-height: 190px;
+  --art-bottom-gap: 2px;
+  --art-control-height: 56px;
+  --art-control-opacity: 0.86;
+  --art-control-icon-size: 24px;
+  --art-control-icon-scale: 1;
+  --art-progress-height: 8px;
+  --art-progress-color: rgb(255 255 255 / 0.2);
+  --art-loaded-color: rgb(255 255 255 / 0.2);
+  --art-hover-color: rgb(255 255 255 / 0.22);
+  --art-border-radius: 10px;
+  --art-state-size: 88px;
+  --art-state-opacity: 1;
+  --art-settings-max-height: 340px;
+  --art-selector-max-height: 340px;
+  --art-subtitle-bottom: 5%;
+  --art-widget-background: hsl(272 30% 11% / 0.94);
+  --art-tip-background: hsl(272 30% 11% / 0.94);
+  container: gmv-art / inline-size;
+  isolation: isolate;
+  font-family: 'Sofia Sans Variable', system-ui, sans-serif;
+  font-size: 15px;
+  text-shadow: none;
+}
+
+/* The state icon is the beam: an amber disc, dark glyph. */
+.gmv-art.art-video-player .art-mask .art-state {
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.gmv-art .art-state svg {
+  transform: translateX(3px);
+}
+
+.gmv-art.art-video-player .art-bottom {
+  background-image: linear-gradient(to top, rgb(10 5 14 / 0.94), rgb(10 5 14 / 0.6) 42%, transparent);
+}
+
+.gmv-art .art-control {
+  font-variant-numeric: tabular-nums;
+}
+
+.gmv-art.art-video-player .art-controls .art-control {
+  min-width: 46px;
+}
+
+.gmv-art.art-video-player .art-controls .art-control-time {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.gmv-art .art-control-progress-inner,
+.gmv-art .art-progress-loaded,
+.gmv-art .art-progress-played,
+.gmv-art .art-progress-hover {
+  border-radius: 99px;
+}
+
+.gmv-art.art-video-player .art-progress-indicator {
+  width: 18px;
+  height: 18px;
+}
+
+.gmv-art.art-video-player .art-progress-tip,
+.gmv-art.art-video-player .art-notice .art-notice-inner {
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-weight: 600;
+  font-size: 14px;
+  background: hsl(272 30% 11% / 0.94);
+}
+
+.gmv-art.art-video-player .art-notice {
+  top: 84px;
+  justify-content: center;
+}
+
+.gmv-art.art-video-player.art-backdrop .art-settings,
+.gmv-art.art-video-player.art-backdrop .art-selector-list,
+.gmv-art.art-video-player.art-backdrop .art-contextmenus,
+.gmv-art.art-video-player.art-backdrop .art-info,
+.gmv-art.art-video-player.art-backdrop .art-volume-inner {
+  border-radius: 14px;
+  background-color: hsl(272 30% 11% / 0.94) !important;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.09),
+    0 20px 50px -12px rgb(0 0 0 / 0.8);
+}
+
+.gmv-art.art-video-player .art-settings .art-setting-item {
+  padding: 0 14px;
+  font-size: 15px;
+}
+
+.gmv-art.art-video-player .art-settings .art-setting-item.art-current {
+  color: hsl(var(--primary));
+}
+
+.gmv-art.art-video-player .art-settings .art-setting-item .art-setting-item-right-tooltip {
+  font-size: 14px;
+  color: rgb(255 255 255 / 0.65);
+}
+
+.gmv-art .art-control-fullscreenWeb svg,
+.gmv-art .art-control svg {
+  fill: currentColor;
+}
+
+/* Our buttons in ArtPlayer's bar. */
+.gmv-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  color: inherit;
+}
+
+.gmv-art .art-controls [role='button']:focus-visible,
+.gmv-btn:focus-visible {
+  border-radius: 999px;
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: -3px;
+}
+
+.gmv-btn[aria-expanded='true'] {
+  color: hsl(var(--primary));
+}
+
+.gmv-spinner {
+  display: block;
+  width: 52px;
+  height: 52px;
+  border: 3px solid rgb(255 255 255 / 0.18);
+  border-top-color: hsl(var(--primary));
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+/* React overlays (title bar, track panel, up-next) live in this host. */
+.gmv-host {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  pointer-events: none;
+}
+
+.gmv-topbar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: clamp(10px, 1.6cqw, 22px) var(--art-padding) 60px;
+  background: linear-gradient(to bottom, rgb(10 5 14 / 0.82), transparent);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.gmv-art.art-control-show .gmv-topbar,
+.gmv-art.art-hover .gmv-topbar,
+.gmv-topbar:focus-within {
+  opacity: 1;
+}
+
+.gmv-art.art-control-show .gmv-topbar button,
+.gmv-art.art-hover .gmv-topbar button,
+.gmv-topbar:focus-within button {
+  pointer-events: auto;
+}
+
+.gmv-topbar button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+}
+
+.gmv-topbar button:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+
+.gmv-topbar-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'Sofia Sans Extra Condensed Variable', sans-serif;
+  font-size: clamp(22px, 3cqw, 38px);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.gmv-topbar-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 3px;
+  font-size: 14px;
+  color: rgb(255 255 255 / 0.75);
+}
+
+.gmv-tracks,
+.gmv-next,
+.gmv-skip {
+  position: absolute;
+  right: var(--art-padding);
+  bottom: calc(var(--art-control-height) + 28px);
+  pointer-events: auto;
+  border-radius: 16px;
+  background: hsl(272 30% 11% / 0.96);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.09),
+    0 24px 60px -12px rgb(0 0 0 / 0.85);
+  backdrop-filter: blur(20px);
+  animation: fade-in 0.15s ease-out;
+}
+
+.gmv-skip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+}
+
+.gmv-skip:hover,
+.gmv-skip:focus-visible {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.gmv-tracks {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100% - 2 * var(--art-padding)));
+  max-height: calc(100% - var(--art-control-height) - 48px);
+  overflow: hidden;
+  outline: none;
+}
+
+.gmv-tracks-columns {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.gmv-tracks section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 10px 12px;
+}
+
+.gmv-tracks-audio {
+  width: 34%;
+  border-right: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.gmv-tracks-subs {
+  flex: 1;
+}
+
+.gmv-tracks h3 {
+  padding: 0 12px 10px;
+  font-family: 'Sofia Sans Extra Condensed Variable', sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.gmv-tracks ul {
+  flex: 1;
+  min-height: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gmv-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  text-align: left;
+  color: rgb(255 255 255 / 0.82);
+}
+
+.gmv-option svg {
+  flex: none;
+  opacity: 0;
+  fill: none !important;
+}
+
+.gmv-option span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gmv-option small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: rgb(255 255 255 / 0.62);
+}
+
+.gmv-option:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: #fff;
+}
+
+.gmv-option[aria-pressed='true'] {
+  font-weight: 600;
+  color: hsl(var(--primary));
+}
+
+.gmv-option[aria-pressed='true'] svg {
+  opacity: 1;
+}
+
+.gmv-tracks-langs {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0 12px 10px;
+  scrollbar-width: none;
+}
+
+.gmv-tracks-langs::-webkit-scrollbar {
+  display: none;
+}
+
+.gmv-tracks-langs button,
+.gmv-segments button {
+  flex: none;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.gmv-tracks-langs button span {
+  margin-left: 3px;
+  opacity: 0.6;
+  font-size: 13px;
+}
+
+.gmv-tracks-langs button[aria-pressed='true'],
+.gmv-segments button[aria-pressed='true'] {
+  background: hsl(var(--foreground));
+  color: hsl(var(--background));
+}
+
+.gmv-tracks-empty {
+  padding: 4px 12px 12px;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.gmv-tracks-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+}
+
+.gmv-tracks-close:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+.gmv-tracks svg {
+  fill: none;
+}
+
+.gmv-tracks-look {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 14px 28px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+
+.gmv-field > span {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: rgb(255 255 255 / 0.68);
+}
+
+.gmv-segments,
+.gmv-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gmv-stepper {
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.gmv-stepper button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 38px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gmv-stepper button:nth-child(2) {
+  min-width: 66px;
+}
+
+.gmv-stepper button:not(:disabled):hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+.gmv-stepper button:first-child:disabled,
+.gmv-stepper button:last-child:disabled {
+  opacity: 0.35;
+}
+
+.gmv-next {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(360px, calc(100% - 2 * var(--art-padding)));
+  padding: 20px;
+}
+
+.gmv-next p {
+  font-size: 14px;
+  color: rgb(255 255 255 / 0.72);
+}
+
+.gmv-next strong {
+  display: block;
+  margin-top: 2px;
+  font-family: 'Sofia Sans Extra Condensed Variable', sans-serif;
+  font-size: 30px;
+  line-height: 1;
+  color: #fff;
+}
+
+.gmv-next div {
+  display: flex;
+  gap: 8px;
+}
+
+.gmv-next button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-weight: 600;
+  background: rgb(255 255 255 / 0.1);
+}
+
+.gmv-next button:first-child {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.gmv-host button:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+}
+
+/* Subtitles scale with the picture, not the page. */
+.gmv-art {
+  --gmv-sub: clamp(16px, 2.5cqw, 46px);
+}
+
+.gmv-art.art-video-player .art-subtitle {
+  font-weight: 500;
+  font-size: calc(var(--gmv-sub) * var(--gmv-sub-scale, 1));
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.gmv-art video::cue {
+  font-family: 'Sofia Sans Variable', system-ui, sans-serif;
+  background: rgb(0 0 0 / 0.55);
+}
+
+.gmv-art[data-sub-size='small'] {
+  --gmv-sub-scale: 0.8;
+}
+
+.gmv-art[data-sub-size='large'] {
+  --gmv-sub-scale: 1.25;
+}
+
+.gmv-art[data-sub-size='huge'] {
+  --gmv-sub-scale: 1.6;
+}
+
+.gmv-art[data-sub-size='small'] video::cue {
+  font-size: 80%;
+}
+
+.gmv-art[data-sub-size='large'] video::cue {
+  font-size: 125%;
+}
+
+.gmv-art[data-sub-size='huge'] video::cue {
+  font-size: 160%;
+}
+
+.gmv-art[data-sub-bg='box'].art-video-player .art-subtitle-line {
+  padding: 0.1em 0.5em;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.78);
+  text-shadow: none;
+}
+
+.gmv-art[data-sub-bg='box'] video::cue {
+  background: rgb(0 0 0 / 0.85);
+}
+
+@container gmv-art (max-width: 640px) {
+  .gmv-art .art-control-seek-back,
+  .gmv-art .art-control-seek-forward,
+  .gmv-art .art-control-episode-previous,
+  .gmv-art .art-control-pip,
+  .gmv-art .art-control-fullscreenWeb {
+    display: none !important;
+  }
+
+  .gmv-art .art-controls .art-control {
+    min-width: 42px !important;
+  }
+
+  .gmv-art.art-video-player {
+    --art-state-size: 64px;
+  }
+
+  .gmv-art .art-state svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .gmv-skip {
+    bottom: calc(var(--art-control-height) + 14px);
+  }
+
+  .gmv-next {
+    bottom: calc(var(--art-control-height) + 14px);
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .gmv-next strong {
+    font-size: 24px;
+  }
+
+  .gmv-topbar-sub {
+    font-size: 13px;
+  }
+}
+
+/* ArtPlayer's hint tooltips use their own face and a hard black box. */
+.gmv-art.art-video-player [class*='hint--']::after {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-family: 'Sofia Sans Variable', system-ui, sans-serif;
+  font-size: 13px;
+  background: hsl(272 30% 11% / 0.96);
+}
+
+.gmv-art.art-video-player [class*='hint--']::before {
+  display: none;
+}
+
+/* No tooltip under an open panel. */
+.gmv-art:has(.gmv-tracks) [class*='hint--']::after {
+  display: none;
+}
+
+/* Subtitles read over the control bar's shade, and step aside for the panel. */
+.gmv-art.art-video-player .art-subtitle {
+  z-index: 62;
+}
+
+@container gmv-art (min-width: 1100px) {
+  .gmv-art:has(.gmv-tracks) .art-subtitle {
+    width: calc(100% - 660px) !important;
+  }
+}
+
+.gmv-art[data-ended='true'].art-video-player .art-state {
+  opacity: 0;
+}
+
+.gmv-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  background: rgb(10 5 14 / 0.6);
+  animation: fade-in 0.15s ease-out;
+}
+
+.gmv-sheet .gmv-tracks {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  max-height: 70dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 20px 20px 0 0;
+  font-size: 16px;
+}
+
+.gmv-sheet .gmv-tracks-columns {
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.gmv-sheet .gmv-tracks section {
+  width: 100%;
+  flex: none;
+}
+
+.gmv-sheet .gmv-tracks-audio {
+  border-right: 0;
+}
+
+.gmv-sheet .gmv-tracks ul {
+  max-height: none;
+}

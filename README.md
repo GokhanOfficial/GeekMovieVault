@@ -1,0 +1,139 @@
+# GeekMovieVault
+
+[English](README.md) | [Türkçe](README.tr.md)
+
+[![CI](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml/badge.svg)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml)
+[![Container Images](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/image.yml/badge.svg)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/image.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**GeekMovieVault** is a self-hosted movie, TV series, and anime catalogue and media player powered by **TMDB** metadata, an isolated **Node.js** extension runner for operator-configured **Stremio** manifests and bundles, and a **Go** streaming/remux proxy behind **Nginx**.
+
+> **Disclaimer:** GeekMovieVault ships **zero media content and zero pre-bundled third-party streaming sources**. Catalogue metadata is fetched from TMDB using your own API credentials. Any external addon or manifest added through the admin panel is configured solely by the server operator and remains the operator's responsibility.
+
+---
+
+## Highlights
+
+- **TMDB-Backed Catalogue & Personal Library**: Home discovery shelves, search, genre/year filtering, season/episode detail pages, Watchlist, Favorites, Collections, Watched history, and Continue Watching.
+- **Operator-Managed Addons & Live TV**: Add standard Stremio HTTP addons or JavaScript extension manifests from `/admin/manifests`, toggle individual providers or homepage shelves, and enforce **SHA-256 hash pinning** on every synced bundle.
+- **Adaptive Source Discovery & Ranking**: Progressive NDJSON source resolution (`/sources/stream`) paired with **EWMA hybrid provider scoring** (hit rate, usage bonus, latency decay, automatic quarantine, and exploration slots) that learns your fastest reliable providers over time.
+- **Built-in Web Player & Pure-Remux**: **ArtPlayer** + lazy-loaded `hls.js` with unified audio track, subtitle, and subtitle-delay controls inside the player (`TrackPanel`), plus zero-transcode `ffmpeg -c copy` MKV/DUAL-to-HLS playback and HLS-to-MKV download.
+- **Same-Origin Signed Streaming**: Rewrites HLS playlists into short-lived **HMAC-SHA256** signed URLs derived from `JWT_SECRET` so upstream credentials/headers never leak to browsers and unsigned proxy endpoints never exist.
+- **Watch-Sync & Intro Skipping**: Built-in OAuth PKCE integrations for **Trakt** and **SIMKL**, **MDBList** integration, and automatic intro/outro skip segments via **IntroDB**, **TheIntroDB**, and **AniSkip**.
+- **Security by Default**: Standard **OIDC** (Authorization Code + PKCE `S256`) with admin approval queue, fail-closed `/admin` access (`ADMIN_EMAILS` / `ADMIN_SUBS`), read-only Go container (`uid 10001`), separate internal-only sidecar (`uid 10002`), and **3-layer SSRF protection** in both Go and Node.js.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["Web Browser (React + ArtPlayer)"] -->|HTTPS| Proxy["Reverse Proxy (Traefik / Caddy / Nginx)"]
+    Proxy --> Frontend["frontend (Nginx SPA + Stream Proxy)"]
+    Frontend -->|/api/*| App["app (Go API, SQLite WAL, ffmpeg)"]
+    App -->|Metadata| TMDB["TMDB API"]
+    App -->|OIDC| IDP["OIDC Provider (Casdoor / Authentik / Keycloak)"]
+    App -->|Internal :8090| Sidecar["provider (Isolated Node.js Sidecar)"]
+    Sidecar -->|SSRF-Guarded| Addons["Operator-Configured Addons / Manifests"]
+    App -->|HMAC-Signed HLS / Pure-Remux| Media["Resolved Media Streams"]
+```
+
+| Service | Tech Stack | Role | Security Posture |
+|---|---|---|---|
+| `frontend` | React 18, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA delivery, CSP & security headers, unbuffered NDJSON/stream proxy | Non-privileged host guard, strict CSP, overwrites `X-Forwarded-For` |
+| `app` | Go 1.26, `chi/v5`, SQLite WAL, `ffmpeg` | Auth/OIDC, TMDB catalogue, user library, watch-sync, signed HLS & pure-remux proxy | `uid 10001`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges` |
+| `provider` | Node 24 Alpine, `cheerio` | Isolated runtime for operator-added Stremio HTTP addons & extension bundles | `uid 10002`, internal network only, no DB/secrets access, 3-layer SSRF guard |
+
+For deeper technical details, see [docs/architecture.md](docs/architecture.md).
+
+---
+
+## Quick Start
+
+### 1. Prerequisites
+
+- Docker & Docker Compose v2
+- A free [TMDB API](https://www.themoviedb.org/settings/api) Read Access Token (`TMDB_READ_TOKEN`) or v3 API Key (`TMDB_API_KEY`)
+- An OpenID Connect identity provider (e.g., Casdoor, Authentik, Keycloak, Authelia)
+
+### 2. Configure Environment
+
+```bash
+git clone https://github.com/GokhanOfficial/GeekMovieVault.git
+cd GeekMovieVault
+cp .env.example .env
+```
+
+Generate a strong `JWT_SECRET` (minimum 32 characters) and fill in the required variables in `.env`:
+
+```bash
+openssl rand -base64 48
+```
+
+Minimum required variables:
+
+```env
+JWT_SECRET=<generated-random-secret>
+OIDC_ISSUER=https://auth.example.com
+OIDC_CLIENT_ID=<your-oidc-client-id>
+OIDC_CLIENT_SECRET=<your-oidc-client-secret>
+OIDC_REDIRECT_URI=https://movies.example.com/api/auth/oidc/callback
+ADMIN_EMAILS=admin@example.com
+TMDB_READ_TOKEN=<your-tmdb-v4-read-token>
+TMDB_API_KEY=<your-tmdb-v3-api-key>
+```
+
+### 3. Prepare Data Directory & Start
+
+The `app` container runs as `uid 10001:10001` with a read-only root filesystem:
+
+```bash
+mkdir -p ./data
+sudo chown -R 10001:10001 ./data
+docker compose up -d
+```
+
+The web UI listens on `127.0.0.1:5050` by default (place it behind your HTTPS reverse proxy).
+
+### 4. Using Prebuilt GHCR Images
+
+Prebuilt `linux/amd64` images are published on every push to `main`:
+
+- `ghcr.io/gokhanofficial/geekmovievault-app:latest`
+- `ghcr.io/gokhanofficial/geekmovievault-frontend:latest`
+- `ghcr.io/gokhanofficial/geekmovievault-provider:latest`
+
+See [docs/deployment.md](docs/deployment.md) for a production `docker-compose.override.yml` example, reverse proxy configuration, and SQLite backup guidelines.
+
+### 5. Adding Extensions (Admin Panel)
+
+GeekMovieVault starts with an empty extension registry. After signing in with an admin account listed in `ADMIN_EMAILS` or `ADMIN_SUBS`:
+
+1. Open **`/admin/manifests`**.
+2. Add a Stremio-compatible manifest URL.
+3. Review the discovered catalogues and providers, enable the homepage shelves or providers you want, and approve bundle SHA-256 hashes if an upstream bundle updates.
+
+---
+
+## Documentation
+
+- [Architecture & Security Model](docs/architecture.md)
+- [Production Deployment & Reverse Proxy](docs/deployment.md)
+- [Sidecar & Addon Contract](docs/addons-contract.md)
+- [Local Development & Testing](docs/development.md)
+- [Security Policy](SECURITY.md)
+- [Contributing Guide](CONTRIBUTING.md)
+
+---
+
+## Roadmap
+
+- **Multilingual UI (i18n)**: Full English and Turkish interface localization with extensible locale packs (currently the UI is primarily Turkish while documentation and API contracts are bilingual).
+- **Per-User Header Isolation**: Scoping upstream media playback headers per playback nonce.
+- **Image Proxy**: Optional server-side image proxy for stricter `img-src` CSP policies.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

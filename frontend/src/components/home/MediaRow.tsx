@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { MediaItem } from '../../api/media'
+import MediaCard, { episodeHref } from '../media/MediaCard'
+import { Skeleton } from '../ui/skeleton'
+import FeatureCard from './FeatureCard'
+import Rail, { RailItem, SLOT } from './Rail'
+import RankedSlot from './RankedSlot'
+import { EMPTY, type HomeRow } from './homeRows'
+import { episodeLabel } from './text'
+
+const TOP = 10
+
+/** One TMDB shelf, paged as the viewer nears its end. */
+export default function MediaRow({ title, initialItems, look, fetchMore, isEpisode }: Omit<HomeRow, 'id'>) {
+  const [items, setItems] = useState<MediaItem[]>(initialItems)
+  const [apiPage, setApiPage] = useState(1)
+  const [loading, setLoading] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+
+  // A new payload from the parent (first load, or a refresh) resets the row.
+  useEffect(() => {
+    setItems(initialItems)
+    setApiPage(1)
+    setHasMore(initialItems.length > 0)
+  }, [initialItems])
+
+  // Without an in-flight guard the "prefetch on approach" branch fired again on
+  // every render while a request was open, requesting the same page N times.
+  const inFlight = useRef(false)
+  const controllerRef = useRef<AbortController | null>(null)
+
+  useEffect(() => () => controllerRef.current?.abort(), [])
+
+  const loadMore = useCallback(async () => {
+    if (inFlight.current || !fetchMore) return
+
+    const controller = new AbortController()
+    controllerRef.current = controller
+    inFlight.current = true
+    setLoading(true)
+    const nextPage = apiPage + 1
+
+    try {
+      const res = await fetchMore(nextPage, controller.signal)
+      const incoming = res.data.items ?? EMPTY
+      if (incoming.length === 0) {
+        setHasMore(false)
+        return
+      }
+      const merged = Array.from(new Map([...items, ...incoming].map((item) => [item.id, item])).values())
+      // Overlapping pages: when nothing new survives the dedup, asking for the
+      // next page would return the same rows forever.
+      if (merged.length === items.length) setHasMore(false)
+      setItems(merged)
+      setApiPage(nextPage)
+    } catch (err) {
+      if (controller.signal.aborted) return
+      console.error('Raf yüklenemedi', err)
+      setHasMore(false)
+    } finally {
+      if (controllerRef.current === controller) {
+        inFlight.current = false
+        setLoading(false)
+      }
+    }
+  }, [apiPage, fetchMore, items])
+
+  if (items.length === 0) return null
+
+  if (look === 'ranked') {
+    return (
+      <Rail title={title} ordered>
+        {items.slice(0, TOP).map((item, position) => (
+          <RankedSlot key={`${item.id}-${item.type}`} rank={position + 1}>
+            <MediaCard item={item} />
+          </RankedSlot>
+        ))}
+      </Rail>
+    )
+  }
+
+  const slot = isEpisode ? SLOT.still : SLOT[look]
+
+  return (
+    <Rail
+      title={title}
+      hasMore={hasMore && Boolean(fetchMore)}
+      loading={loading}
+      onNearEnd={() => void loadMore()}
+    >
+      {items.map((item) => {
+        // S1E1 and S2E1 share an episode number, so the season has to be part
+        // of the key or React reuses the wrong card while paging.
+        const key = isEpisode
+          ? `${item.id}-${item.type}-${item.season_number ?? 0}-${item.episode_number ?? 0}`
+          : `${item.id}-${item.type}`
+        return (
+          <RailItem key={key} className={slot}>
+            {isEpisode ? (
+              <EpisodeCard item={item} />
+            ) : look === 'feature' ? (
+              <FeatureCard item={item} />
+            ) : (
+              <MediaCard item={item} variant={look === 'still' ? 'backdrop' : 'poster'} />
+            )}
+          </RailItem>
+        )
+      })}
+      {loading &&
+        [0, 1, 2].map((n) => (
+          <li key={`loading-${n}`} className={`shrink-0 ${slot}`} aria-hidden="true">
+            <Skeleton className={look === 'poster' ? 'aspect-poster' : 'aspect-backdrop'} />
+          </li>
+        ))}
+    </Rail>
+  )
+}
+
+function EpisodeCard({ item }: { item: MediaItem }) {
+  const numbered = Boolean(item.season_number && item.episode_number)
+  const name = item.episode_name || (numbered ? `Bölüm ${item.episode_number}` : '')
+  return (
+    <MediaCard
+      item={item}
+      variant="backdrop"
+      to={numbered ? episodeHref(item, item.season_number!, item.episode_number!) : undefined}
+      caption={
+        numbered ? (
+          <span className="flex gap-2.5">
+            <span className="shrink-0 font-medium tabular-nums text-foreground">
+              {episodeLabel(item.season_number!, item.episode_number!)}
+            </span>
+            <span className="truncate">{name}</span>
+          </span>
+        ) : (
+          name
+        )
+      }
+    />
+  )
+}

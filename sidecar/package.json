@@ -1,0 +1,19 @@
+{
+  "name": "geekmovievault-provider-sidecar",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Isolated Node.js runtime for user-configured media extension bundles and Stremio HTTP addons.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "cheerio": "1.2.0"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
+  }
+}

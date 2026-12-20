@@ -1,0 +1,487 @@
+package handler
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"hash"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"geekmovievault/internal/httputil"
+	"geekmovievault/internal/middleware"
+	"geekmovievault/internal/provider"
+	"geekmovievault/internal/proxy"
+	"geekmovievault/internal/remux"
+)
+
+const (
+	remuxSignatureBytes = 16
+	remuxURLTTL         = 4 * time.Hour
+)
+
+// remuxManagers associates each Handler instance with its lazily constructed
+// remux.Manager without requiring struct changes in handler.go.
+var (
+	remuxManagersMu sync.Mutex
+	remuxManagers   = map[*Handler]*remux.Manager{}
+)
+
+func (h *Handler) remuxManager() *remux.Manager {
+	return remuxManagerFor(h)
+}
+
+func remuxManagerFor(h *Handler) *remux.Manager {
+	remuxManagersMu.Lock()
+	defer remuxManagersMu.Unlock()
+	if mgr, ok := remuxManagers[h]; ok && mgr != nil {
+		return mgr
+	}
+	cfg := remux.Config{}
+	if h != nil && h.Streamer != nil {
+		cfg.URLValidator = h.Streamer.ValidateMediaURL
+	}
+	mgr := remux.NewManager(cfg)
+	remuxManagers[h] = mgr
+	return mgr
+}
+
+// setRemuxManagerFor replaces the remux manager for h (used by tests to inject
+// custom temp dirs, timeouts, and mock ffmpeg scripts).
+func setRemuxManagerFor(h *Handler, mgr *remux.Manager) *remux.Manager {
+	remuxManagersMu.Lock()
+	old := remuxManagers[h]
+	if mgr == nil {
+		delete(remuxManagers, h)
+	} else {
+		remuxManagers[h] = mgr
+	}
+	remuxManagersMu.Unlock()
+	return old
+}
+
+// ShutdownRemuxManagers terminates all active remux ffmpeg processes and cleans
+// up every temporary session directory across all handlers.
+func ShutdownRemuxManagers() {
+	remuxManagersMu.Lock()
+	managers := make([]*remux.Manager, 0, len(remuxManagers))
+	for h, mgr := range remuxManagers {
+		if mgr != nil {
+			managers = append(managers, mgr)
+		}
+		delete(remuxManagers, h)
+	}
+	remuxManagersMu.Unlock()
+
+	for _, mgr := range managers {
+		mgr.Shutdown()
+	}
+}
+
+// --- HMAC URL signing for /api/stream/remux/{sessionID}/{filename} ---
+
+func remuxSigningKey(secret string) []byte {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("geekmovievault/remux-asset/v1"))
+	return mac.Sum(nil)
+}
+
+func remuxSignedMessage(sessionID, filename string, expiry int64) string {
+	return sessionID + "/" + filename + "\n" + strconv.FormatInt(expiry, 10)
+}
+
+func signRemuxAsset(secret, sessionID, filename string, expiry int64) string {
+	return remuxSignature(hmac.New(sha256.New, remuxSigningKey(secret)), sessionID, filename, expiry)
+}
+func remuxSignature(mac hash.Hash, sessionID, filename string, expiry int64) string {
+	mac.Reset()
+	mac.Write([]byte(remuxSignedMessage(sessionID, filename, expiry)))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:remuxSignatureBytes])
+}
+
+func verifyRemuxAsset(secret, sessionID, filename, sig string, expiry int64) bool {
+	if secret == "" || sessionID == "" || filename == "" || sig == "" {
+		return false
+	}
+	want := signRemuxAsset(secret, sessionID, filename, expiry)
+	return hmac.Equal([]byte(want), []byte(sig))
+}
+
+func isValidRemuxTokenFormat(sig string) bool {
+	if len(sig) != base64.RawURLEncoding.EncodedLen(remuxSignatureBytes) {
+		return false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(sig)
+	return err == nil && !strings.ContainsAny(sig, " \t\r\n")
+}
+
+func remuxURLExpiry(ttl time.Duration) int64 {
+	if ttl <= 0 {
+		ttl = remuxURLTTL
+	}
+	return time.Now().UTC().Add(ttl).Unix()
+}
+
+func remuxURLExpired(expiry int64, now time.Time) bool {
+	if expiry <= 0 {
+		return true
+	}
+	return now.Unix() >= expiry
+}
+
+// Download handles GET /api/stream/download.
+//
+// For HLS sources, it performs a realtime pure-remux (ffmpeg -c copy, zero
+// temp disk) into Matroska (format=mkv, default) or fragmented MP4 (format=mp4),
+// preserving all audio tracks (DUAL) and built-in subtitles.
+// For direct MP4/MKV sources, it streams directly via Streamer.ProxyStream.
+func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
+	user := middleware.UserFromContext(r.Context())
+	if user == nil {
+		httputil.Error(w, http.StatusUnauthorized, "İzlemek veya indirmek için giriş yapmalısınız")
+		return
+	}
+
+	mediaID, candidate, ok := h.resolvePlayTarget(w, r)
+	if !ok {
+		return
+	}
+
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		format = "mkv"
+	}
+	if format != "mkv" && format != "mp4" {
+		httputil.Error(w, http.StatusBadRequest, "Desteklenmeyen indirme formatı (mkv veya mp4 olmalıdır)")
+		return
+	}
+
+	logID := h.createOrFetchDownloadLog(user.ID, mediaID.String(), string(mediaID.Type))
+	baseName := filenameFor(mediaID, candidate.URL)
+	h.RecordProviderStart(candidate.Provider, candidate.Display, true)
+
+	// Direct MP4/MKV sources stream straight through without spawning ffmpeg.
+	if candidate.Format != provider.FormatHLS && !isPlaylistURL(candidate.URL) {
+		cw := &countingResponseWriter{ResponseWriter: w}
+		defer func() {
+			if n := cw.BytesWritten(); n > 0 {
+				h.RecordProviderTransfer(candidate.Provider, candidate.Display, n, true)
+			}
+		}()
+		if err := h.Streamer.ProxyStream(cw, r, candidate.URL, proxy.StreamOptions{
+			Download: true,
+			Filename: baseName,
+			Headers:  candidate.Headers,
+			Range:    r.Header.Get("Range"),
+			LogID:    logID,
+		}); err != nil {
+			slog.Warn("direct download proxy failed", "id", mediaID.String(), "err", err)
+		}
+		return
+	}
+
+	// HLS source -> realtime pure remux into MKV or fragmented MP4 over stdout.
+	downloadName := replaceOrAppendExt(baseName, "."+format)
+	contentType := "video/x-matroska"
+	if format == "mp4" {
+		contentType = "video/mp4"
+	}
+
+	headers := withDefaultAccept(candidate.Headers)
+	lw := &lazyRemuxWriter{
+		w:           w,
+		contentType: contentType,
+		disposition: proxy.ContentDisposition("attachment", downloadName),
+	}
+
+	written, err := h.remuxManager().StreamDownload(r.Context(), lw, candidate.URL, headers, format)
+	if written > 0 {
+		h.RecordProviderTransfer(candidate.Provider, candidate.Display, written, true)
+	}
+	if logID > 0 {
+		h.Streamer.RecordBytes(logID, written)
+	}
+	if err != nil {
+		if !lw.started {
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			slog.Warn("hls remux download failed before first byte",
+				"id", mediaID.String(), "provider", candidate.Provider, "format", format, "err", err)
+			httputil.Error(w, http.StatusBadGateway, "Akış indirme başlatılamadı, lütfen tekrar deneyin")
+			return
+		}
+		if !errors.Is(err, context.Canceled) {
+			slog.Warn("hls remux download interrupted",
+				"id", mediaID.String(), "provider", candidate.Provider, "format", format, "bytes", written, "err", err)
+		}
+	}
+}
+
+// ServeRemuxHLS starts or reuses a realtime MP4/MKV -> HLS pure-remux session
+// and serves its signed master.m3u8 playlist.
+func (h *Handler) ServeRemuxHLS(w http.ResponseWriter, r *http.Request, candidate provider.Candidate) {
+	if h.Streamer == nil {
+		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		return
+	}
+	if err := h.Streamer.ValidateMediaURL(candidate.URL); err != nil {
+		slog.Warn("remux HLS URL rejected by media policy", "provider", candidate.Provider, "err", err)
+		httputil.Error(w, http.StatusBadGateway, "Kaynak adresi güvenlik politikasına uymuyor")
+		return
+	}
+
+	cacheKey := remuxCacheKey(candidate.Provider, candidate.URL)
+	headers := withDefaultAccept(candidate.Headers)
+
+	sess, err := h.remuxManager().StartOrGet(r.Context(), cacheKey, candidate.Provider, candidate.URL, headers)
+	if err != nil {
+		if errors.Is(err, remux.ErrAtCapacity) {
+			w.Header().Set("Retry-After", "5")
+			httputil.Error(w, http.StatusServiceUnavailable, "Sunucu şu anda yoğun, lütfen kısa süre sonra tekrar deneyin")
+			return
+		}
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		slog.Warn("remux HLS session start failed", "provider", candidate.Provider, "err", err)
+		httputil.Error(w, http.StatusBadGateway, "Oynatma akışı başlatılamadı")
+		return
+	}
+
+	expiry := remuxURLExpiry(remuxURLTTL)
+	h.serveRemuxPlaylistFile(w, sess, "master.m3u8", expiry)
+}
+
+// RemuxAsset serves GET /api/stream/remux/{sessionID}/{filename}?e=...&k=...
+//
+// Authentication is the HMAC signature binding sessionID, filename, and expiry.
+// Playlist files (.m3u8) are rewritten so every inner URI carries its own
+// signed /api/stream/remux URL; segments (.ts/.m4s) and subtitles (.vtt) are
+// streamed directly from the isolated session directory.
+func (h *Handler) RemuxAsset(w http.ResponseWriter, r *http.Request) {
+	sessionID := r.PathValue("sessionID")
+	filename := r.PathValue("filename")
+
+	q := r.URL.Query()
+	sig := q.Get("k")
+	expiry, err := strconv.ParseInt(q.Get("e"), 10, 64)
+	if err != nil || sessionID == "" || filename == "" || !isValidRemuxTokenFormat(sig) {
+		httputil.Error(w, http.StatusForbidden, "Geçersiz bağlantı")
+		return
+	}
+
+	// Signature first, then expiry, then path validation — identical to Handler.HLS.
+	if !verifyRemuxAsset(h.jwtSecret(), sessionID, filename, sig, expiry) {
+		httputil.Error(w, http.StatusForbidden, "Geçersiz bağlantı")
+		return
+	}
+	if remuxURLExpired(expiry, time.Now()) {
+		httputil.Error(w, http.StatusForbidden, "Bağlantının süresi doldu, oynatmayı yeniden başlatın")
+		return
+	}
+	if !remux.IsValidSessionID(sessionID) || !remux.IsValidAssetFilename(filename) {
+		httputil.Error(w, http.StatusForbidden, "Geçersiz dosya yolu")
+		return
+	}
+
+	mgr := h.remuxManager()
+	sess, ok := mgr.GetSession(sessionID)
+	if !ok {
+		httputil.Error(w, http.StatusNotFound, "Oynatma oturumu bulunamadı")
+		return
+	}
+
+	// Companion WebVTT subtitle playlist (e.g. sub_0.m3u8) generated on demand.
+	for _, sub := range sess.Subtitles() {
+		if sub.PlaylistFilename == filename {
+			raw := remux.BuildSubtitlePlaylist(sub, sess.Duration())
+			h.writeRewrittenRemuxPlaylist(w, raw, sessionID, expiry)
+			return
+		}
+	}
+
+	if strings.HasSuffix(strings.ToLower(filename), ".m3u8") {
+		h.serveRemuxPlaylistFile(w, sess, filename, expiry)
+		return
+	}
+
+	absPath, contentType, providerKey, found := mgr.ReadFile(sessionID, filename)
+	if !found {
+		httputil.Error(w, http.StatusNotFound, "Akış dosyası bulunamadı")
+		return
+	}
+
+	f, err := os.Open(absPath)
+	if err != nil {
+		httputil.Error(w, http.StatusNotFound, "Akış dosyası bulunamadı")
+		return
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		httputil.Error(w, http.StatusNotFound, "Akış dosyası bulunamadı")
+		return
+	}
+
+	hdr := w.Header()
+	hdr.Set("Content-Type", contentType)
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("X-Accel-Buffering", "no")
+	if strings.HasSuffix(strings.ToLower(filename), ".vtt") {
+		hdr.Set("Cache-Control", "no-store")
+	} else {
+		hdr.Set("Cache-Control", "private, max-age=300")
+	}
+	cw := &countingResponseWriter{ResponseWriter: w}
+	defer func() {
+		if n := cw.BytesWritten(); n > 0 && providerKey != "" {
+			h.RecordProviderTransfer(providerKey, "", n, false)
+		}
+	}()
+	http.ServeContent(cw, r, filename, info.ModTime(), f)
+}
+
+func (h *Handler) serveRemuxPlaylistFile(w http.ResponseWriter, sess *remux.Session, filename string, expiry int64) {
+	absPath, _, _, found := h.remuxManager().ReadFile(sess.ID, filename)
+	if !found {
+		httputil.Error(w, http.StatusNotFound, "Oynatma listesi bulunamadı")
+		return
+	}
+
+	f, err := os.Open(absPath)
+	if err != nil {
+		httputil.Error(w, http.StatusNotFound, "Oynatma listesi bulunamadı")
+		return
+	}
+	body, readErr := io.ReadAll(io.LimitReader(f, maxPlaylistBytes+1))
+	_ = f.Close()
+	if readErr != nil || int64(len(body)) > maxPlaylistBytes {
+		httputil.Error(w, http.StatusBadGateway, "Oynatma listesi okunamadı")
+		return
+	}
+
+	if filename == "master.m3u8" {
+		if subs := sess.Subtitles(); len(subs) > 0 {
+			body = remux.InjectSubtitlesIntoMaster(body, subs)
+		} else if !strings.Contains(string(body), "#EXT-X-STREAM-INF:") {
+			// Wrap single-variant EVENT media playlists in a multivariant master
+			// pointing to media.m3u8 so hls.js refreshes /api/stream/remux/{id}/media.m3u8
+			// instead of re-requesting /api/stream/play (which re-resolves upstream URLs
+			// and would fail or exhaust session slots after ~30 seconds).
+			body = []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=4000000\nmedia.m3u8\n")
+		}
+	}
+
+	h.writeRewrittenRemuxPlaylist(w, body, sess.ID, expiry)
+}
+
+func (h *Handler) writeRewrittenRemuxPlaylist(w http.ResponseWriter, body []byte, sessionID string, expiry int64) {
+	const syntheticBase = "https://remux.local/"
+	mac := hmac.New(sha256.New, remuxSigningKey(h.jwtSecret()))
+	prefix := "/api/stream/remux/" + url.PathEscape(sessionID) + "/"
+	suffix := "?e=" + strconv.FormatInt(expiry, 10) + "&k="
+	signLocal := func(abs string) string {
+		u, err := url.Parse(abs)
+		if err != nil {
+			return abs
+		}
+		name := path.Base(u.Path)
+		if !remux.IsValidAssetFilename(name) {
+			return abs
+		}
+		return prefix + url.PathEscape(name) + suffix + remuxSignature(mac, sessionID, name, expiry)
+	}
+
+	rewritten, _, err := proxy.RewriteHLS(body, proxy.RewriteContext{
+		BaseURL:      syntheticBase,
+		Sign:         signLocal,
+		SignManifest: signLocal,
+	})
+	if err != nil {
+		slog.Warn("remux playlist rewrite failed", "session", sessionID, "err", err)
+		httputil.Error(w, http.StatusBadGateway, "Oynatma listesi hazırlanamadı")
+		return
+	}
+
+	hdr := w.Header()
+	hdr.Set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
+	hdr.Set("Cache-Control", "no-store")
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(rewritten)
+}
+
+func remuxCacheKey(providerID, upstreamURL string) string {
+	sum := sha256.Sum256([]byte(providerID + "\n" + upstreamURL))
+	return hex.EncodeToString(sum[:16])
+}
+
+func withDefaultAccept(headers map[string]string) map[string]string {
+	out := make(map[string]string, len(headers)+1)
+	hasAccept := false
+	for k, v := range headers {
+		out[k] = v
+		if strings.EqualFold(strings.TrimSpace(k), "Accept") {
+			hasAccept = true
+		}
+	}
+	if !hasAccept {
+		out["Accept"] = "*/*"
+	}
+	return out
+}
+
+func replaceOrAppendExt(filename, ext string) string {
+	curExt := path.Ext(filename)
+	if mediaExtensions[strings.ToLower(curExt)] {
+		filename = strings.TrimSuffix(filename, curExt)
+	}
+	filename = strings.TrimSpace(filename)
+	if filename == "" {
+		filename = "video"
+	}
+	return filename + ext
+}
+
+// lazyRemuxWriter defers sending HTTP 200 and download headers until ffmpeg
+// produces its first byte, so an immediate startup error can still answer 502.
+type lazyRemuxWriter struct {
+	w           http.ResponseWriter
+	contentType string
+	disposition string
+	started     bool
+}
+
+func (l *lazyRemuxWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if !l.started {
+		hdr := l.w.Header()
+		hdr.Set("Content-Type", l.contentType)
+		hdr.Set("Content-Disposition", l.disposition)
+		hdr.Set("Cache-Control", "no-store")
+		hdr.Set("X-Content-Type-Options", "nosniff")
+		hdr.Set("X-Accel-Buffering", "no")
+		l.w.WriteHeader(http.StatusOK)
+		l.started = true
+	}
+	n, err := l.w.Write(p)
+	if flusher, ok := l.w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	return n, err
+}

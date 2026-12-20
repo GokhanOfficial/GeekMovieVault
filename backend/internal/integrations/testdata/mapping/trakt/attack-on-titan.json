@@ -1,0 +1,23 @@
+{
+  "_synthetic": true,
+  "records": [
+    {
+      "ids": {
+        "trakt": 120,
+        "tmdb": 1429
+      },
+      "episodes": [
+        {
+          "season": 4,
+          "number": 16,
+          "number_abs": 75
+        },
+        {
+          "season": 4,
+          "number": 17,
+          "number_abs": 76
+        }
+      ]
+    }
+  ]
+}

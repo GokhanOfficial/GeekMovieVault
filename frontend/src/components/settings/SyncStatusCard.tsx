@@ -1,0 +1,230 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ChevronDown, Loader2 } from 'lucide-react'
+import {
+  getIntegrationUnmatched,
+  type IntegrationProvider,
+  type IntegrationStatus,
+  type UnmatchedItem,
+} from '../../api/tracking'
+import { cn, formatDateTime, formatRelative } from '../../lib/utils'
+import { Button } from '../ui/button'
+import { formatCount, formatSyncResult, quotaLines, resultWarnings } from './syncStatus'
+
+export interface SyncStatusCardProps {
+  provider: IntegrationProvider
+  status: IntegrationStatus
+  /** A sync is under way, started here or reported by the server. */
+  syncing: boolean
+  retrying: boolean
+  onRetryDead: () => void
+}
+
+function Moment({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <span>
+      {label}:{' '}
+      {value ? <span title={formatDateTime(value)}>{formatRelative(value)}</span> : 'henüz yapılmadı'}
+    </span>
+  )
+}
+
+export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDead }: SyncStatusCardProps) {
+  const sync = status.sync ?? null
+  const result = formatSyncResult(sync?.last_result)
+  const warnings = resultWarnings(sync?.last_result)
+  const quota = quotaLines(provider, sync)
+  const pending = sync?.pending_outbox ?? 0
+  const dead = sync?.dead_outbox ?? 0
+  const lastError = sync?.last_error || status.last_error
+
+  return (
+    <section
+      aria-label="Senkronizasyon durumu"
+      data-testid={`sync-status-${provider}`}
+      className="mt-3 max-w-[60ch] space-y-1.5 text-sm text-muted-foreground"
+    >
+      {/* Mounted before it has anything to say, so assistive tech announces the change. */}
+      <p role="status" aria-live="polite" className={cn(!syncing && 'sr-only')}>
+        {syncing && (
+          <span className="inline-flex items-center gap-2 font-medium text-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Senkronize ediliyor…
+          </span>
+        )}
+      </p>
+
+      <p className="flex flex-wrap gap-x-3">
+        <Moment label="Son kontrol" value={sync?.last_checked_at} />
+        <Moment label="Son tam senkron" value={sync?.last_full_sync_at} />
+      </p>
+
+      {result && <p data-testid={`sync-result-${provider}`}>Son sonuç: {result}</p>}
+      {warnings.length > 0 && (
+        <ul aria-label="Senkronizasyon uyarıları" className="list-disc space-y-0.5 pl-5 text-primary">
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
+
+      {lastError && (
+        <p role="note" className="break-words text-destructive [overflow-wrap:anywhere]">
+          Son hata: {lastError}
+        </p>
+      )}
+
+      {quota.length > 0 && (
+        <ul aria-label="Kota">
+          {quota.map((line) => (
+            <li key={line.key} className={cn(line.warn && 'font-semibold text-primary')}>
+              {line.text}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {(pending > 0 || dead > 0) && (
+        <div className="space-y-1">
+          {pending > 0 && <p>Bekleyen {formatCount(pending)} işlem</p>}
+          {dead > 0 && (
+            <p className="flex flex-wrap items-center gap-x-3">
+              <span className="text-destructive">{formatCount(dead)} işlem gönderilemedi</span>
+              {/* aria-disabled, not disabled: the click that starts the retry must not drop keyboard focus. */}
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-disabled={retrying || undefined}
+                className="aria-disabled:cursor-wait aria-disabled:opacity-50"
+                onClick={() => {
+                  if (!retrying) onRetryDead()
+                }}
+              >
+                {retrying && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+                Yeniden dene
+              </Button>
+            </p>
+          )}
+        </div>
+      )}
+
+      {(sync?.unmatched_count ?? 0) > 0 && (
+        <UnmatchedList provider={provider} count={sync?.unmatched_count ?? 0} />
+      )}
+    </section>
+  )
+}
+
+function isSimklHistoryReason(reason: string | null): boolean {
+  return Boolean(reason?.startsWith('SIMKL: izleme geçmişi olan başlık'))
+}
+
+type Loaded =
+  | { state: 'idle' }
+  | { state: 'loading' }
+  | { state: 'error' }
+  | { state: 'ready'; items: UnmatchedItem[]; forCount: number }
+
+function UnmatchedList({ provider, count }: { provider: IntegrationProvider; count: number }) {
+  const [open, setOpen] = useState(false)
+  const [loaded, setLoaded] = useState<Loaded>({ state: 'idle' })
+  const controllerRef = useRef<AbortController | null>(null)
+  const listId = `${provider}-unmatched`
+
+  const load = useCallback(
+    (forCount: number) => {
+      controllerRef.current?.abort()
+      const controller = new AbortController()
+      controllerRef.current = controller
+      setLoaded({ state: 'loading' })
+      getIntegrationUnmatched(provider, controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) setLoaded({ state: 'ready', items, forCount })
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return
+          console.error('Eşlenemeyen öğeler yüklenemedi', err)
+          setLoaded({ state: 'error' })
+        })
+    },
+    [provider],
+  )
+
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort()
+    },
+    [],
+  )
+
+  // A new sync changes what is on the list; fetch again if it is on screen.
+  const stale = loaded.state === 'ready' && loaded.forCount !== count
+  useEffect(() => {
+    if (open && stale) load(count)
+  }, [open, stale, count, load])
+
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    if (next && (loaded.state === 'idle' || loaded.state === 'error')) load(count)
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={toggle}
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-md font-medium text-foreground underline-offset-4 hover:underline"
+      >
+        Eşlenemeyen {formatCount(count)} öğe
+        <ChevronDown
+          className={cn('h-4 w-4 transition-transform', open && 'rotate-180')}
+          aria-hidden="true"
+        />
+      </button>
+      <div id={listId} hidden={!open}>
+        {open && loaded.state === 'loading' && <p role="status">Yükleniyor…</p>}
+        {open && loaded.state === 'error' && (
+          <p role="alert" className="text-destructive">
+            Liste yüklenemedi.{' '}
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center px-2 font-semibold underline underline-offset-4"
+              onClick={() => load(count)}
+            >
+              Tekrar dene
+            </button>
+          </p>
+        )}
+        {open &&
+          loaded.state === 'ready' &&
+          (loaded.items.length === 0 ? (
+            <p>Eşlenemeyen öğe kalmadı.</p>
+          ) : (
+            <ul aria-label="Eşlenemeyen öğeler" className="mt-1 max-h-72 space-y-2 overflow-y-auto pr-1">
+              {loaded.items.map((item) => (
+                <li key={item.remote_key}>
+                  <span className="block break-words font-medium text-foreground [overflow-wrap:anywhere]">
+                    {item.title || item.remote_key}
+                  </span>
+                  <span className="block break-words [overflow-wrap:anywhere]">
+                    {item.reason ? `${item.reason} · ` : ''}
+                    <time dateTime={item.seen_at}>{formatDateTime(item.seen_at)}</time>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ))}
+        {open &&
+          loaded.state === 'ready' &&
+          loaded.items.some((item) => isSimklHistoryReason(item.reason)) && (
+            <p className="mt-2 text-sm">
+              Not: SIMKL'deki 'İzlenecek' kaydı bir sonraki tam senkronda listene geri eklenebilir; kaldırmak
+              için SIMKL'de listeden çıkar.
+            </p>
+          )}
+      </div>
+    </div>
+  )
+}

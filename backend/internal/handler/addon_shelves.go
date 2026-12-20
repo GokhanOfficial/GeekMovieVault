@@ -1,0 +1,655 @@
+package handler
+
+// addon_shelves.go is the addon half of the home page: the shelves a Stremio
+// catalogue produces, beside the nine TMDB sections.
+//
+// Two things here are load-bearing and neither is obvious from the payload:
+//
+//   - Resolution does NOT happen at shelf-build time. An IMDb-keyed card carries
+//     "tt14173636", not a TMDB id, and mapping every card of every catalogue
+//     through /find is 41 catalogues x 20 cards of upstream latency per home
+//     request. Each card instead carries a signed token naming what the addon
+//     said, and the click resolves it (see handler/addon.go).
+//   - A failing addon shelf is a MISSING ROW, not a failed page. The home page
+//     already has nine sections and an 8-second budget; an addon that hangs or
+//     500s must cost its own row and nothing else.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"geekmovievault/internal/auth"
+	"geekmovievault/internal/httputil"
+	"geekmovievault/internal/manifests"
+)
+
+const (
+	// addonShelvesBudget is the sub-budget for ALL addon shelves inside Home's
+	// homeBudget. Six seconds of eight: the nine TMDB sections are what the page
+	// is mostly made of, and an addon that has not answered by then is a row the
+	// viewer loses rather than a page they do not get.
+	addonShelvesBudget = 6 * time.Second
+
+	// addonShelfTTL is how long one catalogue's cards are reused. Ten minutes is
+	// deliberately COARSER than the home cache rather than derived from it: the
+	// home payload is re-assembled per request from individually cached sections,
+	// while this holds whole upstream documents that change on the addon's own
+	// schedule. See addonShelvesCache.
+	addonShelfTTL = 10 * time.Minute
+
+	// addonShelfCards is how many cards one shelf renders. It is what the addon is
+	// asked for, so it also bounds the work; a catalogue that ignores `limit` may
+	// answer more and the shelf truncates.
+	addonShelfCards = 20
+
+	// catalogsPerHomeShelf is how many addon shelves one home response carries.
+	//
+	// Four: the nine TMDB sections already share homeMaxConcurrency (6) and each
+	// shelf is another upstream request. More is how one slow addon turns every
+	// home request into a timeout — the failure this cap prevents rather than a
+	// limit nobody would otherwise reach.
+	catalogsPerHomeShelf = 4
+)
+
+// AddonCard is one card on a home shelf, as the browser sees it.
+//
+// It is deliberately NOT catalog.MediaItem. The id it carries is the ADDON's, and
+// the browser must be able to render and click the card before any TMDB lookup
+// exists. Making it a MediaItem would mean inventing a media id for a card that
+// has none — and the invented id would then be handed to /media/{id}, which is
+// exactly how a tile that goes nowhere gets shipped.
+type AddonCard struct {
+	// Token is opaque and safe to put in a URL. It is the only thing that survives
+	// the click, so it carries what the resolution step needs; see
+	// auth.AddonCardPayload and handler/addon.go.
+	Token  string  `json:"token"`
+	Title  string  `json:"title"`
+	Poster string  `json:"poster"`
+	Year   string  `json:"year"`
+	Type   string  `json:"type"`
+	Source string  `json:"source"`
+	Rating float64 `json:"rating"`
+}
+
+// AddonShelf is one row of addon cards.
+type AddonShelf struct {
+	Key      string      `json:"key"`
+	Title    string      `json:"title"`
+	Subtitle string      `json:"subtitle"`
+	Source   string      `json:"source"`
+	Type     string      `json:"type"`
+	Items    []AddonCard `json:"items"`
+}
+
+// AddonCatalogMeta describes one enabled addon catalogue available for
+// on-demand browsing (e.g. genre/theme catalogues on the Home page).
+type AddonCatalogMeta struct {
+	Key           string `json:"key"`
+	ManifestID    string `json:"manifest_id"`
+	ManifestLabel string `json:"manifest_label"`
+	CatalogID     string `json:"catalog_id"`
+	Type          string `json:"type"`
+	Name          string `json:"name"`
+	Via           string `json:"via"`
+}
+
+// AddonCatalogOut is the response of GET /api/media/addon/catalog.
+type AddonCatalogOut struct {
+	Shelf   AddonShelf `json:"shelf"`
+	Page    int        `json:"page"`
+	HasNext bool       `json:"has_next"`
+	Total   int        `json:"total"`
+}
+
+// addonShelfState is one catalogue's cached cards.
+type addonShelfState struct {
+	shelf     AddonShelf
+	fetchedAt time.Time
+}
+
+// addonShelvesCache holds the cards of each addon shelf.
+//
+// It is separate from homeCache and NOT merged into it. The two have different
+// shapes of staleness: homeCache holds the nine TMDB sections the page is rebuilt
+// from every request, while this holds whole upstream documents that change on
+// the addon's schedule. Folding a ten-minute source into an eight-second assembly
+// would either pin a stale shelf for the home TTL or force a home rebuild every
+// ten minutes for nothing.
+type addonShelvesCache struct {
+	mu      sync.Mutex
+	entries map[string]*addonShelfState
+	// fingerprint is the manifest+catalogue set these entries were built from. A
+	// change means the operator edited the panel, and every entry is dropped: a
+	// shelf whose catalogue was disabled must disappear on the NEXT REQUEST, not
+	// after a process restart.
+	fingerprint string
+}
+
+// addonShelves returns the shelf cache, creating it on first use.
+//
+// The same lazy pattern as home() and genres(): cmd/server builds the Handler with
+// a composite literal, so an unexported field cannot be initialised there.
+func (h *Handler) addonShelves() *addonShelvesCache {
+	h.addonMu.Lock()
+	defer h.addonMu.Unlock()
+	if h.addonState == nil {
+		h.addonState = &addonShelvesCache{entries: make(map[string]*addonShelfState)}
+	}
+	return h.addonState
+}
+
+// CatalogFetcher is the one method the shelf builder needs from the catalogue
+// client.
+//
+// An interface rather than the concrete *manifests.CatalogClient for the same
+// reason the handler codes against catalog.Catalog and provider.Sources: a test
+// must not need the network to prove that a shelf was fetched, skipped or cached.
+// It is narrow on purpose — Fetch and nothing else — so the handler cannot reach
+// the client's HTTP internals.
+type CatalogFetcher interface {
+	Fetch(ctx context.Context, q manifests.CatalogQuery) ([]manifests.CatalogCard, error)
+}
+
+// addonCatalog is one enabled catalogue together with everything a fetch needs,
+// resolved once so the shelf builder does not re-read the store per shelf.
+type addonCatalog struct {
+	Row  manifests.CatalogRow
+	Base string // the manifest's root, from manifests.BaseURL
+	// ManifestID and SortOrder are the owning manifest's. SortOrder is the
+	// operator's ordering intent, which is what decides which four catalogues are
+	// shown when more than four are enabled.
+	ManifestID    string
+	ManifestLabel string
+	SortOrder     int
+}
+
+// cacheKey is this catalogue's identity in the cache.
+func (c addonCatalog) cacheKey() string {
+	return c.ManifestID + "\x00" + c.Row.CatalogID + "\x00" + c.Row.Type
+}
+
+// shelfKey is the public key of the shelf, "addon:<manifest id>:<catalog id>".
+func (c addonCatalog) shelfKey() string {
+	return "addon:" + c.ManifestID + ":" + c.Row.CatalogID
+}
+
+// providerKey is the sidecar key that can answer this catalogue: the namespaced
+// "<manifest_id>-<provider_id>" of the scraper that declared it. Empty for an
+// http catalogue, which the manifest's own root route serves.
+func (c addonCatalog) providerKey() string {
+	if c.Row.Via != "bundle" || strings.TrimSpace(c.Row.Owner) == "" {
+		return ""
+	}
+	return c.ManifestID + "-" + c.Row.Owner
+}
+
+// addonRead is what reading the panel told us, before anything is fetched.
+type addonRead struct {
+	// fingerprint names the enabled manifest+catalogue set. It is the cache
+	// generation: a disabled manifest or catalogue changes it, which drops every
+	// cached shelf.
+	fingerprint string
+	catalogs    []addonCatalog
+	failed      []string
+}
+
+// enabledAddonCatalogs reads every enabled catalogue of every enabled manifest.
+//
+// A manifest or catalogue the store cannot read is reported in failed rather than
+// failing the home page: the nine TMDB sections do not depend on any of this, and
+// a SQLite read error here must not turn the whole front page into an error.
+func (h *Handler) enabledAddonCatalogs(ctx context.Context) addonRead {
+	if h.Manifests == nil {
+		// No manifest service in this build, or a test that did not wire one. Not an
+		// error: the payload simply has no addon shelves.
+		return addonRead{}
+	}
+	entries, err := h.Manifests.List(ctx)
+	if err != nil {
+		slog.Warn("addon shelves: list manifests", "err", err)
+		return addonRead{failed: []string{"addon:manifests"}}
+	}
+
+	var out addonRead
+	// The fingerprint is built from the ENABLED manifests and their ENABLED
+	// catalogues and nothing else, so it names exactly the set a shelf can come
+	// from. The base URL is part of it too: an operator who edits a manifest's
+	// address has a different addon behind it.
+	var print strings.Builder
+
+	for _, entry := range entries {
+		if !entry.Enabled {
+			continue
+		}
+		rows, err := h.Manifests.ListCatalogs(ctx, entry.ID)
+		if err != nil {
+			slog.Warn("addon shelves: list catalogs", "manifest", entry.ID, "err", err)
+			out.failed = append(out.failed, "addon:manifest-"+entry.ID)
+			continue
+		}
+
+		print.WriteString(entry.ID)
+		print.WriteByte(' ')
+		print.WriteString(entry.URL)
+		print.WriteByte('\n')
+
+		base, baseErr := manifests.BaseURL(entry.URL)
+		for _, row := range rows {
+			if !row.Enabled {
+				continue
+			}
+			print.WriteString("  ")
+			print.WriteString(row.CatalogID)
+			print.WriteByte('/')
+			print.WriteString(row.Type)
+			print.WriteByte('/')
+			print.WriteString(row.Via)
+			print.WriteByte('/')
+			print.WriteString(row.Owner)
+
+			if baseErr != nil {
+				// A manifest URL that cannot be turned into a base has no fetchable
+				// catalogues. The panel already reports it through last_error; the
+				// home page just skips it.
+				continue
+			}
+			if row.Via == "bundle" && strings.TrimSpace(row.Owner) == "" {
+				// A bundle catalogue with no recorded owner cannot be fetched: the
+				// sidecar is keyed by the scraper. Rows parsed before migration 008 are
+				// exactly this, and the next sync fills them in. Reported so the gap is
+				// visible instead of looking like an empty shelf.
+				out.failed = append(out.failed, "addon:"+row.CatalogID)
+				continue
+			}
+			out.catalogs = append(out.catalogs, addonCatalog{
+				Row:           row,
+				Base:          base,
+				ManifestID:    entry.ID,
+				ManifestLabel: strings.TrimSpace(entry.Label),
+				SortOrder:     entry.SortOrder,
+			})
+		}
+	}
+	if print.Len() > 0 {
+		sum := sha256.Sum256([]byte(print.String()))
+		out.fingerprint = hex.EncodeToString(sum[:8])
+	}
+	// Preserve manifest sort_order while keeping each manifest's own declared
+	// catalog order intact (so curated catalogs like Popular -> Top Rated ->
+	// Genres stay in their intended order).
+	sort.SliceStable(out.catalogs, func(i, j int) bool {
+		a, b := out.catalogs[i], out.catalogs[j]
+		if a.SortOrder != b.SortOrder {
+			return a.SortOrder < b.SortOrder
+		}
+		return a.ManifestID < b.ManifestID
+	})
+	return out
+}
+
+// buildAddonShelves returns the initial addon shelves for one home request, the
+// full list of enabled addon catalogues for on-demand browsing, plus the
+// failures and upstream cost of producing them.
+func (h *Handler) buildAddonShelves(ctx context.Context) (shelves []AddonShelf, catalogs []AddonCatalogMeta, failed []string, calls int, ms int64) {
+	if h.CatalogClient == nil && h.BundleClient == nil {
+		return nil, nil, nil, 0, 0
+	}
+
+	read := h.enabledAddonCatalogs(ctx)
+	failed = append(failed, read.failed...)
+	if len(read.catalogs) == 0 {
+		return nil, nil, failed, 0, 0
+	}
+
+	catalogs = make([]AddonCatalogMeta, 0, len(read.catalogs))
+	for _, c := range read.catalogs {
+		catalogs = append(catalogs, AddonCatalogMeta{
+			Key:           c.shelfKey(),
+			ManifestID:    c.ManifestID,
+			ManifestLabel: c.ManifestLabel,
+			CatalogID:     c.Row.CatalogID,
+			Type:          c.Row.Type,
+			Name:          addonShelfTitle(c),
+			Via:           c.Row.Via,
+		})
+	}
+
+	featured := read.catalogs
+	if len(featured) > catalogsPerHomeShelf {
+		featured = featured[:catalogsPerHomeShelf]
+	}
+
+	cache := h.addonShelves()
+	now := time.Now()
+
+	// The sub-budget is derived from the caller's context, so the home deadline
+	// still wins when it is the nearer of the two: an addon shelf can never extend
+	// homeBudget.
+	shelfCtx, cancel := context.WithTimeout(ctx, addonShelvesBudget)
+	defer cancel()
+
+	client := h.catalogClient()
+	results := make([]AddonShelf, len(featured))
+	ok := make([]bool, len(featured))
+
+	var m sync.Mutex
+	var wg sync.WaitGroup
+	for i := range featured {
+		i := i
+		target := featured[i]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+
+			if shelf, fresh := cache.get(read.fingerprint, target, now); fresh {
+				if len(shelf.Items) > 0 {
+					results[i] = truncateAddonShelf(shelf, addonShelfCards)
+					ok[i] = true
+				}
+				return
+			}
+
+			started := time.Now()
+			cards, err := client.Fetch(shelfCtx, manifests.CatalogQuery{
+				Catalog:     target.Row,
+				BaseURL:     target.Base,
+				Limit:       addonShelfCards,
+				ProviderKey: target.providerKey(),
+			})
+			dur := time.Since(started)
+
+			m.Lock()
+			calls++
+			ms += dur.Milliseconds()
+			m.Unlock()
+
+			if err != nil {
+				slog.Warn("addon shelf failed",
+					"catalog", target.Row.CatalogID, "manifest", target.ManifestID,
+					"err", err, "duration_ms", dur.Milliseconds())
+				return
+			}
+			fullShelf := h.addonShelfFrom(target, cards, 100)
+			// Cached even when empty: "this catalogue has nothing right now" is an
+			// answer, and re-asking on every request is how a slow addon gets
+			// hammered. It is NOT added to the payload — an empty shelf is dropped,
+			// exactly like a shelves[] row with no items.
+			cache.put(read.fingerprint, target, fullShelf, now)
+			if len(fullShelf.Items) == 0 {
+				return
+			}
+			results[i] = truncateAddonShelf(fullShelf, addonShelfCards)
+			ok[i] = true
+		}()
+	}
+	wg.Wait()
+
+	for i, target := range featured {
+		if ok[i] {
+			shelves = append(shelves, results[i])
+			continue
+		}
+		failed = append(failed, "addon:"+target.Row.CatalogID)
+	}
+	return shelves, catalogs, failed, calls, ms
+}
+
+func truncateAddonShelf(shelf AddonShelf, limit int) AddonShelf {
+	if limit <= 0 || len(shelf.Items) <= limit {
+		return shelf
+	}
+	cp := shelf
+	cp.Items = shelf.Items[:limit]
+	return cp
+}
+
+// AddonCatalog handles GET /api/media/addon/catalog — fetches a single enabled
+// addon catalogue on demand (used by the Home page genre/theme catalogue picker).
+func (h *Handler) AddonCatalog(w http.ResponseWriter, r *http.Request) {
+	if h.CatalogClient == nil && h.BundleClient == nil {
+		httputil.Error(w, http.StatusServiceUnavailable, "Katalog servisi yapılandırılmamış")
+		return
+	}
+	manifestID := strings.TrimSpace(r.URL.Query().Get("manifest_id"))
+	catalogID := strings.TrimSpace(r.URL.Query().Get("catalog_id"))
+	mediaType := strings.TrimSpace(r.URL.Query().Get("type"))
+	page := parseIntParam(r, "page", 1)
+	if page < 1 {
+		page = 1
+	}
+	const pageSize = 24
+
+	read := h.enabledAddonCatalogs(r.Context())
+	var target addonCatalog
+	found := false
+	for _, c := range read.catalogs {
+		if c.ManifestID == manifestID && c.Row.CatalogID == catalogID && (mediaType == "" || c.Row.Type == mediaType) {
+			target = c
+			found = true
+			break
+		}
+	}
+	if !found {
+		httputil.Error(w, http.StatusNotFound, "Katalog bulunamadı")
+		return
+	}
+
+	cache := h.addonShelves()
+	now := time.Now()
+	fullShelf, fresh := cache.get(read.fingerprint, target, now)
+	if !fresh {
+		ctx, cancel := context.WithTimeout(r.Context(), addonShelvesBudget)
+		defer cancel()
+		cards, err := h.catalogClient().Fetch(ctx, manifests.CatalogQuery{
+			Catalog:     target.Row,
+			BaseURL:     target.Base,
+			Limit:       100,
+			ProviderKey: target.providerKey(),
+		})
+		if err != nil {
+			slog.Warn("addon catalog fetch failed",
+				"catalog", target.Row.CatalogID, "manifest", target.ManifestID, "err", err)
+			httputil.Error(w, http.StatusBadGateway, "Katalog şu anda yanıt vermiyor")
+			return
+		}
+		fullShelf = h.addonShelfFrom(target, cards, 100)
+		cache.put(read.fingerprint, target, fullShelf, now)
+	}
+
+	total := len(fullShelf.Items)
+	start := (page - 1) * pageSize
+	var pageItems []AddonCard
+	hasNext := false
+	if start < total {
+		end := start + pageSize
+		if end > total {
+			end = total
+		}
+		pageItems = fullShelf.Items[start:end]
+		hasNext = end < total
+	} else if page > 1 && total > 0 && target.Row.Via != "bundle" {
+		// Dynamic Stremio addons that return one page at a time support skip=.
+		ctx, cancel := context.WithTimeout(r.Context(), addonShelvesBudget)
+		defer cancel()
+		cards, err := h.catalogClient().Fetch(ctx, manifests.CatalogQuery{
+			Catalog:     target.Row,
+			BaseURL:     target.Base,
+			Skip:        start,
+			Limit:       pageSize,
+			ProviderKey: target.providerKey(),
+		})
+		if err == nil && len(cards) > 0 {
+			paged := h.addonShelfFrom(target, cards, pageSize)
+			pageItems = paged.Items
+			hasNext = len(cards) >= pageSize
+			total = start + len(pageItems)
+		}
+	}
+	if pageItems == nil {
+		pageItems = []AddonCard{}
+	}
+	outShelf := fullShelf
+	outShelf.Items = pageItems
+
+	httputil.JSON(w, http.StatusOK, AddonCatalogOut{
+		Shelf:   outShelf,
+		Page:    page,
+		HasNext: hasNext,
+		Total:   total,
+	})
+}
+
+// addonShelfFrom maps one catalogue's cards onto a shelf.
+func (h *Handler) addonShelfFrom(target addonCatalog, cards []manifests.CatalogCard, maxCards int) AddonShelf {
+	if maxCards <= 0 {
+		maxCards = addonShelfCards
+	}
+	items := make([]AddonCard, 0, len(cards))
+	for _, card := range cards {
+		if len(items) == maxCards {
+			break
+		}
+		payload := auth.AddonCardPayload{
+			CatalogID: target.Row.CatalogID,
+			Type:      card.Type,
+			ID:        card.ID,
+			MoviedbID: card.MoviedbID,
+			Title:     card.Title,
+			Year:      card.Year,
+		}
+		if key := target.providerKey(); key != "" && isLiveCardID(card.ID) {
+			payload.Live = true
+			payload.Provider = key
+		}
+		token, err := auth.SignAddonToken(h.jwtSecret(), payload)
+		if err != nil {
+			// The signer refuses an empty JWT_SECRET. Dropping the remaining cards
+			// rather than shipping unsigned ones is the point: a card whose click
+			// cannot be verified must not be clickable.
+			slog.Warn("addon shelf: could not sign a card", "catalog", target.Row.CatalogID, "err", err)
+			break
+		}
+		items = append(items, AddonCard{
+			Token:  token,
+			Title:  card.Title,
+			Poster: card.Poster,
+			Year:   card.Year,
+			Type:   card.Type,
+			Source: target.Row.Name,
+			Rating: card.Rating,
+		})
+	}
+	return AddonShelf{
+		Key:      target.shelfKey(),
+		Title:    addonShelfTitle(target),
+		Subtitle: addonShelfSubtitle(target),
+		Source:   target.Row.Name,
+		Type:     target.Row.Type,
+		Items:    items,
+	}
+}
+
+// addonShelfTitle is the row heading.
+//
+// The catalogue's own name is the useful one — "Popular", "Latest", "Trending" —
+// and an addon that declared none gets a type-specific heading. It NEVER falls
+// back to the catalogue id, which is an addon-internal string ("provider_a_
+// movies") and means nothing to a viewer.
+func addonShelfTitle(target addonCatalog) string {
+	if name := strings.TrimSpace(target.Row.Name); name != "" {
+		return name
+	}
+	switch target.Row.Type {
+	case "movie":
+		return "Filmler"
+	case "serie":
+		return "Diziler"
+	case "anime":
+		return "Animeler"
+	}
+	return "Katalog"
+}
+
+// addonShelfSubtitle is the second line: which addon this row came from, and of
+// what kind. It exists so a shelf that never fills is attributable.
+func addonShelfSubtitle(target addonCatalog) string {
+	source := target.ManifestLabel
+	if source == "" {
+		source = target.ManifestID
+	}
+	return addonShelfTypeLabel(target.Row.Type) + " · " + source
+}
+
+func addonShelfTypeLabel(t string) string {
+	switch t {
+	case "movie":
+		return "Film"
+	case "serie":
+		return "Dizi"
+	case "anime":
+		return "Anime"
+	default:
+		return t
+	}
+}
+
+// --- cache ---
+
+// get returns one catalogue's cached shelf and whether it is fresh.
+//
+// A fingerprint change drops EVERY entry before the lookup, in one place, so no
+// caller can serve a row the operator disabled since.
+func (c *addonShelvesCache) get(fingerprint string, target addonCatalog, now time.Time) (AddonShelf, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fingerprint != fingerprint {
+		c.fingerprint = fingerprint
+		c.entries = make(map[string]*addonShelfState)
+		return AddonShelf{}, false
+	}
+	state, ok := c.entries[target.cacheKey()]
+	if !ok || !now.Before(state.fetchedAt.Add(addonShelfTTL)) {
+		return AddonShelf{}, false
+	}
+	return state.shelf, true
+}
+
+func (c *addonShelvesCache) put(fingerprint string, target addonCatalog, shelf AddonShelf, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fingerprint != fingerprint {
+		// The set changed while this fetch was in flight; storing it would write a
+		// row the new generation has already dropped.
+		return
+	}
+	if c.entries == nil {
+		c.entries = make(map[string]*addonShelfState)
+	}
+	c.entries[target.cacheKey()] = &addonShelfState{shelf: shelf, fetchedAt: now}
+}
+
+// --- clients ---
+
+// catalogClient returns the catalogue client, building the default on first use.
+//
+// The handler field exists so a test points the client at an httptest server; in
+// production it is nil and the default is built here, wired to the bundle path
+// when the handler has one.
+func (h *Handler) catalogClient() CatalogFetcher {
+	if h.CatalogClient != nil {
+		return h.CatalogClient
+	}
+	h.catalogClientMu.Lock()
+	defer h.catalogClientMu.Unlock()
+	if h.builtCatalogClient == nil {
+		h.builtCatalogClient = manifests.NewCatalogClient(h.BundleClient, h.Config)
+	}
+	return h.builtCatalogClient
+}

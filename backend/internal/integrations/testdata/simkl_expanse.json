@@ -1,0 +1,459 @@
+{
+  "shows": [
+    {
+      "show": {
+        "title": "The Expanse",
+        "ids": {
+          "simkl": 123,
+          "tmdb": "63639"
+        }
+      },
+      "seasons": [
+        {
+          "number": 1,
+          "episodes": [
+            {
+              "number": 1,
+              "watched_at": "2025-01-01T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 1
+              }
+            },
+            {
+              "number": 2,
+              "watched_at": "2025-01-02T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 2
+              }
+            },
+            {
+              "number": 3,
+              "watched_at": "2025-01-03T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 3
+              }
+            },
+            {
+              "number": 4,
+              "watched_at": "2025-01-04T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 4
+              }
+            },
+            {
+              "number": 5,
+              "watched_at": "2025-01-05T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 5
+              }
+            },
+            {
+              "number": 6,
+              "watched_at": "2025-01-06T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 6
+              }
+            },
+            {
+              "number": 7,
+              "watched_at": "2025-01-07T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 7
+              }
+            },
+            {
+              "number": 8,
+              "watched_at": "2025-01-08T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 8
+              }
+            },
+            {
+              "number": 9,
+              "watched_at": "2025-01-09T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 9
+              }
+            },
+            {
+              "number": 10,
+              "watched_at": "2025-01-10T10:00:00Z",
+              "tmdb": {
+                "season": 1,
+                "episode": 10
+              }
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "episodes": [
+            {
+              "number": 1,
+              "watched_at": "2025-02-01T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 1
+              }
+            },
+            {
+              "number": 2,
+              "watched_at": "2025-02-02T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 2
+              }
+            },
+            {
+              "number": 3,
+              "watched_at": "2025-02-03T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 3
+              }
+            },
+            {
+              "number": 4,
+              "watched_at": "2025-02-04T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 4
+              }
+            },
+            {
+              "number": 5,
+              "watched_at": "2025-02-05T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 5
+              }
+            },
+            {
+              "number": 6,
+              "watched_at": "2025-02-06T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 6
+              }
+            },
+            {
+              "number": 7,
+              "watched_at": "2025-02-07T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 7
+              }
+            },
+            {
+              "number": 8,
+              "watched_at": "2025-02-08T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 8
+              }
+            },
+            {
+              "number": 9,
+              "watched_at": "2025-02-09T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 9
+              }
+            },
+            {
+              "number": 10,
+              "watched_at": "2025-02-10T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 10
+              }
+            },
+            {
+              "number": 11,
+              "watched_at": "2025-02-11T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 11
+              }
+            },
+            {
+              "number": 12,
+              "watched_at": "2025-02-12T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 12
+              }
+            },
+            {
+              "number": 13,
+              "watched_at": "2025-02-13T10:00:00Z",
+              "tmdb": {
+                "season": 2,
+                "episode": 13
+              }
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "episodes": [
+            {
+              "number": 1,
+              "watched_at": "2025-03-01T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 1
+              }
+            },
+            {
+              "number": 2,
+              "watched_at": "2025-03-02T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 2
+              }
+            },
+            {
+              "number": 3,
+              "watched_at": "2025-03-03T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 3
+              }
+            },
+            {
+              "number": 4,
+              "watched_at": "2025-03-04T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 4
+              }
+            },
+            {
+              "number": 5,
+              "watched_at": "2025-03-05T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 5
+              }
+            },
+            {
+              "number": 6,
+              "watched_at": "2025-03-06T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 6
+              }
+            },
+            {
+              "number": 7,
+              "watched_at": "2025-03-07T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 7
+              }
+            },
+            {
+              "number": 8,
+              "watched_at": "2025-03-08T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 8
+              }
+            },
+            {
+              "number": 9,
+              "watched_at": "2025-03-09T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 9
+              }
+            },
+            {
+              "number": 10,
+              "watched_at": "2025-03-10T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 10
+              }
+            },
+            {
+              "number": 11,
+              "watched_at": "2025-03-11T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 11
+              }
+            },
+            {
+              "number": 12,
+              "watched_at": "2025-03-12T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 12
+              }
+            },
+            {
+              "number": 13,
+              "watched_at": "2025-03-13T10:00:00Z",
+              "tmdb": {
+                "season": 3,
+                "episode": 13
+              }
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "episodes": [
+            {
+              "number": 1,
+              "watched_at": "2025-04-01T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 1
+              }
+            },
+            {
+              "number": 2,
+              "watched_at": "2025-04-02T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 2
+              }
+            },
+            {
+              "number": 3,
+              "watched_at": "2025-04-03T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 3
+              }
+            },
+            {
+              "number": 4,
+              "watched_at": "2025-04-04T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 4
+              }
+            },
+            {
+              "number": 5,
+              "watched_at": "2025-04-05T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 5
+              }
+            },
+            {
+              "number": 6,
+              "watched_at": "2025-04-06T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 6
+              }
+            },
+            {
+              "number": 7,
+              "watched_at": "2025-04-07T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 7
+              }
+            },
+            {
+              "number": 8,
+              "watched_at": "2025-04-08T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 8
+              }
+            },
+            {
+              "number": 9,
+              "watched_at": "2025-04-09T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 9
+              }
+            },
+            {
+              "number": 10,
+              "watched_at": "2025-04-10T10:00:00Z",
+              "tmdb": {
+                "season": 4,
+                "episode": 10
+              }
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "episodes": [
+            {
+              "number": 1,
+              "watched_at": "2025-05-01T10:00:00Z",
+              "tmdb": {
+                "season": 5,
+                "episode": 1
+              }
+            },
+            {
+              "number": 2,
+              "watched_at": "2025-05-02T10:00:00Z",
+              "tmdb": {
+                "season": 5,
+                "episode": 2
+              }
+            },
+            {
+              "number": 3,
+              "watched_at": "2025-05-03T10:00:00Z",
+              "tmdb": {
+                "season": 5,
+                "episode": 3
+              }
+            },
+            {
+              "number": 4,
+              "watched_at": "2025-05-04T10:00:00Z",
+              "tmdb": {
+                "season": 5,
+                "episode": 4
+              }
+            },
+            {
+              "number": 5,
+              "watched_at": "2025-05-05T10:00:00Z",
+              "tmdb": {
+                "season": 5,
+                "episode": 5
+              }
+            }
+          ]
+        }
+      ],
+      "status": "watching"
+    },
+    {
+      "status": "plantowatch",
+      "show": {
+        "title": "Dark",
+        "ids": {
+          "simkl": 987,
+          "tmdb": 70523
+        }
+      }
+    }
+  ]
+}

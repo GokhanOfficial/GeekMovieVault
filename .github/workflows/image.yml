@@ -1,0 +1,82 @@
+name: image
+
+# Builds and publishes prebuilt container images to GHCR:
+# - Push to main: publishes `latest` and commit SHA tags
+# - Monthly schedule: no-cache rebuild to refresh base OS packages
+on:
+  push:
+    paths-ignore: ['**.md', 'docs/**', '.github/dependabot.yml']
+    branches: [main]
+  schedule:
+    - cron: "0 1 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: app
+            context: backend
+            file: backend/Dockerfile
+            image: ghcr.io/gokhanofficial/geekmovievault-app
+          - name: frontend
+            context: frontend
+            file: frontend/Dockerfile
+            image: ghcr.io/gokhanofficial/geekmovievault-frontend
+          - name: provider
+            context: sidecar
+            file: sidecar/Dockerfile
+            image: ghcr.io/gokhanofficial/geekmovievault-provider
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: |
+            memory=5g
+            memory-swap=5g
+            cpu-quota=200000
+
+      - id: push
+        run: echo "ok=${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}" >> "$GITHUB_OUTPUT"
+
+      - if: steps.push.outputs.ok == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ matrix.image }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          push: ${{ steps.push.outputs.ok == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

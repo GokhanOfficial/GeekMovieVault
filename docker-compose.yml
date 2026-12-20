@@ -1,0 +1,162 @@
+services:
+  app:
+    build: ./backend
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # Host directory must be writable by uid 10001 (chown -R 10001:10001 ./data)
+      - ./data:/app/data
+      - remux_tmp:/app/remux-tmp
+    environment:
+      DATA_DIR: /app/data
+      GOMEMLIMIT: 800MiB
+      REMUX_MAX_SESSION_DISK_BYTES: ${REMUX_MAX_SESSION_DISK_BYTES:-8589934592}
+      PROVIDER_QUARANTINE_ATTEMPTS: ${PROVIDER_QUARANTINE_ATTEMPTS:-5}
+      PROVIDER_EXPLORE_SLOTS: ${PROVIDER_EXPLORE_SLOTS:-2}
+      REMUX_TEMP_DIR: ${REMUX_TEMP_DIR:-/app/remux-tmp}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/geekmovie.db}
+
+      # Required secrets and OIDC identity provider (e.g. Casdoor, Authentik, Keycloak)
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (e.g. openssl rand -base64 48)}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Register an OIDC client}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC client secret}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:?Set the public HTTPS OIDC callback URL}
+
+      # Admin allowlist for /admin (OIDC sessions; empty = fail-closed)
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      ADMIN_SUBS: ${ADMIN_SUBS:-}
+
+      # Origin, sessions & proxy
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      JWT_EXPIRY_DAYS: ${JWT_EXPIRY_DAYS:-14}
+
+      # TMDB metadata (one of TMDB_READ_TOKEN or TMDB_API_KEY is required)
+      TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
+      TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
+      SIMKL_CLIENT_ID: ${SIMKL_CLIENT_ID:-}
+      SIMKL_CLIENT_SECRET: ${SIMKL_CLIENT_SECRET:-}
+
+      # Optional skip-segment API key (TheIntroDB works anonymously without it)
+      THEINTRODB_API_KEY: ${THEINTRODB_API_KEY:-}
+
+      # Provider sidecar
+      PROVIDER_BASE_URL: ${PROVIDER_BASE_URL:-http://provider:8090}
+      PROVIDER_TIMEOUT_SECONDS: ${PROVIDER_TIMEOUT_SECONDS:-20}
+      PROVIDER_TOTAL_BUDGET_SECONDS: ${PROVIDER_TOTAL_BUDGET_SECONDS:-25}
+
+      # Optional host allowlists (empty = any public host, internal/SSRF always blocked)
+      MEDIA_HOSTS: ${MEDIA_HOSTS:-}
+      MANIFEST_HOST_ALLOWLIST: ${MANIFEST_HOST_ALLOWLIST:-}
+
+      # Rate limits (per minute)
+      RATE_LIMIT_LOGIN_PER_MINUTE: ${RATE_LIMIT_LOGIN_PER_MINUTE:-5}
+      RATE_LIMIT_SEARCH_PER_MINUTE: ${RATE_LIMIT_SEARCH_PER_MINUTE:-60}
+      RATE_LIMIT_STREAM_PER_MINUTE: ${RATE_LIMIT_STREAM_PER_MINUTE:-240}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-10}
+      RATE_LIMIT_BUCKET_TTL_MINUTES: ${RATE_LIMIT_BUCKET_TTL_MINUTES:-10}
+
+      # Stream proxy tuning
+      PROXY_CHUNK_SIZE: ${PROXY_CHUNK_SIZE:-262144}
+      PROXY_MAX_CONNS: ${PROXY_MAX_CONNS:-500}
+      PROXY_MAX_CONCURRENT_STREAMS: ${PROXY_MAX_CONCURRENT_STREAMS:-64}
+      PROXY_IDLE_TIMEOUT_SECONDS: ${PROXY_IDLE_TIMEOUT_SECONDS:-90}
+      PROXY_RETRY_COUNT: ${PROXY_RETRY_COUNT:-3}
+      PROXY_RETRY_DELAY_MS: ${PROXY_RETRY_DELAY_MS:-1000}
+
+      AUTH_USER_CACHE_TTL_SECONDS: ${AUTH_USER_CACHE_TTL_SECONDS:-60}
+      REQUEST_TIMING_LOG_THRESHOLD_MS: ${REQUEST_TIMING_LOG_THRESHOLD_MS:-500}
+
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: 2.0
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD", "/app/server", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      provider:
+        condition: service_started
+    restart: unless-stopped
+
+  # Isolated Node.js sidecar that runs operator-configured media extensions (internal network only)
+  provider:
+    build:
+      context: ./sidecar
+    environment:
+      PROVIDER_PORT: "8090"
+      PROVIDER_TIMEOUT_SECONDS: ${PROVIDER_TIMEOUT_SECONDS:-20}
+      PROVIDER_TOTAL_BUDGET_SECONDS: ${PROVIDER_TOTAL_BUDGET_SECONDS:-25}
+      EARLY_STOP_RESULTS: ${EARLY_STOP_RESULTS:-8}
+      FANOUT_CONCURRENCY: ${FANOUT_CONCURRENCY:-4}
+      STREAM_FANOUT_CONCURRENCY: ${STREAM_FANOUT_CONCURRENCY:-16}
+      PROVIDER_STREAM_PER_PROVIDER_SECONDS: ${PROVIDER_STREAM_PER_PROVIDER_SECONDS:-20}
+      PROVIDER_STREAM_BUDGET_SECONDS: ${PROVIDER_STREAM_BUDGET_SECONDS:-120}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+    volumes:
+      - provider_cache:/app/registry
+    user: "10002:10002"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 10s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8090/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "127.0.0.1:5050:80"
+    environment:
+      APP_SERVER_NAMES: ${APP_SERVER_NAMES:-}
+    depends_on:
+      app:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+volumes:
+  provider_cache:
+  remux_tmp:
