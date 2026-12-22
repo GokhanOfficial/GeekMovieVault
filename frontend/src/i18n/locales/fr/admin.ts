@@ -160,9 +160,9 @@ export default {
       other: '{count}\u00a0fournisseurs non chargés',
     }),
     description: plural({
-      one: '{inManifests}, {count}\u00a0fournisseur n’a pas pu être chargé car son empreinte du paquet (hash) a changé. Si tu fais confiance à la source, approuve la nouvelle empreinte. Pour les manifestes mis à jour souvent, tu peux activer «\u00a0Mise à jour automatique\u00a0».',
-      many: '{inManifests}, {count}\u00a0fournisseurs n’ont pas pu être chargés car leur empreinte du paquet (hash) a changé. Si tu fais confiance à la source, approuve les nouvelles empreintes. Pour les manifestes mis à jour souvent, tu peux activer «\u00a0Mise à jour automatique\u00a0».',
-      other: '{inManifests}, {count}\u00a0fournisseurs n’ont pas pu être chargés car leur empreinte du paquet (hash) a changé. Si tu fais confiance à la source, approuve les nouvelles empreintes. Pour les manifestes mis à jour souvent, tu peux activer «\u00a0Mise à jour automatique\u00a0».',
+      one: '{inManifests}, {count}\u00a0fournisseur n’a pas pu être chargé car l’empreinte de son paquet (hash) a changé. Si tu fais confiance à la source, approuve la nouvelle empreinte. Pour les manifestes mis à jour souvent, tu peux activer «\u00a0Mise à jour automatique\u00a0».',
+      many: '{inManifests}, {count}\u00a0fournisseurs n’ont pas pu être chargés car l’empreinte de leur paquet (hash) a changé. Si tu fais confiance à la source, approuve les nouvelles empreintes. Pour les manifestes mis à jour souvent, tu peux activer «\u00a0Mise à jour automatique\u00a0».',
+      other: '{inManifests}, {count}\u00a0fournisseurs n’ont pas pu être chargés car l’empreinte de leur paquet (hash) a changé. Si tu fais confiance à la source, approuve les nouvelles empreintes. Pour les manifestes mis à jour souvent, tu peux activer «\u00a0Mise à jour automatique\u00a0».',
     }),
     inManifests: plural({
       one: 'Dans {count}\u00a0manifeste',

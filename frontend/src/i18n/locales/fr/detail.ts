@@ -64,7 +64,7 @@ export default {
     artDirection: 'Direction artistique',
     costumeDesign: 'Costumes',
     soundDirector: 'Direction sonore',
-    casting: 'Distribution',
+    casting: 'Casting',
   },
   voice: 'voix',
   stage: {

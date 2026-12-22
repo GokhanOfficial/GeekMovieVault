@@ -83,7 +83,7 @@ export default {
   invalid_callback_url: 'La dirección de retorno debe ser una URL http o https válida.',
   invalid_card_link: 'El enlace de esta tarjeta no es válido.',
   invalid_catalog_sort: 'Criterio de orden no válido.',
-  invalid_download_format: 'Formato de descarga no compatible. Solo se admite MKV o MP4.',
+  invalid_download_format: 'Formato de descarga no compatible. Solo se admiten MKV o MP4.',
   invalid_episode: 'Número de episodio no válido.',
   invalid_episode_coordinates: 'Temporada o episodio no válidos.',
   invalid_episode_number: 'Número de episodio no válido.',

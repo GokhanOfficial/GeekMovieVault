@@ -26,7 +26,7 @@ export default {
     description: 'Эти данные может изменить администратор.',
     displayName: 'Отображаемое имя',
     username: 'Имя пользователя',
-    twoFactor: 'Двухфакторная защита',
+    twoFactor: 'Двухфакторная аутентификация',
     twoFactorTelegram: 'Включена через Telegram',
     twoFactorOff: 'Выключена',
     memberSince: 'В архиве с',

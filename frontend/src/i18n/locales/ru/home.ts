@@ -26,7 +26,7 @@ export default {
   episodeLabel: 'С{season} Э{episode}',
   episodeName: 'Серия {episode}',
   ratingLabel: 'Оценка {rating}',
-  hero: { region: 'В фокусе', picks: 'Избранные подборки' },
+  hero: { region: 'В фокусе', picks: 'Тайтлы в фокусе' },
   goTo: { movie: 'К фильму', serie: 'К сериалу', anime: 'К аниме' },
   loadFailed: 'Не удалось загрузить главную',
   checkConnection: 'Проверь подключение и попробуй ещё раз.',

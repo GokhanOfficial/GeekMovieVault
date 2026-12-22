@@ -28,7 +28,7 @@ export default {
     completedRestart: 'Concluído · Assistir do início',
     completed: 'Concluído',
   },
-  remaining: 'Faltam {time}',
+  remaining: '{time} para terminar',
   episode: {
     code: 'T{season} E{episode}',
     codeNamed: '{code}: {name}',
@@ -66,7 +66,7 @@ export default {
     artDirection: 'Direção de arte',
     costumeDesign: 'Figurino',
     soundDirector: 'Direção de som',
-    casting: 'Elenco',
+    casting: 'Seleção de elenco',
   },
   voice: 'voz',
   stage: {

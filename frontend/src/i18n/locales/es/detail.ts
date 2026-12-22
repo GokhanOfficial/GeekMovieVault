@@ -28,7 +28,7 @@ export default {
     completedRestart: 'Completado · Ver desde el inicio',
     completed: 'Completado',
   },
-  remaining: 'Quedan {time}',
+  remaining: '{time} para terminar',
   episode: {
     code: 'T{season} E{episode}',
     codeNamed: '{code}: {name}',
@@ -66,7 +66,7 @@ export default {
     artDirection: 'Dirección de arte',
     costumeDesign: 'Vestuario',
     soundDirector: 'Dirección de sonido',
-    casting: 'Reparto',
+    casting: 'Casting',
   },
   voice: 'voz',
   stage: {

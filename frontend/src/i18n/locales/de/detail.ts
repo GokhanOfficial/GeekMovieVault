@@ -55,7 +55,7 @@ export default {
     sourceMaterial: 'Vorlage',
     producer: 'Produktion',
     executiveProducer: 'Ausführende Produktion',
-    coExecutiveProducer: 'Co-Ausführende Produktion',
+    coExecutiveProducer: 'Co-ausführende Produktion',
     photography: 'Kamera',
     editor: 'Schnitt',
     music: 'Musik',

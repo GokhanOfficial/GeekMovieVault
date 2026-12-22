@@ -28,7 +28,7 @@ export default {
       many: 'Quedan {count} h',
       other: 'Quedan {count} h',
     }),
-    hoursMinutesLeft: 'Quedan {hours} h {minutes} min',
+    hoursMinutesLeft: '{hours} h {minutes} min restantes',
     watched: '{percent}\u00A0% visto',
     progress: 'Progreso de visualización de {title}',
     removeAria: '{title} — quitar de Seguir viendo',

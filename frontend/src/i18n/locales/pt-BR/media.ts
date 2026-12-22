@@ -28,7 +28,7 @@ export default {
       many: 'Faltam {count} h',
       other: 'Faltam {count} h',
     }),
-    hoursMinutesLeft: 'Faltam {hours}h {minutes}min',
+    hoursMinutesLeft: '{hours}h {minutes}min restantes',
     watched: '{percent}% assistido',
     progress: 'Progresso de visualização de {title}',
     removeAria: '{title} — remover de Continuar assistindo',

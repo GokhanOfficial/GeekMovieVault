@@ -10,7 +10,7 @@ export default {
     deviceCodeHeading: 'Código de dispositivo do Trakt',
   },
   simkl: {
-    tagline: 'Sincronize seu histórico e sua lista para assistir de filmes, séries e animes.',
+    tagline: 'Sincronize seu histórico de filmes, séries e animes e sua lista para assistir.',
     consoleLabel: 'Abrir página de desenvolvedores do SIMKL',
     oauthButton: 'Conectar com SIMKL',
     deviceButton: 'Conectar com código de dispositivo',

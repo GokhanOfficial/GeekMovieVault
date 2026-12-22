@@ -103,7 +103,7 @@ export default {
   invalid_source_id: 'Identifiant de source invalide. Actualise la liste des sources.',
   invalid_source_request: 'Requête de source invalide.',
   invalid_subtitle_link: 'Lien de sous-titres invalide. Actualise la page et réessaie.',
-  invalid_watch_action: 'Action de suivi invalide.',
+  invalid_watch_action: 'Action invalide pour le statut «\u00a0Vu\u00a0».',
   legacy_media_unavailable: 'Cette entrée provient de l’ancienne archive et ne peut plus être ouverte.',
   link_expired: 'Le lien a expiré. Relance la lecture.',
   link_forbidden: 'Tu n’as pas accès à ce lien.',

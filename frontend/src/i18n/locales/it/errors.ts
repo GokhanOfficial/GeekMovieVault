@@ -103,7 +103,7 @@ export default {
   invalid_source_id: 'ID fonte non valido. Aggiorna l’elenco delle fonti.',
   invalid_source_request: 'Richiesta fonte non valida.',
   invalid_subtitle_link: 'Link sottotitoli non valido. Ricarica la pagina e riprova.',
-  invalid_watch_action: 'Azione di visualizzazione non valida.',
+  invalid_watch_action: 'Azione non valida per lo stato “Visto”.',
   legacy_media_unavailable: 'Questa voce proviene dal vecchio archivio e non può più essere aperta.',
   link_expired: 'Il link è scaduto. Riavvia la riproduzione.',
   link_forbidden: 'Non hai il permesso di accedere a questo link.',
