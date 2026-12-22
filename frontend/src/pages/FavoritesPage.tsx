@@ -18,12 +18,14 @@ import {
   DialogTitle,
 } from '../components/ui/dialog'
 
-/** The server's stand-in title for a favourite it can no longer name. */
-const NAMELESS = 'Bu öğe artık kullanılamıyor'
-
+/**
+ * An unresolvable row carries the server's stand-in title, recognised by having
+ * no metadata at all rather than by its wording.
+ */
 function unresolvedName(favorite: FavoriteOut): string {
-  const title = favorite.item.title
-  return title && title !== NAMELESS ? title : `Kayıt #${favorite.media_id}`
+  const { title, year, poster } = favorite.item
+  const standIn = !favorite.resolved && !year && !poster
+  return title && !standIn ? title : `Kayıt #${favorite.media_id}`
 }
 
 interface FavoritesPageProps {

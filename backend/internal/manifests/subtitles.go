@@ -45,6 +45,7 @@ type SubtitleTrack struct {
 	Lang    string `json:"lang"`
 	SrcLang string `json:"srclang"`
 	Label   string `json:"label"`
+	Release string `json:"release"`
 	Source  string `json:"source"`
 	URL     string `json:"-"`
 }
@@ -213,10 +214,11 @@ func (c *SubtitleClient) fetchOne(ctx context.Context, baseURL, sourceLabel, str
 
 	var doc struct {
 		Subtitles []struct {
-			ID    string `json:"id"`
-			URL   string `json:"url"`
-			Lang  string `json:"lang"`
-			Label string `json:"label"`
+			ID      string `json:"id"`
+			URL     string `json:"url"`
+			Lang    string `json:"lang"`
+			Label   string `json:"label"`
+			Release string `json:"release"`
 		} `json:"subtitles"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
@@ -244,6 +246,7 @@ func (c *SubtitleClient) fetchOne(ctx context.Context, baseURL, sourceLabel, str
 			Lang:    strings.TrimSpace(s.Lang),
 			SrcLang: srclang,
 			Label:   label,
+			Release: subtitleRelease(s.Release, s.Label, s.ID),
 			Source:  sourceLabel,
 			URL:     rawURL,
 		})
@@ -551,4 +554,25 @@ func decodeWindows1254(raw []byte) string {
 		}
 	}
 	return b.String()
+}
+
+// Keep the release independent of the shortened display label. Some addons
+// put the provider badge and release in the ID instead of the label.
+func subtitleRelease(release, label, id string) string {
+	name := strings.TrimSpace(release)
+	if name == "" {
+		name = strings.TrimSpace(label)
+		if name == "" && strings.HasPrefix(id, "[") {
+			name = id
+		}
+		if _, detail, ok := strings.Cut(name, "|"); ok {
+			name = detail
+		} else if strings.HasPrefix(name, "[") {
+			_, name, _ = strings.Cut(name, "]")
+		}
+		name = strings.TrimSpace(name)
+		name = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(name, "✓ Free"), "✓Free"))
+	}
+	runes := []rune(name)
+	return string(runes[:min(len(runes), 255)])
 }

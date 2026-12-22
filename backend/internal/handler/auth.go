@@ -13,6 +13,7 @@ import (
 )
 
 type userOut struct {
+	UILanguage     *string   `json:"ui_language" db:"-"`
 	ID             int       `json:"id" db:"id"`
 	Username       string    `json:"username" db:"username"`
 	DisplayName    *string   `json:"display_name" db:"display_name"`
@@ -79,13 +80,19 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Oturum açılmamış")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Oturum açılmamış")
 		return
 	}
 	out := toUserOut(user)
+	lang, langErr := h.uiLanguage(r.Context(), user.ID)
+	if langErr != nil {
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu şu anda doğrulanamıyor")
+		return
+	}
+	out.UILanguage = lang
 	isAdmin, err := h.isAdminUser(r.Context(), user)
 	if err != nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Hesap durumu şu anda doğrulanamıyor")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu şu anda doğrulanamıyor")
 		return
 	}
 	out.IsAdmin = isAdmin
@@ -110,23 +117,29 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) {
 	user, err := h.Auth.Session(r)
 	if err != nil {
 		log.Printf("auth: session lookup failed: %v", err)
-		httputil.Error(w, http.StatusServiceUnavailable, "Oturum şu anda doğrulanamıyor")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeSessionCheckFailed, "Oturum şu anda doğrulanamıyor")
 		return
 	}
 	var resp sessionResponse
 	if user != nil {
 		out := toUserOut(user)
+		lang, langErr := h.uiLanguage(r.Context(), user.ID)
+		if langErr != nil {
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu şu anda doğrulanamıyor")
+			return
+		}
+		out.UILanguage = lang
 		if h.OIDC != nil {
 			approved, err := h.Auth.Approved(r.Context(), user.ID)
 			if err != nil {
-				httputil.Error(w, http.StatusServiceUnavailable, "Hesap durumu şu anda doğrulanamıyor")
+				httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu şu anda doğrulanamıyor")
 				return
 			}
 			resp.PendingApproval = !approved
 			if approved {
 				isAdmin, err := h.isAdminUser(r.Context(), user)
 				if err != nil {
-					httputil.Error(w, http.StatusServiceUnavailable, "Hesap durumu şu anda doğrulanamıyor")
+					httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu şu anda doğrulanamıyor")
 					return
 				}
 				out.IsAdmin = isAdmin
@@ -143,7 +156,7 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) StreamToken(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Oturum açılmamış")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Oturum açılmamış")
 		return
 	}
 	key := h.Config.JWTSecret
@@ -152,7 +165,7 @@ func (h *Handler) StreamToken(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := auth.CreateStreamToken(user.Username, key, 24*time.Hour)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Jeton oluşturulamadı")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeTokenCreationFailed, "Jeton oluşturulamadı")
 		return
 	}
 	httputil.JSON(w, http.StatusOK, map[string]string{"token": token})

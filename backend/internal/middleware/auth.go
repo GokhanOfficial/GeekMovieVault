@@ -108,16 +108,16 @@ func (a *AuthMiddleware) Required(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user := a.authenticate(r)
 		if user == nil {
-			httputil.Error(w, http.StatusUnauthorized, "Oturum doğrulanamadı")
+			httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeSessionCheckFailed, "Oturum doğrulanamadı")
 			return
 		}
 		approved, err := a.Approved(r.Context(), user.ID)
 		if err != nil {
-			httputil.Error(w, http.StatusServiceUnavailable, "Hesap durumu doğrulanamıyor")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu doğrulanamıyor")
 			return
 		}
 		if !approved {
-			httputil.Error(w, http.StatusForbidden, "Yönetici onayı gerekiyor")
+			httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeApprovalRequired, "Yönetici onayı gerekiyor")
 			return
 		}
 		ctx := context.WithValue(r.Context(), UserContextKey, user)
@@ -138,11 +138,11 @@ func (a *AuthMiddleware) StreamOptional(next http.Handler) http.Handler {
 		if user := a.authenticateStream(r); user != nil {
 			approved, err := a.Approved(r.Context(), user.ID)
 			if err != nil {
-				httputil.Error(w, http.StatusServiceUnavailable, "Hesap durumu doğrulanamıyor")
+				httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu doğrulanamıyor")
 				return
 			}
 			if !approved {
-				httputil.Error(w, http.StatusForbidden, "Yönetici onayı gerekiyor")
+				httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeApprovalRequired, "Yönetici onayı gerekiyor")
 				return
 			}
 			ctx := context.WithValue(r.Context(), UserContextKey, user)

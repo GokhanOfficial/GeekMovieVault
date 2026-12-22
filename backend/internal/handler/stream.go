@@ -36,11 +36,10 @@ func (h *Handler) StreamProxy(w http.ResponseWriter, r *http.Request) {
 	// keeps unauthenticated callers from learning anything about the deployment.
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "İzlemek veya indirmek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek veya indirmek için giriş yapmalısınız")
 		return
 	}
-	httputil.Error(w, http.StatusGone,
-		"Bu akış adresi artık kullanılmıyor. Kaynaklar /api/media/{id}/sources adresinden alınır.")
+	httputil.ErrorCode(w, http.StatusGone, httputil.CodeStreamEndpointRetired, "Bu akış adresi artık kullanılmıyor. Kaynaklar /api/media/{id}/sources adresinden alınır.")
 }
 
 // createOrFetchDownloadLog creates or reuses a download log entry (within 12h window).

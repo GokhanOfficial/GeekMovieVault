@@ -52,10 +52,9 @@ func JSON(w http.ResponseWriter, status int, data any) {
 	}
 }
 
-// Error writes a JSON error response: {"detail": message}.
-// This is the single error shape for the whole API — status code plus detail.
+// Error is the generic fallback for callers without a specific failure code.
 func Error(w http.ResponseWriter, status int, message string) {
-	JSON(w, status, map[string]string{"detail": message})
+	ErrorCode(w, status, CodeRequestFailed, message)
 }
 
 // ErrorCode writes a JSON error response that also carries a stable machine
@@ -166,17 +165,15 @@ func (t *readTracker) Read(p []byte) (int, error) {
 func BadRequest(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrBodyTooLarge):
-		Error(w, http.StatusRequestEntityTooLarge,
-			"İstek gövdesi çok büyük (en fazla 1 MB)")
+		ErrorCode(w, http.StatusRequestEntityTooLarge, CodeBodyTooLarge, "İstek gövdesi çok büyük (en fazla 1 MB)")
 	case errors.Is(err, ErrUnsupportedMediaType):
-		Error(w, http.StatusUnsupportedMediaType,
-			"Content-Type başlığı application/json olmalı")
+		ErrorCode(w, http.StatusUnsupportedMediaType, CodeUnsupportedMediaType, "Content-Type başlığı application/json olmalı")
 	case errors.Is(err, ErrTransport):
 		// 400, not 5xx: the request as sent is unusable, but the cause is ours
 		// to log, not the client's to fix.
-		Error(w, http.StatusBadRequest, "İstek gövdesi alınamadı")
+		ErrorCode(w, http.StatusBadRequest, CodeBodyReadFailed, "İstek gövdesi alınamadı")
 	default:
-		Error(w, http.StatusBadRequest, "Geçersiz istek gövdesi")
+		ErrorCode(w, http.StatusBadRequest, CodeInvalidBody, "Geçersiz istek gövdesi")
 	}
 }
 
@@ -192,4 +189,13 @@ func ReadBounded(r io.Reader, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("%w (%d bytes)", ErrResponseTooLarge, limit)
 	}
 	return body, nil
+}
+
+// ErrorParams includes only explicitly selected public interpolation values.
+func ErrorParams(w http.ResponseWriter, status int, code, message string, params map[string]any) {
+	if len(params) == 0 {
+		ErrorCode(w, status, code, message)
+		return
+	}
+	JSON(w, status, map[string]any{"code": code, "detail": message, "params": params})
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { bodyText, t, useT } from '../i18n'
 import { probeSources, type MediaType, type SourceInfo, type StreamSource } from '../api/media'
 
 /**
@@ -95,6 +96,9 @@ export function useSourceStream(): UseSourceStream {
   const [state, setState] = useState<SourceStreamState>(IDLE)
   const [target, setTarget] = useState<UseSourceStream['target']>(null)
   const controllerRef = useRef<AbortController | null>(null)
+  // The message of a failure, produced on each render so it follows the language.
+  const [failure, setFailure] = useState<{ message: () => string } | null>(null)
+  useT()
 
   // One cleanup for every path out. An unmount during the stream must not leave a
   // connection held for the rest of its 120 s budget.
@@ -104,6 +108,7 @@ export function useSourceStream(): UseSourceStream {
     controllerRef.current?.abort()
     controllerRef.current = null
     setTarget(null)
+    setFailure(null)
     setState(IDLE)
   }, [])
 
@@ -114,6 +119,7 @@ export function useSourceStream(): UseSourceStream {
 
     const nextTarget = { mediaId, type, season: episode?.season, episode: episode?.episode }
     setTarget(nextTarget)
+    setFailure(null)
     setState({ ...IDLE, status: 'waiting' })
 
     const url = new URL(`/api/media/media/${mediaId}/sources/stream`, window.location.origin)
@@ -150,22 +156,23 @@ export function useSourceStream(): UseSourceStream {
       // AbortError is the normal end of a cancelled read, not a failure to report.
       if (err instanceof DOMException && err.name === 'AbortError') return
       console.error('Kaynak akışı okunamadı', err)
-      setState((prev) => ({
-        ...prev,
-        status: 'error',
-        error: err instanceof StreamReadError ? err.message : 'Kaynaklar alınamadı. Tekrar dene.',
-      }))
+      setFailure({ message: err instanceof StreamReadError ? err.describe : () => t('sources.stream.failed') })
+      setState((prev) => ({ ...prev, status: 'error' }))
     })
   }, [])
 
-  return { ...state, start, reset, target }
+  return { ...state, error: failure ? failure.message() : state.error, start, reset, target }
 }
 
 /**
  * StreamReadError is a failure the SERVER stated, as opposed to one this hook
- * concluded. Its message is already user-facing.
+ * concluded. `describe` words it for the viewer in the current language.
  */
-class StreamReadError extends Error {}
+class StreamReadError extends Error {
+  constructor(readonly describe: () => string) {
+    super(describe())
+  }
+}
 
 /**
  * readStream consumes an NDJSON response, calling `onEvent` per line.
@@ -186,30 +193,29 @@ async function readStream(path: string, signal: AbortSignal, onEvent: (event: Wi
   // empty list, which reads as "no sources".
   const contentType = res.headers.get('Content-Type') ?? ''
   if (!res.ok) {
-    let detail = ''
+    let body: unknown
     if (contentType.includes('application/json')) {
       try {
-        const body = (await res.json()) as { error?: string }
-        detail = typeof body.error === 'string' ? body.error : ''
+        body = await res.json()
       } catch {
         // A non-JSON error body is normal for a proxy failure; the status carries it.
       }
     }
     if (res.status === 401) {
-      throw new StreamReadError('Kaynakları görmek için giriş yapmalısın.')
+      throw new StreamReadError(() => t('sources.stream.signIn'))
     }
     if (res.status === 429) {
-      throw new StreamReadError('Çok fazla istek gönderildi. Biraz sonra tekrar dene.')
+      throw new StreamReadError(() => t('sources.stream.rateLimited'))
     }
-    throw new StreamReadError(detail || 'Kaynaklar alınamadı. Birkaç dakika sonra tekrar dene.')
+    throw new StreamReadError(() => bodyText(body, t('sources.stream.failedLater')))
   }
   if (!contentType.includes('application/x-ndjson')) {
     // A 200 that is not our stream is a proxy page or an SPA fallback. Saying so is
     // better than parsing its HTML into zero events.
-    throw new StreamReadError('Sunucu beklenmeyen bir yanıt döndürdü.')
+    throw new StreamReadError(() => t('sources.stream.unexpected'))
   }
   if (!res.body) {
-    throw new StreamReadError('Sunucu beklenmeyen bir yanıt döndürdü.')
+    throw new StreamReadError(() => t('sources.stream.unexpected'))
   }
 
   return readLines(res.body, signal, onEvent)

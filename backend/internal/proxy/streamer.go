@@ -308,7 +308,7 @@ func (s *Streamer) ProxyStream(w http.ResponseWriter, r *http.Request, upstreamU
 	// writeUpstreamError writes a proper error response when the upstream fetch fails
 	// before any streaming headers/status have been written. At these points nothing
 	// has been sent to the wire yet, so it is safe to set headers and call WriteHeader
-	// (via httputil.Error). Returning nil afterwards prevents the caller from writing
+	// (via httputil.ErrorCode). Returning nil afterwards prevents the caller from writing
 	// a second status — and, critically, prevents net/http's implicit WriteHeader(200)
 	// from emitting an empty 200 with only the timing middleware's header attached.
 	// The Content-Disposition carries the resolved filename so clients/logs can still
@@ -317,7 +317,7 @@ func (s *Streamer) ProxyStream(w http.ResponseWriter, r *http.Request, upstreamU
 		if opts.Filename != "" {
 			w.Header().Set("Content-Disposition", contentDisposition("attachment", opts.Filename))
 		}
-		httputil.Error(w, status, msg)
+		httputil.ErrorCode(w, status, httputil.CodeUpstreamUnavailable, msg)
 	}
 
 	// Build upstream request with the client's context for automatic cancellation.
@@ -974,8 +974,7 @@ func (s *Streamer) acquireStream(w http.ResponseWriter, r *http.Request, opts St
 		if opts.Filename != "" {
 			w.Header().Set("Content-Disposition", contentDisposition("attachment", opts.Filename))
 		}
-		httputil.Error(w, http.StatusServiceUnavailable,
-			"Sunucu şu anda yoğun, lütfen kısa süre sonra tekrar deneyin")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeServerBusy, "Sunucu şu anda yoğun, lütfen kısa süre sonra tekrar deneyin")
 		return errOverCapacity
 	case <-r.Context().Done():
 		// Client gave up while queueing; nothing was written, so just return.

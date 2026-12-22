@@ -6,6 +6,7 @@ import { mediaHref } from '../media/MediaCard'
 import { tmdbSize } from '../../lib/image'
 import { addRecentSearch, clearRecentSearches, matchedOriginalTitle, readRecentSearches } from '../../lib/recentSearches'
 import { cn } from '../../lib/utils'
+import { useT } from '../../i18n'
 
 const LIMIT = 7
 
@@ -15,6 +16,7 @@ const LIMIT = 7
  */
 export default function SearchPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
+  const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
   const [query, setQuery] = useState('')
@@ -134,7 +136,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Arşivde ara"
+        aria-label={t('search.archive')}
         className="mx-auto flex h-dvh flex-col overflow-hidden bg-popover md:h-auto md:max-h-[76vh] md:max-w-2xl md:rounded-lg md:shadow-panel"
         onKeyDown={onKeyDown}
       >
@@ -144,8 +146,8 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Film, dizi ya da anime adı"
-            aria-label="Film, dizi ya da anime adı"
+            placeholder={t('search.inputLabel')}
+            aria-label={t('search.inputLabel')}
             role="combobox"
             aria-expanded={rows > 0}
             aria-controls="palette-results"
@@ -158,7 +160,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
           />
           {/* A phone has no Escape key and, full-screen, no backdrop to tap. */}
           <button type="button" tabIndex={-1} onClick={onClose} className="min-h-11 shrink-0 rounded-full px-3 text-sm font-semibold text-foreground/80 md:hidden">
-            Vazgeç
+            {t('common.cancel')}
           </button>
         </div>
 
@@ -166,7 +168,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
           <ul
             id="palette-results"
             role="listbox"
-            aria-label={searching ? 'Sonuçlar' : 'Son aramalar'}
+            aria-label={t(searching ? 'search.results' : 'search.recent')}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-border p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
           >
             {!searching &&
@@ -177,7 +179,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
                 </li>
               ))}
             {!searching && (
-              <li {...option(recent.length, 'min-h-12 px-3 text-sm text-muted-foreground')}>Son aramaları temizle</li>
+              <li {...option(recent.length, 'min-h-12 px-3 text-sm text-muted-foreground')}>{t('search.clearRecent')}</li>
             )}
 
             {searching &&
@@ -207,7 +209,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
                       <>
                         <Star className="h-3 w-3 fill-primary text-primary" aria-hidden="true" />
                         {item.vote_average.toFixed(1)}
-                        <span className="sr-only">puan</span>
+                        <span className="sr-only">{t('search.rating')}</span>
                       </>
                     )}
                   </span>
@@ -216,12 +218,12 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
             {searching && (
               <li {...option(items.length, 'min-h-12 px-3 text-sm')}>
                 {state === 'loading' && items.length === 0
-                  ? 'Aranıyor'
+                  ? t('search.searching')
                   : state === 'error'
-                    ? 'Arama yapılamadı. Sonuç sayfasında yeniden dene'
+                    ? t('search.failed')
                     : state === 'done' && items.length === 0
-                      ? `“${term}” için bir şey çıkmadı. Sonuç sayfasında filtrelerle dene`
-                      : `“${term}” için tüm sonuçları göster`}
+                      ? t('search.nothing', { term })
+                      : t('search.showAll', { term })}
               </li>
             )}
           </ul>

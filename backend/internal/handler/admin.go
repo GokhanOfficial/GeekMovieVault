@@ -51,25 +51,25 @@ func (h *Handler) AdminOverview(w http.ResponseWriter, r *http.Request) {
 	var users []userRow
 	if err := h.DB.Select(&users, "SELECT id, username, display_name, is_admin, telegram_chat_id, created_at FROM users ORDER BY created_at DESC"); err != nil {
 		slog.Error("admin overview: list users failed", "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 
 	var totalDownloads int
 	if err := h.DB.Get(&totalDownloads, "SELECT COUNT(*) FROM download_logs"); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 
 	var totalBytes int64
 	if err := h.DB.Get(&totalBytes, "SELECT COALESCE(SUM(bytes_transferred), 0) FROM download_logs"); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 
 	var totalPageVisits int
 	if err := h.DB.Get(&totalPageVisits, "SELECT COUNT(*) FROM page_visits"); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 
@@ -107,7 +107,7 @@ func (h *Handler) AdminOverview(w http.ResponseWriter, r *http.Request) {
 		  LEFT JOIN (SELECT user_id, COUNT(*) AS favorite_count
 		               FROM favorites GROUP BY user_id) f ON f.user_id = u.id
 		 ORDER BY u.created_at DESC`); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 
@@ -129,7 +129,7 @@ func (h *Handler) AdminOverview(w http.ResponseWriter, r *http.Request) {
 		if err := h.DB.SelectContext(r.Context(), &oidcRows,
 			"SELECT user_id, issuer, subject, email, approved FROM oidc_accounts"); err != nil {
 			slog.Error("admin overview: list oidc_accounts failed", "err", err)
-			httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+			httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 			return
 		}
 		issuer := h.oidcIssuer()

@@ -62,7 +62,7 @@ func (h *Handler) Healthz(w http.ResponseWriter, r *http.Request) {
 		// locked" or "no such file: /app/data/geekmovie.db" tells an
 		// unauthenticated caller exactly where the deployment keeps its data.
 		slog.Error("healthz: database ping failed", "err", err)
-		httputil.Error(w, http.StatusServiceUnavailable, "Veritabanı erişilemiyor")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeDatabaseUnavailable, "Veritabanı erişilemiyor")
 		return
 	}
 

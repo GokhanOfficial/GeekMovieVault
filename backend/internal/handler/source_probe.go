@@ -70,18 +70,18 @@ type sourceProbeCache struct {
 // candidates from the matching scan or listing may trigger upstream work.
 func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 	if middleware.UserFromContext(r.Context()) == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Giriş yapmalısınız")
 		return
 	}
 	if h.Providers == nil || h.Streamer == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return
 	}
 	var q probeRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF || len(q.IDs) == 0 || len(q.IDs) > maxProbeSources {
-		httputil.Error(w, http.StatusBadRequest, "Geçersiz kaynak isteği")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSourceRequest, "Geçersiz kaynak isteği")
 		return
 	}
 	id, ok := h.parseMediaID(w, q.Media, q.Type)
@@ -89,13 +89,13 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q.Season < 0 || q.Episode < 0 || (q.Season > 0) != (q.Episode > 0) || q.Season > 0 && id.Type == catalog.TypeMovie {
-		httputil.Error(w, http.StatusBadRequest, "Geçersiz sezon veya bölüm")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSeasonOrEpisode, "Geçersiz sezon veya bölüm")
 		return
 	}
 	ids := make(map[string]bool, len(q.IDs))
 	for _, key := range q.IDs {
 		if !validSourceID(key) || ids[key] {
-			httputil.Error(w, http.StatusBadRequest, "Geçersiz kaynak kimliği")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSourceId, "Geçersiz kaynak kimliği")
 			return
 		}
 		ids[key] = true

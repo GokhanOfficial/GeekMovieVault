@@ -1,5 +1,8 @@
+import { translateDynamic } from '../i18n/core'
+import { upper } from '../i18n/format'
+
 /**
- * Turkish names for the `group` column of the genre dictionary.
+ * Display names for the `group` column of the genre dictionary.
  *
  * `GET /api/media/genres` returns rows grouped under internal keys
  * (`aksiyon`, `komedi`, `dram`, `bilim_kurgu`, `korku_gerilim`, `animasyon`,
@@ -19,57 +22,23 @@
  * the entry would have left a group heading for a category the backend can no
  * longer return.
  */
-export const GENRE_GROUP_LABEL: Record<string, string> = {
-  aksiyon: 'Aksiyon ve macera',
-  komedi: 'Komedi ve romantik',
-  dram: 'Dram ve suç',
-  bilim_kurgu: 'Bilim kurgu ve fantastik',
-  korku_gerilim: 'Korku ve gerilim',
-  animasyon: 'Animasyon ve aile',
-  belgesel: 'Belgesel ve tarih',
-  diger: 'Diğer',
-}
-
 /** Human-readable group heading, with a readable fallback for unknown keys. */
 export function genreGroupLabel(group: string): string {
-  const known = GENRE_GROUP_LABEL[group]
+  const known = translateDynamic(`genres.group.${group}`)
   if (known) return known
   const trimmed = group.trim()
-  if (!trimmed) return 'Diğer'
-  return trimmed.charAt(0).toLocaleUpperCase('tr-TR') + trimmed.slice(1)
+  if (!trimmed) return translateDynamic('genres.group.diger')!
+  return upper(trimmed.charAt(0)) + trimmed.slice(1)
 }
 
 /**
- * Display names by genre key. They override `label_tr` because the seeded rows
- * carry ASCII spellings ("Suc") and English ones ("Drama"), and they give a
- * filter chip a name before the dictionary request has answered.
+ * What a genre is called on screen. The dictionary wins over the server's
+ * `label_tr` (seeded with ASCII and English spellings, and it names a chip before
+ * the request has answered); unknown keys keep the server's own label.
  */
-const GENRE_LABEL: Record<string, string> = {
-  action: 'Aksiyon',
-  adventure: 'Macera',
-  animation: 'Animasyon',
-  comedy: 'Komedi',
-  crime: 'Suç',
-  documentary: 'Belgesel',
-  drama: 'Dram',
-  family: 'Aile',
-  fantasy: 'Fantastik',
-  history: 'Tarih',
-  horror: 'Korku',
-  music: 'Müzik',
-  mystery: 'Gizem',
-  romance: 'Romantik',
-  scifi: 'Bilim kurgu',
-  thriller: 'Gerilim',
-  tv_movie: 'TV filmi',
-  war: 'Savaş',
-  western: 'Batı',
-}
-
-/** What a genre is called on screen; unknown keys keep the server's own label. */
 export function genreLabel(key: string, serverLabel?: string): string {
-  const known = GENRE_LABEL[key]
+  const known = translateDynamic(`genres.name.${key}`)
   if (known) return known
   const label = (serverLabel || key.replace(/_/g, ' ')).trim()
-  return label.charAt(0).toLocaleUpperCase('tr-TR') + label.slice(1)
+  return upper(label.charAt(0)) + label.slice(1)
 }

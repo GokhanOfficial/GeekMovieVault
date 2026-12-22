@@ -27,7 +27,7 @@ func (h *Handler) segmentsClient() *segments.Client {
 // Segments handles GET /api/media/media/{mediaID}/segments.
 func (h *Handler) Segments(w http.ResponseWriter, r *http.Request) {
 	if middleware.UserFromContext(r.Context()) == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Oynatma bölümlerini görmek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Oynatma bölümlerini görmek için giriş yapmalısınız")
 		return
 	}
 	params := r.URL.Query()
@@ -41,7 +41,7 @@ func (h *Handler) Segments(w http.ResponseWriter, r *http.Request) {
 		season, seasonErr := strconv.Atoi(params.Get("season"))
 		episode, episodeErr := strconv.Atoi(params.Get("episode"))
 		if seasonErr != nil || episodeErr != nil || season < 0 || episode < 1 {
-			httputil.Error(w, http.StatusBadRequest, "season en az 0, episode en az 1 olan tam sayılar olmalıdır")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidEpisodeCoordinates, "season en az 0, episode en az 1 olan tam sayılar olmalıdır")
 			return
 		}
 		query.Season, query.Episode = season, episode

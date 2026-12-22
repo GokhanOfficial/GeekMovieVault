@@ -93,7 +93,7 @@ func (h *Handler) Addon(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// One message for malformed and forged alike, and never an echo of the
 		// token: distinguishing them is a signing oracle.
-		httputil.Error(w, http.StatusBadRequest, "Kart bağlantısı geçersiz")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidCardLink, "Kart bağlantısı geçersiz")
 		return
 	}
 
@@ -112,14 +112,14 @@ func (h *Handler) Addon(w http.ResponseWriter, r *http.Request) {
 	target, resolved, err := h.resolveAddonCard(r.Context(), payload)
 	if err != nil {
 		slog.Warn("addon resolve failed", "catalog", payload.CatalogID, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Katalog şu anda yanıt vermiyor")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogTimeout, "Katalog şu anda yanıt vermiyor")
 		return
 	}
 	if !resolved {
 		// A permanent-looking miss that is really a timed one. The code lets the page
 		// say "TMDB'de bulunamadı" instead of rendering a blank screen or bouncing to
 		// the home page, which is what a card that goes nowhere must never do.
-		httputil.ErrorCode(w, http.StatusNotFound, "addon_unresolved", "Bu başlık TMDB'de bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeAddonUnresolved, "Bu başlık TMDB'de bulunamadı")
 		return
 	}
 

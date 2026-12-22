@@ -125,7 +125,7 @@ func (rl *RateLimit) reject(w http.ResponseWriter, b *bucket, id string, r *http
 	log.Printf("rate_limit blocked key=%s method=%s path=%s retry_after=%ds",
 		id, r.Method, r.URL.Path, retryAfter)
 
-	httputil.ErrorCode(w, http.StatusTooManyRequests, "rate_limited",
+	httputil.ErrorCode(w, http.StatusTooManyRequests, httputil.CodeRateLimited,
 		"Çok fazla istek gönderildi, lütfen biraz bekleyip tekrar deneyin")
 }
 

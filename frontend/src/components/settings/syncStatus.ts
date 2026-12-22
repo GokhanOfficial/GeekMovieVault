@@ -1,5 +1,6 @@
 import type { IntegrationProvider, IntegrationSyncState, SyncResult } from '../../api/tracking'
 import { parseDateTime } from '../../lib/utils'
+import { serverText } from '../../i18n/errors'
 
 /** A server count that is a real number, not null/undefined/NaN. */
 function num(value: number | null | undefined): number | null {
@@ -43,7 +44,12 @@ export function formatSyncResult(result: SyncResult | null | undefined): string 
 
 export function resultWarnings(result: SyncResult | null | undefined): string[] {
   const warnings = result?.warnings
-  return Array.isArray(warnings) ? warnings.filter((w): w is string => typeof w === 'string' && w !== '') : []
+  if (!Array.isArray(warnings)) return []
+  return warnings.flatMap((warning, index) =>
+    typeof warning === 'string' && warning !== ''
+      ? [serverText(warning, result?.warning_codes?.[index], result?.warning_params?.[index])]
+      : [],
+  )
 }
 
 const TIER_LABELS: Record<string, string> = { free: 'Ücretsiz', pro: 'Pro', vip: 'VIP' }

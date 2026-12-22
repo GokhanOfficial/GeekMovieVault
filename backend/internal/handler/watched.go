@@ -75,7 +75,7 @@ func (h *Handler) UpdateWatched(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := middleware.UserFromContext(ctx)
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -83,7 +83,7 @@ func (h *Handler) UpdateWatched(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := catalog.ParseID(mediaIDParam(r))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return
 	}
 	var req watchRequest
@@ -93,7 +93,7 @@ func (h *Handler) UpdateWatched(w http.ResponseWriter, r *http.Request) {
 	}
 	movie := id.Type == catalog.TypeMovie
 	if !req.valid(movie) {
-		httputil.Error(w, http.StatusBadRequest, "Invalid watch action, scope or episode")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidWatchAction, "Invalid watch action, scope or episode")
 		return
 	}
 	now := time.Now().UTC()
@@ -105,31 +105,31 @@ func (h *Handler) UpdateWatched(w http.ResponseWriter, r *http.Request) {
 		metadata, _ = h.cachedMedia(id.String(), string(id.Type))
 	} else {
 		if detail == nil {
-			httputil.Error(w, http.StatusBadGateway, "Catalogue unavailable")
+			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogUnavailable, "Catalogue unavailable")
 			return
 		}
 		metadata = detail.MediaItem
 		aired, _ = integrations.SplitEpisodes(detail.Seasons, now)
 		keys = req.expand(aired)
 		if len(keys) == 0 && req.Scope != "show" {
-			httputil.JSON(w, http.StatusNotFound, map[string]string{"error": "episode not found or not aired"})
+			httputil.JSON(w, http.StatusNotFound, map[string]string{"code": httputil.CodeEpisodeUnavailable, "error": "episode not found or not aired"})
 			return
 		}
 	}
 	item := integrations.ListItem{MediaID: id.String(), MediaType: string(id.Type), TMDBID: id.TMDBID, Title: metadata.Title, Poster: metadata.Poster, Year: metadata.Year, VoteAverage: metadata.VoteAverage}
 	store := h.TrackingService().Store
 	if _, err := store.ChangeWatched(ctx, user.ID, item, keys, aired, req.Action); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	rows, err := store.ListWatched(ctx, user.ID, id.String())
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	progress, err := store.GetMediaProgress(ctx, user.ID, id.String())
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	httputil.JSON(w, http.StatusOK, map[string]any{"watched_episodes": rows, "next_up": nextUp(detail, rows, progress, now)})

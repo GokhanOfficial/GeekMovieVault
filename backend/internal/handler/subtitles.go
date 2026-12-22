@@ -40,6 +40,7 @@ type SubtitleTrackOut struct {
 	Lang    string `json:"lang"`
 	SrcLang string `json:"srclang"`
 	Label   string `json:"label"`
+	Release string `json:"release"`
 	Source  string `json:"source"`
 	URL     string `json:"url"`
 }
@@ -275,7 +276,7 @@ func (h *Handler) cacheSubtitleList(key string, tracks []manifests.SubtitleTrack
 // IMDb id resolved from TMDB) and returns client-safe signed proxy URLs.
 func (h *Handler) Subtitles(w http.ResponseWriter, r *http.Request) {
 	if middleware.UserFromContext(r.Context()) == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Altyazıları görmek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Altyazıları görmek için giriş yapmalısınız")
 		return
 	}
 	id, ok := h.parseMediaID(w, r.PathValue("mediaID"), r.URL.Query().Get("type"))
@@ -285,11 +286,11 @@ func (h *Handler) Subtitles(w http.ResponseWriter, r *http.Request) {
 	season := parseIntParam(r, "season", 0)
 	episode := parseIntParam(r, "episode", 0)
 	if (season > 0) != (episode > 0) {
-		httputil.Error(w, http.StatusBadRequest, "season ve episode birlikte verilmelidir")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
 		return
 	}
 	if season > 0 && id.Type == catalog.TypeMovie {
-		httputil.Error(w, http.StatusBadRequest, "Bir film için season/episode verilemez")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
 		return
 	}
 
@@ -342,6 +343,7 @@ func (h *Handler) Subtitles(w http.ResponseWriter, r *http.Request) {
 			Lang:    t.Lang,
 			SrcLang: t.SrcLang,
 			Label:   t.Label,
+			Release: t.Release,
 			Source:  t.Source,
 			URL:     "/api/stream/subtitle?" + q.Encode(),
 		})
@@ -362,22 +364,22 @@ func (h *Handler) SubtitleProxy(w http.ResponseWriter, r *http.Request) {
 	sig := strings.TrimSpace(q.Get("k"))
 	expiry, err := strconv.ParseInt(q.Get("e"), 10, 64)
 	if err != nil || trackID == "" || !auth.IsValidSubtitleTokenFormat(sig) {
-		httputil.Error(w, http.StatusForbidden, "Geçersiz altyazı bağlantısı")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidSubtitleLink, "Geçersiz altyazı bağlantısı")
 		return
 	}
 
 	secret := h.jwtSecret()
 	if !auth.VerifySubtitleSignature(secret, trackID, sig, expiry) {
-		httputil.Error(w, http.StatusForbidden, "Geçersiz altyazı bağlantısı")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidSubtitleLink, "Geçersiz altyazı bağlantısı")
 		return
 	}
 	if auth.SubtitleExpired(expiry, time.Now()) {
-		httputil.Error(w, http.StatusForbidden, "Altyazı bağlantısının süresi doldu")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeSubtitleLinkExpired, "Altyazı bağlantısının süresi doldu")
 		return
 	}
 
 	if h.Streamer == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return
 	}
 
@@ -394,7 +396,7 @@ func (h *Handler) SubtitleProxy(w http.ResponseWriter, r *http.Request) {
 
 	upstreamURL, ok := store.get(trackID)
 	if !ok {
-		httputil.Error(w, http.StatusNotFound, "Altyazı bulunamadı, sayfayı yenileyin")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeSubtitleNotFound, "Altyazı bulunamadı, sayfayı yenileyin")
 		return
 	}
 
@@ -404,7 +406,7 @@ func (h *Handler) SubtitleProxy(w http.ResponseWriter, r *http.Request) {
 	body, err := h.Streamer.FetchOnce(ctx, upstreamURL, nil, maxSubtitleBytes)
 	if err != nil {
 		slog.Warn("subtitle proxy fetch failed", "track_id", trackID, "url", manifests.RedactURL(upstreamURL), "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Altyazı indirilemedi")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSubtitleDownloadFailed, "Altyazı indirilemedi")
 		return
 	}
 

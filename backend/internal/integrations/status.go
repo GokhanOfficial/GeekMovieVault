@@ -6,11 +6,13 @@ import (
 )
 
 type SyncStatus struct {
-	LastFull    *string         `json:"last_full_sync_at" db:"last_full_sync_at"`
-	LastChecked *string         `json:"last_checked_at" db:"last_checked_at"`
-	Result      json.RawMessage `json:"last_result" db:"-"`
-	LastError   *string         `json:"last_error" db:"last_error"`
-	Running     bool            `json:"running"`
+	LastFull        *string         `json:"last_full_sync_at" db:"last_full_sync_at"`
+	LastChecked     *string         `json:"last_checked_at" db:"last_checked_at"`
+	Result          json.RawMessage `json:"last_result" db:"-"`
+	LastError       *string         `json:"last_error" db:"last_error"`
+	LastErrorCode   string          `json:"last_error_code,omitempty"`
+	LastErrorParams map[string]any  `json:"last_error_params,omitempty"`
+	Running         bool            `json:"running"`
 	OutboxCounts
 	Unmatched int `json:"unmatched_count"`
 	Quota     struct {
@@ -54,6 +56,8 @@ func (s *Service) View(ctx context.Context, u int, st IntegrationStatus) (Integr
 	q.Running = s.running(u, p)
 	if st.LastError != "" {
 		q.LastError = &st.LastError
+		q.LastErrorCode, q.LastErrorParams = ErrorInfo(st.LastError)
+		v.LastErrorCode, v.LastErrorParams = q.LastErrorCode, q.LastErrorParams
 	}
 	if q.OutboxCounts, err = s.Store.OutboxCounts(ctx, u, p); err != nil {
 		return IntegrationView{}, err
@@ -69,20 +73,24 @@ func (s *Service) View(ctx context.Context, u int, st IntegrationStatus) (Integr
 		return IntegrationView{}, err
 	}
 	if raw != nil {
-		q.Result = json.RawMessage(*raw)
+		q.Result = withWarningCodes(json.RawMessage(*raw))
 	}
 	return v, nil
 }
 
 type UnmatchedItem struct {
-	Key    string  `json:"remote_key" db:"remote_key"`
-	Title  *string `json:"title"`
-	Reason *string `json:"reason"`
-	Seen   string  `json:"seen_at" db:"seen_at"`
+	Key        string  `json:"remote_key" db:"remote_key"`
+	Title      *string `json:"title"`
+	Reason     *string `json:"reason"`
+	ReasonCode string  `json:"reason_code" db:"-"`
+	Seen       string  `json:"seen_at" db:"seen_at"`
 }
 
 func (s *Store) Unmatched(ctx context.Context, u int, p string) ([]UnmatchedItem, error) {
 	items := []UnmatchedItem{}
 	err := s.db.SelectContext(ctx, &items, `SELECT remote_key,title,reason,seen_at FROM sync_unmatched WHERE user_id=? AND provider=? ORDER BY julianday(seen_at) DESC,remote_key LIMIT 200`, u, p)
+	for i := range items {
+		items[i].ReasonCode = reasonCode(items[i].Reason)
+	}
 	return items, err
 }

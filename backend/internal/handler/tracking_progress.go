@@ -23,7 +23,7 @@ import (
 func (h *Handler) GetContinueWatching(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -35,7 +35,7 @@ func (h *Handler) GetContinueWatching(w http.ResponseWriter, r *http.Request) {
 	svc := h.TrackingService()
 	candidates, err := svc.Store.ListContinueCandidates(r.Context(), user.ID)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -170,7 +170,7 @@ func (h *Handler) hydrateContinueItems(ctx context.Context, userID int, items []
 func (h *Handler) GetMediaProgress(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -179,14 +179,14 @@ func (h *Handler) GetMediaProgress(w http.ResponseWriter, r *http.Request) {
 
 	parsed, ok := catalog.ParseID(mediaIDParam(r))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return
 	}
 
 	svc := h.TrackingService()
 	rows, err := svc.Store.GetMediaProgress(r.Context(), user.ID, parsed.String())
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -217,7 +217,7 @@ func (h *Handler) GetMediaProgress(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -246,7 +246,7 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 
 	parsed, ok := catalog.ParseID(strings.TrimSpace(req.MediaID))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "media_id must be a canonical catalogue id such as tmdb:movie:603")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "media_id must be a canonical catalogue id such as tmdb:movie:603")
 		return
 	}
 
@@ -257,13 +257,13 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 		var valid bool
 		mediaType, valid = parseMediaType(mediaType)
 		if !valid || mediaType == "" {
-			httputil.Error(w, http.StatusBadRequest, "media_type must be movie, serie or anime")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "media_type must be movie, serie or anime")
 			return
 		}
 	}
 
 	if req.Season < 0 || req.Episode < 0 || req.PositionSeconds < 0 || req.DurationSeconds < 0 {
-		httputil.Error(w, http.StatusBadRequest, "season, episode, position_seconds, and duration_seconds must be non-negative")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeNegativeProgress, "season, episode, position_seconds, and duration_seconds must be non-negative")
 		return
 	}
 
@@ -312,7 +312,7 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 		SourceLang:      req.SourceLang,
 	}, integrations.ListItem{TMDBID: parsed.TMDBID, Year: cachedYear, VoteAverage: cachedVote}, aired)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -325,7 +325,7 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -334,14 +334,14 @@ func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
 
 	rawID := mediaIDParam(r)
 	if rawID == "" || len(rawID) > catalog.MaxIDLength {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return
 	}
 	mediaID := rawID
 	if !catalog.IsLegacy(rawID) {
 		parsed, ok := catalog.ParseID(rawID)
 		if !ok {
-			httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 			return
 		}
 		mediaID = parsed.String()
@@ -351,7 +351,7 @@ func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
 	if sRaw := strings.TrimSpace(r.URL.Query().Get("season")); sRaw != "" {
 		s, err := strconv.Atoi(sRaw)
 		if err != nil || s < 0 {
-			httputil.Error(w, http.StatusBadRequest, "Invalid season parameter")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSeason, "Invalid season parameter")
 			return
 		}
 		seasonPtr = &s
@@ -359,7 +359,7 @@ func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
 	if eRaw := strings.TrimSpace(r.URL.Query().Get("episode")); eRaw != "" {
 		e, err := strconv.Atoi(eRaw)
 		if err != nil || e < 0 {
-			httputil.Error(w, http.StatusBadRequest, "Invalid episode parameter")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidEpisode, "Invalid episode parameter")
 			return
 		}
 		episodePtr = &e
@@ -368,7 +368,7 @@ func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
 	svc := h.TrackingService()
 	deleted, err := svc.Store.DeleteProgress(r.Context(), user.ID, mediaID, seasonPtr, episodePtr)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -383,7 +383,7 @@ func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetMediaTrackingStatus(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -392,25 +392,25 @@ func (h *Handler) GetMediaTrackingStatus(w http.ResponseWriter, r *http.Request)
 
 	parsed, ok := catalog.ParseID(mediaIDParam(r))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return
 	}
 
 	svc := h.TrackingService()
 	inWatchlist, isWatched, collectionIDs, err := svc.Store.GetMediaListMembership(r.Context(), user.ID, parsed.String())
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	progressRows, err := svc.Store.GetMediaProgress(r.Context(), user.ID, parsed.String())
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
 	watched, err := svc.Store.ListWatched(r.Context(), user.ID, parsed.String())
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	detail := h.watchDetail(r.Context(), parsed)

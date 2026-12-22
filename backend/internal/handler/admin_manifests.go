@@ -69,13 +69,14 @@ var errManifestNotFound = errors.New("manifest not found")
 // counts and identity here, not the sidecar's internals.
 
 type manifestProviderOut struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Filename   string   `json:"filename"`
-	Categories []string `json:"categories"`
-	Formats    []string `json:"formats"`
-	Loaded     bool     `json:"loaded"`
-	LoadError  string   `json:"load_error"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Filename      string   `json:"filename"`
+	Categories    []string `json:"categories"`
+	Formats       []string `json:"formats"`
+	Loaded        bool     `json:"loaded"`
+	LoadError     string   `json:"load_error"`
+	LoadErrorCode string   `json:"load_error_code"`
 	// SHA256 is the digest of the bytes the sidecar last ran, empty until the first
 	// recorded load. It is the panel's only evidence that the supply-chain gate has
 	// something to compare against, which is why it is shown rather than kept internal.
@@ -121,6 +122,7 @@ type manifestResponse struct {
 	LastOKAt            *time.Time `json:"last_ok_at"`
 	NextCheckAt         *time.Time `json:"next_check_at"`
 	LastError           string     `json:"last_error"`
+	LastErrorCode       string     `json:"last_error_code,omitempty"`
 	AutoApproveHashes   bool       `json:"auto_approve_hashes"`
 
 	Providers []manifestProviderOut `json:"providers"`
@@ -137,6 +139,7 @@ type manifestSyncResponse struct {
 	Providers []manifestProviderOut `json:"providers"`
 	Catalogs  []manifestCatalogOut  `json:"catalogs"`
 	Error     string                `json:"error,omitempty"`
+	Code      string                `json:"code,omitempty"`
 }
 
 type manifestCreateRequest struct {
@@ -191,6 +194,7 @@ func (h *Handler) manifestDetailWithUsage(ctx context.Context, entry manifests.E
 		LastOKAt:            entry.LastOKAt,
 		NextCheckAt:         entry.NextCheckAt,
 		LastError:           entry.LastError,
+		LastErrorCode:       manifestErrorCode(entry.LastError),
 		AutoApproveHashes:   entry.AutoApproveHashes,
 		Providers:           make([]manifestProviderOut, 0, len(providers)),
 		Catalogs:            make([]manifestCatalogOut, 0, len(catalogs)),
@@ -207,6 +211,7 @@ func (h *Handler) manifestDetailWithUsage(ctx context.Context, entry manifests.E
 			Formats:         nonNilStrings(row.Formats),
 			Loaded:          row.Loaded,
 			LoadError:       row.LoadError,
+			LoadErrorCode:   providerLoadCode(row.LoadError),
 			SHA256:          row.SHA256,
 			SizeBytes:       row.SizeBytes,
 			Enabled:         !row.Disabled,
@@ -250,7 +255,7 @@ func nonNilStrings(list []string) []string {
 // but no config would panic inside the policy check instead of answering.
 func (h *Handler) manifestStoreReady(w http.ResponseWriter) bool {
 	if h.Manifests == nil || h.Config == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Manifest servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeManifestsNotConfigured, "Manifest servisi yapılandırılmamış")
 		return false
 	}
 	return true
@@ -264,7 +269,7 @@ func (h *Handler) ListManifests(w http.ResponseWriter, r *http.Request) {
 	entries, err := h.Manifests.List(r.Context())
 	if err != nil {
 		slog.Error("admin: could not list manifests", "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 
@@ -277,7 +282,7 @@ func (h *Handler) ListManifests(w http.ResponseWriter, r *http.Request) {
 		detail, err := h.manifestDetailWithUsage(r.Context(), entry, usage)
 		if err != nil {
 			slog.Error("admin: could not read a manifest's rows", "manifest_id", entry.ID, "err", err)
-			httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+			httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 			return
 		}
 		out = append(out, detail)
@@ -303,7 +308,7 @@ func (h *Handler) CreateManifest(w http.ResponseWriter, r *http.Request) {
 	// percent-escapes and the query stay byte-exact.
 	manifestURL := strings.TrimSpace(req.URL)
 	if manifestURL == "" {
-		httputil.Error(w, http.StatusBadRequest, "Manifest adresi boş olamaz")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeManifestUrlRequired, "Manifest adresi boş olamaz")
 		return
 	}
 
@@ -317,9 +322,8 @@ func (h *Handler) CreateManifest(w http.ResponseWriter, r *http.Request) {
 	// and host, which is fine, but a static sentence states the whole rule and
 	// cannot ever grow a URL if the validator changes.
 	if err := h.Config.ValidateManifestURL(manifestURL); err != nil {
-		httputil.Error(w, http.StatusBadRequest,
-			"Manifest adresi geçersiz: yalnızca https kullanılabilir; http yalnızca "+
-				"MANIFEST_HOST_ALLOWLIST listesindeki bir host için kabul edilir")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidManifestUrl, "Manifest adresi geçersiz: yalnızca https kullanılabilir; http yalnızca "+
+			"MANIFEST_HOST_ALLOWLIST listesindeki bir host için kabul edilir")
 		return
 	}
 
@@ -335,11 +339,11 @@ func (h *Handler) CreateManifest(w http.ResponseWriter, r *http.Request) {
 		// edit of a manifest the operator did not select — and they cannot see that it
 		// happened. A failed add is honest and retryable.
 		slog.Error("admin: could not check for a duplicate manifest URL", "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Manifest adresi denetlenemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeManifestUrlCheckFailed, "Manifest adresi denetlenemedi")
 		return
 	}
 	if exists {
-		httputil.Error(w, http.StatusConflict, "Bu manifest adresi zaten ekli")
+		httputil.ErrorCode(w, http.StatusConflict, httputil.CodeManifestExists, "Bu manifest adresi zaten ekli")
 		return
 	}
 
@@ -362,18 +366,18 @@ func (h *Handler) CreateManifest(w http.ResponseWriter, r *http.Request) {
 		// The store's error text redacts any URL it names, so it is safe in a
 		// log; it is not shown to the client, which gets a static message.
 		if database.IsUniqueViolation(err) {
-			httputil.Error(w, http.StatusConflict, "Bu manifest adresi zaten ekli")
+			httputil.ErrorCode(w, http.StatusConflict, httputil.CodeManifestExists, "Bu manifest adresi zaten ekli")
 			return
 		}
 		slog.Error("admin: could not create a manifest", "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Manifest eklenemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeManifestCreateFailed, "Manifest eklenemedi")
 		return
 	}
 
 	detail, err := h.manifestDetail(r.Context(), entry)
 	if err != nil {
 		slog.Error("admin: could not read a new manifest's rows", "manifest_id", entry.ID, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	// Trigger an off-cadence pass so the newly added manifest (which starts with
@@ -439,10 +443,10 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 	existing, ok, err := h.Manifests.Get(r.Context(), id)
 	if err != nil {
 		slog.Error("admin: could not read the manifest being updated", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	} else if !ok {
-		httputil.Error(w, http.StatusNotFound, "Manifest bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeManifestNotFound, "Manifest bulunamadı")
 		return
 	}
 
@@ -453,7 +457,7 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Error("admin: could not update a manifest", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Manifest güncellenemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeManifestUpdateFailed, "Manifest güncellenemedi")
 		return
 	}
 
@@ -461,7 +465,7 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 	if req.AutoApproveHashes != nil {
 		if err := h.Manifests.SetAutoApproveHashes(r.Context(), id, *req.AutoApproveHashes); err != nil {
 			slog.Error("admin: could not update manifest auto_approve_hashes", "manifest_id", id, "err", err)
-			httputil.Error(w, http.StatusInternalServerError, "Manifest güncellenemedi")
+			httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeManifestUpdateFailed, "Manifest güncellenemedi")
 			return
 		}
 		updated.AutoApproveHashes = *req.AutoApproveHashes
@@ -469,7 +473,7 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 			turnedAutoApproveOn = true
 			if err := h.Manifests.ResetProviderHashes(r.Context(), id); err != nil {
 				slog.Error("admin: could not reset provider hashes on auto-approve enable", "manifest_id", id, "err", err)
-				httputil.Error(w, http.StatusInternalServerError, "Özetler sıfırlanamadı")
+				httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeHashResetFailed, "Özetler sıfırlanamadı")
 				return
 			}
 		}
@@ -499,7 +503,7 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 	detail, err := h.manifestDetail(readCtx, updated)
 	if err != nil {
 		slog.Error("admin: could not read the updated manifest's rows", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	httputil.JSON(w, http.StatusOK, detail)
@@ -520,7 +524,7 @@ func (h *Handler) DeleteManifest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("manifestID")
 	if err := h.Manifests.Delete(r.Context(), id); err != nil {
 		slog.Error("admin: could not delete a manifest", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Manifest silinemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeManifestDeleteFailed, "Manifest silinemedi")
 		return
 	}
 	// The cascade removed the provider rows, so the sidecar's pool still names a
@@ -555,7 +559,7 @@ func (h *Handler) SyncManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.ManifestSyncer == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Manifest servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeManifestsNotConfigured, "Manifest servisi yapılandırılmamış")
 		return
 	}
 	id := r.PathValue("manifestID")
@@ -625,6 +629,7 @@ func (h *Handler) SyncManifest(w http.ResponseWriter, r *http.Request) {
 			// The stored text is what the panel shows next time too, so both
 			// halves of the answer agree.
 			out.Error = detail.LastError
+			out.Code = httputil.CodeManifestSyncFailed
 			if out.Error == "" {
 				// MarkResult's own write failed, so there is no row text; the
 				// cause is logged (the package's errors never carry a query)
@@ -638,11 +643,11 @@ func (h *Handler) SyncManifest(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if errors.Is(err, errManifestNotFound) {
-			httputil.Error(w, http.StatusNotFound, "Manifest bulunamadı")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeManifestNotFound, "Manifest bulunamadı")
 			return
 		}
 		slog.Error("admin: manifest sync failed", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	if !approveHashes {
@@ -672,16 +677,16 @@ func (h *Handler) ApproveManifestHashes(w http.ResponseWriter, r *http.Request) 
 	entry, ok, err := h.Manifests.Get(r.Context(), id)
 	if err != nil {
 		slog.Error("admin: could not read manifest for hash approval", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	if !ok {
-		httputil.Error(w, http.StatusNotFound, "Manifest bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeManifestNotFound, "Manifest bulunamadı")
 		return
 	}
 	if err := h.Manifests.ResetProviderHashes(r.Context(), id); err != nil {
 		slog.Error("admin: could not reset provider hashes", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Özetler sıfırlanamadı")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeHashResetFailed, "Özetler sıfırlanamadı")
 		return
 	}
 	if h.ManifestScheduler != nil {
@@ -699,7 +704,7 @@ func (h *Handler) ApproveManifestHashes(w http.ResponseWriter, r *http.Request) 
 	detail, err := h.manifestDetail(readCtx, entry)
 	if err != nil {
 		slog.Error("admin: could not read manifest rows after hash approval", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	httputil.JSON(w, http.StatusOK, detail)
@@ -725,22 +730,22 @@ func (h *Handler) UpdateManifestCatalogs(w http.ResponseWriter, r *http.Request)
 	entry, ok, err := h.Manifests.Get(r.Context(), id)
 	if err != nil {
 		slog.Error("admin: could not read manifest for catalog toggle", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	if !ok {
-		httputil.Error(w, http.StatusNotFound, "Manifest bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeManifestNotFound, "Manifest bulunamadı")
 		return
 	}
 	if err := h.Manifests.SetManifestCatalogsEnabled(r.Context(), id, req.Enabled); err != nil {
 		slog.Error("admin: could not update manifest catalogs", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Katalog durumu güncellenemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeCatalogUpdateFailed, "Katalog durumu güncellenemedi")
 		return
 	}
 	detail, err := h.manifestDetail(r.Context(), entry)
 	if err != nil {
 		slog.Error("admin: could not read manifest rows after catalog toggle", "manifest_id", id, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	httputil.JSON(w, http.StatusOK, detail)
@@ -768,29 +773,55 @@ func (h *Handler) UpdateManifestProvider(w http.ResponseWriter, r *http.Request)
 	entry, ok, err := h.Manifests.Get(r.Context(), manifestID)
 	if err != nil {
 		slog.Error("admin: could not read manifest for provider toggle", "manifest_id", manifestID, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	if !ok {
-		httputil.Error(w, http.StatusNotFound, "Manifest bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeManifestNotFound, "Manifest bulunamadı")
 		return
 	}
 	if err := h.Manifests.SetProviderEnabled(r.Context(), manifestID, providerID, req.Enabled); err != nil {
 		if errors.Is(err, manifests.ErrProviderNotFound) {
-			httputil.Error(w, http.StatusNotFound, "Sağlayıcı bulunamadı")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeProviderNotFound, "Sağlayıcı bulunamadı")
 			return
 		}
 		slog.Error("admin: could not update manifest provider",
 			"manifest_id", manifestID, "provider_id", providerID, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Sağlayıcı durumu güncellenemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeProviderUpdateFailed, "Sağlayıcı durumu güncellenemedi")
 		return
 	}
 	detail, err := h.manifestDetail(r.Context(), entry)
 	if err != nil {
 		slog.Error("admin: could not read manifest rows after provider toggle", "manifest_id", manifestID, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Veritabanı hatası")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
 	h.ManifestScheduler.Trigger()
 	httputil.JSON(w, http.StatusOK, detail)
+}
+
+func providerLoadCode(message string) string {
+	// The runner appends what the bundle does export.
+	if strings.Contains(message, "no usable getStreams") {
+		return httputil.CodeMissingStreamExport
+	}
+	switch message {
+	case "":
+		return ""
+	case "download failed":
+		return httputil.CodeBundleDownloadFailed
+	case "invalid bundle filename":
+		return httputil.CodeInvalidBundleFilename
+	case "bundle hash changed":
+		return httputil.CodeBundleHashChanged
+	default:
+		return httputil.CodeProviderLoadFailed
+	}
+}
+
+func manifestErrorCode(message string) string {
+	if message == "" {
+		return ""
+	}
+	return httputil.CodeManifestSyncFailed
 }

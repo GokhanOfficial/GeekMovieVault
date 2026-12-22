@@ -1,13 +1,15 @@
 import { Link, useLocation } from 'react-router-dom'
 import { cn } from '../../lib/utils'
 import { PRIMARY_NAV, isActivePath } from '../../lib/nav'
+import { useT } from '../../i18n'
 
 export default function BottomNav() {
   const location = useLocation()
+  const t = useT()
 
   return (
     <nav
-      aria-label="Alt gezinme"
+      aria-label={t('nav.bottom')}
       className="fixed inset-x-0 bottom-0 z-bottom-nav bg-background/90 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
     >
       {/* `min-w-0` on the row and each item keeps the Turkish labels from

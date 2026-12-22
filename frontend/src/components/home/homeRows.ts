@@ -1,4 +1,5 @@
 import { getGenre, searchMedia, toMediaType, type HomeData, type MediaItem, type Shelf } from '../../api/media'
+import { translateDynamic, type MessageKey } from '../../i18n'
 
 /**
  * Frozen empty array. `data?.latest_movies || []` allocates a *new* array on
@@ -44,8 +45,13 @@ function isEpisodeShelf(shelf: Shelf): boolean {
   return shelf.key === 'new_episodes' || shelf.items.some((item) => item.season_number != null && item.episode_number != null)
 }
 
-/** Two shelves reach us with their raw key or without Turkish letters. */
-const TITLE_FIXES: Record<string, string> = { korean: 'Kore dizileri', Suc: 'Suç' }
+/** Two backend genre shelves arrive titled with their raw key or without Turkish letters. */
+const TITLE_FIXES: Record<string, MessageKey> = { korean: 'home.shelf.korean', crime: 'genres.name.crime' }
+
+function shelfTitle(shelf: Shelf): string {
+  const fix = Object.prototype.hasOwnProperty.call(TITLE_FIXES, shelf.key) ? TITLE_FIXES[shelf.key] : undefined
+  return (fix && translateDynamic(fix)) || shelf.title
+}
 
 /** Rows derived from the legacy nine keys, for a backend without /shelves. */
 function legacyShelves(data: HomeData): Shelf[] {
@@ -113,7 +119,7 @@ export function buildRows(data: HomeData): HomeRow[] {
       }
       return {
         id: shelf.key,
-        title: TITLE_FIXES[shelf.title] ?? shelf.title,
+        title: shelfTitle(shelf),
         initialItems: shelf.items ?? EMPTY,
         look,
         fetchMore: shelfLoader(shelf),

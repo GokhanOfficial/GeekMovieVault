@@ -10,6 +10,7 @@ import AccountMenu from './AccountMenu'
 import BottomNav from './BottomNav'
 import Brand from './Brand'
 import SearchPalette from './SearchPalette'
+import { useT } from '../../i18n'
 
 const HEADER_NAV = PRIMARY_NAV.filter((item) => item.path !== '/search')
 
@@ -21,6 +22,7 @@ export default function AppLayout() {
   const { user, loading, bootstrapError, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
+  const t = useT()
   // Once the viewer is signed in and approved; the server decides if a sync is due.
   useTouchIntegrations(user && !user.pending_approval ? 'app' : null)
   const navigationType = useNavigationType()
@@ -63,7 +65,7 @@ export default function AppLayout() {
 
   if (loading) {
     return (
-      <div className="flex h-dvh items-center justify-center bg-background" role="status" aria-label="Yükleniyor">
+      <div className="flex h-dvh items-center justify-center bg-background" role="status" aria-label={t('common.loading')}>
         <div className="h-9 w-9 animate-spin rounded-full border-[3px] border-primary border-t-transparent" />
       </div>
     )
@@ -91,7 +93,7 @@ export default function AppLayout() {
         href="#main"
         className="sr-only z-skip-link focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
       >
-        İçeriğe geç
+        {t('nav.skipToContent')}
       </a>
 
       <header
@@ -100,11 +102,11 @@ export default function AppLayout() {
           scrolled ? 'bg-background/80 backdrop-blur-xl' : 'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-24 before:bg-gradient-to-b before:from-background/90 before:via-background/55 before:to-transparent',
         )}
       >
-        <Link to="/home" className="rounded-md" aria-label="Movie Archive ana sayfa">
+        <Link to="/home" className="rounded-md" aria-label={t('nav.homeLink')}>
           <Brand />
         </Link>
 
-        <nav aria-label="Ana gezinme" className="hidden items-center gap-1 md:flex">
+        <nav aria-label={t('nav.main')} className="hidden items-center gap-1 md:flex">
           {HEADER_NAV.map((item) => {
             const active = isActivePath(location.pathname, item.path)
             return (
@@ -128,12 +130,12 @@ export default function AppLayout() {
             type="button"
             onClick={() => setSearchOpen(true)}
             className="flex h-11 w-11 items-center justify-center gap-3 rounded-full bg-background/60 text-sm text-foreground/85 shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.14)] backdrop-blur-md transition-colors hover:bg-background/80 hover:text-foreground lg:w-72 lg:justify-start lg:px-4"
-            aria-label="Arşivde ara"
+            aria-label={t('search.archive')}
             aria-haspopup="dialog"
             aria-keyshortcuts="/ Control+K"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="hidden lg:inline">Film, dizi, anime ara</span>
+            <span className="hidden lg:inline">{t('nav.searchButton')}</span>
             <kbd className="ml-auto hidden rounded-sm bg-foreground/10 px-1.5 font-sans text-xs lg:inline" aria-hidden="true">
               /
             </kbd>
@@ -143,7 +145,7 @@ export default function AppLayout() {
       </header>
 
       <main id="main" className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
-        <Suspense fallback={<div className="page py-12 text-muted-foreground" role="status">Yükleniyor…</div>}>
+        <Suspense fallback={<div className="page py-12 text-muted-foreground" role="status">{t('common.loadingEllipsis')}</div>}>
           <Outlet />
         </Suspense>
       </main>

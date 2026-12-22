@@ -1,3 +1,5 @@
+import { t } from '../i18n/core'
+
 /**
  * Canonical quality parsing for provider stream labels.
  *
@@ -178,7 +180,7 @@ export function parseSourceQuality(raw?: string | null): ParsedSourceQuality {
   }
 
   if (sawAuto) {
-    rawExtras.push('Otomatik')
+    rawExtras.push(t('sources.auto'))
   }
 
   return {

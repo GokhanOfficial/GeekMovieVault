@@ -5,6 +5,7 @@ import { MEDIA_TYPE_LABEL, toMediaTypeFilter, type AddonCatalogMeta, type Genre 
 import { cn } from '../../lib/utils'
 import { catalogKey, groupCatalogs } from './catalogGroups'
 import { foldName, stripEmoji } from './text'
+import { useT } from '../../i18n'
 
 interface CatalogPickerProps {
   catalogs: AddonCatalogMeta[]
@@ -20,6 +21,7 @@ export default function CatalogPicker({ catalogs, genres, selectedKey, onSelect,
   const panelRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const titleId = useId()
+  const t = useT()
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null
@@ -42,7 +44,9 @@ export default function CatalogPicker({ catalogs, genres, selectedKey, onSelect,
   )
   const groups = useMemo(
     () => (searching ? [{ label: '', items: matches }] : groupCatalogs(catalogs, genres)),
-    [catalogs, genres, matches, searching],
+    // `t` is not called here, but its identity changes with the language and the group labels do too.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [catalogs, genres, matches, searching, t],
   )
 
   // The same name can exist per type or per addon; only then is it spelled out.

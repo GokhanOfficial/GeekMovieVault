@@ -5,6 +5,7 @@ import { Switch } from '../settings/Switch'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { formatBytes, formatCount } from './format'
+import { serverText, t, useT } from '../../i18n'
 
 /**
  * How much of a provider's digest the panel shows inline.
@@ -48,8 +49,10 @@ function usageDetail(provider: ManifestProvider): string {
 }
 
 /** The sidecar's own words, except for the one refusal that happens all the time. */
-function readableLoadError(error: string): string {
-  return error === 'bundle hash changed' ? 'Paket özeti değişti, yüklenmedi' : error
+function readableLoadError(error: string, code?: string): string {
+  // Servers that predate `load_error_code` only send the sidecar's fixed string.
+  const hashChanged = code ? code === 'bundle_hash_changed' : error === 'bundle hash changed'
+  return hashChanged ? t('admin.bundleHashChanged') : serverText(error, code)
 }
 
 interface ManifestProvidersProps {
@@ -161,6 +164,7 @@ function ProviderItem({
   busy: boolean
   onToggle: (enabled: boolean) => void
 }) {
+  useT()
   const [fullDigest, setFullDigest] = useState(false)
   const enabled = provider.enabled !== false
   const name = provider.name || provider.id
@@ -208,7 +212,7 @@ function ProviderItem({
         </div>
         {provider.load_error && (
           <p className="break-words text-sm text-destructive" title={provider.load_error}>
-            {readableLoadError(provider.load_error)}
+            {readableLoadError(provider.load_error, provider.load_error_code)}
           </p>
         )}
       </div>

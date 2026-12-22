@@ -132,6 +132,8 @@ export interface IntegrationStatus {
   redirect_uri?: string
   last_sync_at?: string | null
   last_error: string
+  last_error_code?: string
+  last_error_params?: Record<string, unknown>
   updated_at?: string | null
   /** The operator registered an OAuth app on the server, so the viewer needs no keys of their own. */
   server_credentials: boolean
@@ -161,6 +163,9 @@ export interface SyncResult {
   pushed?: number | null
   duration_ms?: number | null
   warnings?: string[] | null
+  /** Parallel to `warnings`; absent from older servers. */
+  warning_codes?: string[] | null
+  warning_params?: (Record<string, unknown> | null)[] | null
 }
 
 export interface IntegrationQuota {
@@ -175,6 +180,8 @@ export interface IntegrationSyncState {
   last_checked_at: string | null
   last_result: SyncResult | null
   last_error: string | null
+  last_error_code?: string
+  last_error_params?: Record<string, unknown>
   running: boolean
   pending_outbox: number | null
   dead_outbox: number | null
@@ -187,6 +194,8 @@ export interface UnmatchedItem {
   remote_key: string
   title: string | null
   reason: string | null
+  /** Stable id of `reason`; absent from older servers. */
+  reason_code?: string
   seen_at: string
 }
 

@@ -140,7 +140,7 @@ func TestEmptyWatchScope(t *testing.T) {
 			statusIs(t, rec, 404)
 			var result map[string]string
 			decode(t, rec, &result)
-			if len(result) != 1 || result["error"] != "episode not found or not aired" {
+			if len(result) != 2 || result["code"] != "episode_unavailable" || result["error"] != "episode not found or not aired" {
 				t.Fatal(result)
 			}
 		})

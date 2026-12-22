@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import axios, { type AxiosResponse } from 'axios'
+import { applyPreferredLanguage, useT } from '../i18n'
 import { getMe, getSession, logout as logoutRequest, User } from '../api/auth'
 
 export interface AuthBootstrapError {
@@ -55,7 +56,9 @@ function retryAfterOf(response: AxiosResponse | undefined): number | null {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
-  const [bootstrapError, setBootstrapError] = useState<AuthBootstrapError | null>(null)
+  // Only the facts are kept; the wording is chosen at render so it follows the language.
+  const [outage, setOutage] = useState<Omit<AuthBootstrapError, 'title' | 'detail'> | null>(null)
+  const t = useT()
   const [attempt, setAttempt] = useState(0)
   const navigate = useNavigate()
   // `useNavigate` hands back a new function identity on every location change.
@@ -81,16 +84,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (pathRef.current) navigateRef.current('/login', { replace: true, state: { from: pathRef.current } })
     }
     setLoading(true)
-    setBootstrapError(null)
+    setOutage(null)
     // Cancellable and re-runnable. The old effect ran once with no signal and
     // no retry: a two-second outage while the app booted left the user on a
     // page that would never recover on its own, and the only escape was a
     // manual reload.
     loadUser(controller.signal)
-      .then((loaded) => {
+      .then(async (loaded) => {
+        if (controller.signal.aborted) return
+        // Before anything signed-in is painted, so it does not flash in another language.
+        const switching = applyPreferredLanguage(loaded?.ui_language)
+        if (switching) await switching
         if (controller.signal.aborted) return
         setUser(loaded)
-        setBootstrapError(null)
+        setOutage(null)
         if (loaded === null || loaded.pending_approval) askToSignIn()
       })
       .catch((err: unknown) => {
@@ -109,12 +116,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // redirect to the login form.
         const limited = status === 429
         if (status !== null && status < 500 && !limited) return
-        setBootstrapError({
+        setOutage({
           status,
-          title: limited ? 'Çok fazla istek gönderildi' : 'Sunucuya ulaşılamıyor',
-          detail: limited
-            ? 'Kısa sürede çok fazla istek gönderildi. Biraz bekleyip tekrar dene.'
-            : 'Şu anda sistemde geçici bir sorun var. Birkaç dakika sonra tekrar dene.',
           retryAfter: retryAfterOf(err.response),
           cloudflareError: err.response?.data?.cloudflare_error === true,
         })
@@ -140,6 +143,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         navigateRef.current('/login', { replace: true })
       })
   }, [])
+
+  const bootstrapError: AuthBootstrapError | null = useMemo(() => {
+    if (!outage) return null
+    const limited = outage.status === 429
+    return {
+      ...outage,
+      title: t(limited ? 'auth.outage.limitedTitle' : 'auth.outage.unreachableTitle'),
+      detail: t(limited ? 'auth.outage.limitedDetail' : 'auth.outage.unreachableDetail'),
+    }
+  }, [outage, t])
 
   return (
     <AuthContext.Provider value={{ user, loading, bootstrapError, setUser, retryBootstrap, logout }}>

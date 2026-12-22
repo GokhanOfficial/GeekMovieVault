@@ -70,7 +70,7 @@ const (
 func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "İzlemek veya indirmek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek veya indirmek için giriş yapmalısınız")
 		return
 	}
 
@@ -150,7 +150,7 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 // that handed out raw URLs.
 func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (catalog.ID, provider.Candidate, bool) {
 	if h.Providers == nil || h.Streamer == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 
@@ -158,7 +158,7 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 
 	sourceID := strings.TrimSpace(q.Get("src"))
 	if !validSourceID(sourceID) {
-		httputil.Error(w, http.StatusBadRequest, "Geçersiz kaynak kimliği")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSourceId, "Geçersiz kaynak kimliği")
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 
@@ -174,15 +174,15 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 	season := parseIntParam(r, "season", 0)
 	episode := parseIntParam(r, "episode", 0)
 	if season < 0 || episode < 0 {
-		httputil.Error(w, http.StatusBadRequest, "season ve episode pozitif olmalıdır")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodePositiveEpisodeRequired, "season ve episode pozitif olmalıdır")
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 	if (season > 0) != (episode > 0) {
-		httputil.Error(w, http.StatusBadRequest, "season ve episode birlikte verilmelidir")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 	if season > 0 && mediaID.Type == catalog.TypeMovie {
-		httputil.Error(w, http.StatusBadRequest, "Bir film için season/episode verilemez")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 
@@ -203,7 +203,7 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 			// and the click, so the id no longer names anything. The client's
 			// recovery is to ask /sources again.
 			slog.Info("playback source expired", "id", mediaID.String())
-			httputil.Error(w, http.StatusNotFound, "Bu kaynak artık mevcut değil, kaynakları yenileyin")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeSourceGone, "Bu kaynak artık mevcut değil, kaynakları yenileyin")
 		case errors.Is(err, provider.ErrSourceAmbiguous):
 			// The id still names a provider and a quality, but the fresh fan-out
 			// carries several streams there: the row is out of date, not gone. 409 with
@@ -215,21 +215,20 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 			// route a client branches on programmatically. The other branches keep
 			// today's shape.
 			slog.Info("playback source stale", "id", mediaID.String())
-			httputil.ErrorCode(w, http.StatusConflict, "source_stale",
+			httputil.ErrorCode(w, http.StatusConflict, httputil.CodeSourceStale,
 				"Bu kaynak artık güncel değil, kaynak listesini yenileyin")
 		case errors.Is(err, provider.ErrUnavailable):
 			slog.Warn("playback resolve unavailable", "id", mediaID.String(), "err", err)
-			httputil.Error(w, http.StatusServiceUnavailable,
-				"Sağlayıcı servisine ulaşılamıyor, lütfen birkaç dakika sonra tekrar deneyin")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeProviderUnavailable, "Sağlayıcı servisine ulaşılamıyor, lütfen birkaç dakika sonra tekrar deneyin")
 		case errors.Is(err, provider.ErrTimeout):
 			slog.Warn("playback resolve timed out", "id", mediaID.String())
-			httputil.Error(w, http.StatusGatewayTimeout, "Kaynak zamanında çözümlenemedi, lütfen tekrar deneyin")
+			httputil.ErrorCode(w, http.StatusGatewayTimeout, httputil.CodeSourceTimeout, "Kaynak zamanında çözümlenemedi, lütfen tekrar deneyin")
 		case errors.Is(err, provider.ErrBadRequest):
 			slog.Warn("playback resolve rejected", "id", mediaID.String(), "err", err)
-			httputil.Error(w, http.StatusBadRequest, "Bu içerik için oynatma isteği reddedildi")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodePlaybackRequestRejected, "Bu içerik için oynatma isteği reddedildi")
 		default:
 			slog.Warn("playback resolve failed", "id", mediaID.String(), "err", err)
-			httputil.Error(w, http.StatusBadGateway, "Kaynak çözümlenemedi")
+			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSourceResolutionFailed, "Kaynak çözümlenemedi")
 		}
 		return catalog.ID{}, provider.Candidate{}, false
 	}
@@ -240,7 +239,7 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 	if err := h.Streamer.ValidateMediaURL(candidate.URL); err != nil {
 		slog.Warn("resolved stream URL rejected by the media policy",
 			"id", mediaID.String(), "provider", candidate.Provider, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Kaynak adresi güvenlik politikasına uymuyor")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSourceUrlForbidden, "Kaynak adresi güvenlik politikasına uymuyor")
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 
@@ -281,7 +280,7 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 func (h *Handler) Direct(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "İzlemek veya indirmek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek veya indirmek için giriş yapmalısınız")
 		return
 	}
 
@@ -337,7 +336,7 @@ func (h *Handler) serveRewrittenPlaylist(w http.ResponseWriter, r *http.Request,
 	body, finalURL, err := h.Streamer.FetchOnceWithURL(ctx, candidate.URL, candidate.Headers, maxPlaylistBytes)
 	if err != nil {
 		slog.Warn("playlist fetch failed", "provider", candidate.Provider, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Oynatma listesi alınamadı")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodePlaylistFetchFailed, "Oynatma listesi alınamadı")
 		return
 	}
 	if finalURL == "" {
@@ -360,7 +359,7 @@ func (h *Handler) writeRewrittenPlaylist(w http.ResponseWriter, body []byte, bas
 		// 502 is the honest answer — the player's "stream failed" is true.
 		slog.Warn("upstream did not return a playlist",
 			"provider", providerID, "err", err, "bytes", len(body))
-		httputil.Error(w, http.StatusBadGateway, "Sağlayıcı oynatma listesi döndürmedi")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeMissingPlaylist, "Sağlayıcı oynatma listesi döndürmedi")
 		return
 	}
 
@@ -414,7 +413,7 @@ func (h *Handler) HLS(w http.ResponseWriter, r *http.Request) {
 	sig := q.Get("k")
 	expiry, err := strconv.ParseInt(q.Get("e"), 10, 64)
 	if err != nil || encoded == "" || !auth.IsValidHLSTokenFormat(sig) {
-		httputil.Error(w, http.StatusForbidden, "Geçersiz bağlantı")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidLink, "Geçersiz bağlantı")
 		return
 	}
 
@@ -423,31 +422,31 @@ func (h *Handler) HLS(w http.ResponseWriter, r *http.Request) {
 	// deployment can reach, one 403/400 at a time.
 	if !auth.VerifyHLSSignature(h.Config.JWTSecret, encoded, sig, expiry, providerID) {
 		slog.Warn("hls request with an invalid signature", "provider", providerID)
-		httputil.Error(w, http.StatusForbidden, "Geçersiz bağlantı")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidLink, "Geçersiz bağlantı")
 		return
 	}
 	if auth.HLSExpired(expiry, time.Now()) {
 		// Normal, not suspicious: the player reloaded a cached playlist. The
 		// client's recovery is a fresh /api/stream/play.
-		httputil.Error(w, http.StatusForbidden, "Bağlantının süresi doldu, oynatmayı yeniden başlatın")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeLinkExpired, "Bağlantının süresi doldu, oynatmayı yeniden başlatın")
 		return
 	}
 
 	decoded, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
-		httputil.Error(w, http.StatusForbidden, "Geçersiz bağlantı")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidLink, "Geçersiz bağlantı")
 		return
 	}
 	target := string(decoded)
 
 	// First use of the Streamer is ValidateMediaURL, two lines down.
 	if h.Streamer == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return
 	}
 	if err := h.Streamer.ValidateMediaURL(target); err != nil {
 		slog.Warn("hls URL rejected by the media policy", "provider", providerID, "err", err)
-		httputil.Error(w, http.StatusForbidden, "Bağlantıya izin verilmiyor")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeLinkForbidden, "Bağlantıya izin verilmiyor")
 		return
 	}
 
@@ -487,7 +486,7 @@ func (h *Handler) serveNestedPlaylist(w http.ResponseWriter, r *http.Request, ta
 	body, finalURL, err := h.Streamer.FetchOnceWithURL(ctx, targetURL, providerHeadersFor(providerID, targetURL), maxPlaylistBytes)
 	if err != nil {
 		slog.Warn("nested playlist fetch failed", "provider", providerID, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Oynatma listesi alınamadı")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodePlaylistFetchFailed, "Oynatma listesi alınamadı")
 		return
 	}
 	if finalURL == "" {

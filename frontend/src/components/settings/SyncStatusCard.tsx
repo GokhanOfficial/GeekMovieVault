@@ -7,6 +7,7 @@ import {
   type UnmatchedItem,
 } from '../../api/tracking'
 import { cn, formatDateTime, formatRelative } from '../../lib/utils'
+import { serverText, useT } from '../../i18n'
 import { Button } from '../ui/button'
 import { formatCount, formatSyncResult, quotaLines, resultWarnings } from './syncStatus'
 
@@ -29,13 +30,15 @@ function Moment({ label, value }: { label: string; value: string | null | undefi
 }
 
 export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDead }: SyncStatusCardProps) {
+  useT()
   const sync = status.sync ?? null
   const result = formatSyncResult(sync?.last_result)
   const warnings = resultWarnings(sync?.last_result)
   const quota = quotaLines(provider, sync)
   const pending = sync?.pending_outbox ?? 0
   const dead = sync?.dead_outbox ?? 0
-  const lastError = sync?.last_error || status.last_error
+  const failed = sync?.last_error ? sync : status
+  const lastError = failed.last_error
 
   return (
     <section
@@ -61,15 +64,15 @@ export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDea
       {result && <p data-testid={`sync-result-${provider}`}>Son sonuç: {result}</p>}
       {warnings.length > 0 && (
         <ul aria-label="Senkronizasyon uyarıları" className="list-disc space-y-0.5 pl-5 text-primary">
-          {warnings.map((warning) => (
-            <li key={warning}>{warning}</li>
+          {warnings.map((warning, index) => (
+            <li key={`${index}-${warning}`}>{warning}</li>
           ))}
         </ul>
       )}
 
       {lastError && (
         <p role="note" className="break-words text-destructive [overflow-wrap:anywhere]">
-          Son hata: {lastError}
+          Son hata: {serverText(lastError, failed.last_error_code, failed.last_error_params)}
         </p>
       )}
 
@@ -114,8 +117,11 @@ export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDea
   )
 }
 
-function isSimklHistoryReason(reason: string | null): boolean {
-  return Boolean(reason?.startsWith('SIMKL: izleme geçmişi olan başlık'))
+function isSimklHistoryBlock({ reason, reason_code }: UnmatchedItem): boolean {
+  // Servers that predate `reason_code` only send the sentence.
+  return reason_code
+    ? reason_code === 'simkl_history_removal_blocked'
+    : Boolean(reason?.startsWith('SIMKL: izleme geçmişi olan başlık'))
 }
 
 type Loaded =
@@ -209,7 +215,7 @@ function UnmatchedList({ provider, count }: { provider: IntegrationProvider; cou
                     {item.title || item.remote_key}
                   </span>
                   <span className="block break-words [overflow-wrap:anywhere]">
-                    {item.reason ? `${item.reason} · ` : ''}
+                    {item.reason ? `${serverText(item.reason, item.reason_code)} · ` : ''}
                     <time dateTime={item.seen_at}>{formatDateTime(item.seen_at)}</time>
                   </span>
                 </li>
@@ -218,7 +224,7 @@ function UnmatchedList({ provider, count }: { provider: IntegrationProvider; cou
           ))}
         {open &&
           loaded.state === 'ready' &&
-          loaded.items.some((item) => isSimklHistoryReason(item.reason)) && (
+          loaded.items.some(isSimklHistoryBlock) && (
             <p className="mt-2 text-sm">
               Not: SIMKL'deki 'İzlenecek' kaydı bir sonraki tam senkronda listene geri eklenebilir; kaldırmak
               için SIMKL'de listeden çıkar.

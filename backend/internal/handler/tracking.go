@@ -75,7 +75,7 @@ func (h *Handler) TrackingService() *integrations.Service {
 
 func (h *Handler) trackingReady(w http.ResponseWriter) bool {
 	if h == nil || h.DB == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Tracking storage unavailable")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeTrackingUnavailable, "Tracking storage unavailable")
 		return false
 	}
 	return true
@@ -96,7 +96,7 @@ func pathParam(r *http.Request, names ...string) string {
 func (h *Handler) ListIntegrations(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -106,7 +106,7 @@ func (h *Handler) ListIntegrations(w http.ResponseWriter, r *http.Request) {
 	svc := h.TrackingService()
 	statuses, err := svc.Views(r.Context(), user.ID)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -120,7 +120,7 @@ func (h *Handler) ListIntegrations(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SaveIntegration(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -129,7 +129,7 @@ func (h *Handler) SaveIntegration(w http.ResponseWriter, r *http.Request) {
 
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if !integrations.ValidProvider(provider) {
-		httputil.Error(w, http.StatusBadRequest, "Provider must be trakt, simkl, or mdblist")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidProvider, "Provider must be trakt, simkl, or mdblist")
 		return
 	}
 
@@ -162,17 +162,17 @@ func (h *Handler) SaveIntegration(w http.ResponseWriter, r *http.Request) {
 		Enabled:      req.Enabled,
 	})
 	if errors.Is(err, integrations.ErrInvalidInput) {
-		httputil.Error(w, 400, strings.TrimPrefix(err.Error(), integrations.ErrInvalidInput.Error()+": "))
+		writeIntegrationError(w, 400, strings.TrimPrefix(err.Error(), integrations.ErrInvalidInput.Error()+": "))
 		return
 	}
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
 	view, err := svc.View(r.Context(), user.ID, status)
 	if err != nil {
-		httputil.Error(w, 500, "Database error")
+		httputil.ErrorCode(w, 500, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	httputil.JSON(w, http.StatusOK, map[string]any{
@@ -184,7 +184,7 @@ func (h *Handler) SaveIntegration(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) DeleteIntegrationCredentials(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, 401, "Not authenticated")
+		httputil.ErrorCode(w, 401, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -194,16 +194,16 @@ func (h *Handler) DeleteIntegrationCredentials(w http.ResponseWriter, r *http.Re
 	svc := h.TrackingService()
 	status, err := svc.Store.RemoveCredentials(r.Context(), user.ID, provider)
 	if errors.Is(err, integrations.ErrInvalidProvider) {
-		httputil.Error(w, 400, "Yalnızca Trakt ve SIMKL desteklenir")
+		httputil.ErrorCode(w, 400, httputil.CodeUnsupportedIntegration, "Yalnızca Trakt ve SIMKL desteklenir")
 		return
 	}
 	if err != nil {
-		httputil.Error(w, 500, "Database error")
+		httputil.ErrorCode(w, 500, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	view, err := svc.View(r.Context(), user.ID, status)
 	if err != nil {
-		httputil.Error(w, 500, "Database error")
+		httputil.ErrorCode(w, 500, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	httputil.JSON(w, 200, view)
@@ -214,7 +214,7 @@ func (h *Handler) DeleteIntegrationCredentials(w http.ResponseWriter, r *http.Re
 func (h *Handler) DeleteIntegration(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -223,13 +223,13 @@ func (h *Handler) DeleteIntegration(w http.ResponseWriter, r *http.Request) {
 
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if !integrations.ValidProvider(provider) {
-		httputil.Error(w, http.StatusBadRequest, "Provider must be trakt, simkl, or mdblist")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidProvider, "Provider must be trakt, simkl, or mdblist")
 		return
 	}
 
 	svc := h.TrackingService()
 	if err := svc.RevokeAndDeleteIntegration(r.Context(), user.ID, provider); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -240,7 +240,7 @@ func (h *Handler) DeleteIntegration(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SyncIntegration(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -249,24 +249,24 @@ func (h *Handler) SyncIntegration(w http.ResponseWriter, r *http.Request) {
 
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if !integrations.ValidProvider(provider) {
-		httputil.Error(w, http.StatusBadRequest, "Provider must be trakt, simkl, or mdblist")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidProvider, "Provider must be trakt, simkl, or mdblist")
 		return
 	}
 
 	status, retry, err := h.TrackingService().Kick(r.Context(), user.ID, provider, integrations.Manual)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			httputil.Error(w, http.StatusServiceUnavailable, "Sunucu kapanıyor")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeServerShutdown, "Sunucu kapanıyor")
 		} else if errors.Is(err, integrations.ErrNotConfigured) {
-			httputil.Error(w, 400, "Integration not connected or disabled")
+			httputil.ErrorCode(w, 400, httputil.CodeIntegrationInactive, "Integration not connected or disabled")
 		} else {
-			httputil.Error(w, 500, "Could not start sync")
+			httputil.ErrorCode(w, 500, httputil.CodeSyncStartFailed, "Could not start sync")
 		}
 		return
 	}
 	if retry > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(retry))
-		httputil.JSON(w, 429, map[string]any{"error": "Yeniden eşitlemek için bekleyin", "retry_after": retry})
+		httputil.JSON(w, 429, map[string]any{"code": httputil.CodeSyncCooldown, "error": "Yeniden eşitlemek için bekleyin", "retry_after": retry})
 		return
 	}
 	httputil.JSON(w, 202, map[string]string{"status": status})
@@ -275,12 +275,12 @@ func (h *Handler) SyncIntegration(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) TouchIntegrations(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, 401, "Not authenticated")
+		httputil.ErrorCode(w, 401, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if h.DB != nil {
 		if err := h.TrackingService().TouchUser(user.ID); err != nil {
-			httputil.Error(w, http.StatusServiceUnavailable, "Sunucu kapanıyor")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeServerShutdown, "Sunucu kapanıyor")
 			return
 		}
 	}
@@ -296,7 +296,7 @@ func (h *Handler) RetryIntegrationOutbox(w http.ResponseWriter, r *http.Request)
 func (h *Handler) integrationData(w http.ResponseWriter, r *http.Request, retry bool) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, 401, "Not authenticated")
+		httputil.ErrorCode(w, 401, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -304,14 +304,14 @@ func (h *Handler) integrationData(w http.ResponseWriter, r *http.Request, retry 
 	}
 	p := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if !integrations.ValidProvider(p) {
-		httputil.Error(w, 400, "Invalid provider")
+		httputil.ErrorCode(w, 400, httputil.CodeInvalidProvider, "Invalid provider")
 		return
 	}
 	store := h.TrackingService().Store
 	if retry {
 		count, err := store.RetryDead(r.Context(), user.ID, p)
 		if err != nil {
-			httputil.Error(w, 500, "Database error")
+			httputil.ErrorCode(w, 500, httputil.CodeDatabaseError, "Database error")
 			return
 		}
 		httputil.JSON(w, 200, map[string]int64{"retried": count})
@@ -319,7 +319,7 @@ func (h *Handler) integrationData(w http.ResponseWriter, r *http.Request, retry 
 	}
 	items, err := store.Unmatched(r.Context(), user.ID, p)
 	if err != nil {
-		httputil.Error(w, 500, "Database error")
+		httputil.ErrorCode(w, 500, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	httputil.JSON(w, 200, items)
@@ -331,7 +331,7 @@ func (h *Handler) integrationData(w http.ResponseWriter, r *http.Request, retry 
 func (h *Handler) StartIntegrationOAuth(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -340,7 +340,7 @@ func (h *Handler) StartIntegrationOAuth(w http.ResponseWriter, r *http.Request) 
 
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if provider != integrations.ProviderTrakt && provider != integrations.ProviderSimkl {
-		httputil.Error(w, http.StatusBadRequest, "OAuth flow is only supported for trakt and simkl")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeUnsupportedOauthProvider, "OAuth flow is only supported for trakt and simkl")
 		return
 	}
 
@@ -358,7 +358,7 @@ func (h *Handler) StartIntegrationOAuth(w http.ResponseWriter, r *http.Request) 
 
 	redirectURI, err := h.resolveOAuthCallbackURL(r, provider, req.RedirectURI)
 	if err != nil {
-		httputil.Error(w, http.StatusBadRequest, err.Error())
+		writeIntegrationError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -366,10 +366,10 @@ func (h *Handler) StartIntegrationOAuth(w http.ResponseWriter, r *http.Request) 
 	resp, err := svc.StartOAuth(r.Context(), user.ID, provider, req.APIKey, req.APISecret, redirectURI)
 	if err != nil {
 		if errors.Is(err, integrations.ErrNotConfigured) || errors.Is(err, integrations.ErrInvalidInput) {
-			httputil.Error(w, http.StatusBadRequest, err.Error())
+			writeIntegrationError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		httputil.Error(w, http.StatusBadGateway, err.Error())
+		writeIntegrationError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 
@@ -386,11 +386,11 @@ func (h *Handler) StartIntegrationOAuth(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) IntegrationOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if provider != integrations.ProviderTrakt && provider != integrations.ProviderSimkl {
-		redirectOAuthError(w, r, provider, "invalid_provider")
+		redirectOAuthError(w, r, provider, httputil.CodeInvalidProvider, httputil.CodeInvalidProvider)
 		return
 	}
 	if h == nil || h.DB == nil {
-		redirectOAuthError(w, r, provider, "storage_unavailable")
+		redirectOAuthError(w, r, provider, "storage_unavailable", httputil.CodeTrackingUnavailable)
 		return
 	}
 
@@ -400,14 +400,14 @@ func (h *Handler) IntegrationOAuthCallback(w http.ResponseWriter, r *http.Reques
 		if reason == "" {
 			reason = errCode
 		}
-		redirectOAuthError(w, r, provider, reason)
+		redirectOAuthError(w, r, provider, reason, httputil.CodeOauthFailed)
 		return
 	}
 
 	code := strings.TrimSpace(q.Get("code"))
 	state := strings.TrimSpace(q.Get("state"))
 	if code == "" || state == "" {
-		redirectOAuthError(w, r, provider, "missing_code_or_state")
+		redirectOAuthError(w, r, provider, httputil.CodeMissingCodeOrState, httputil.CodeMissingCodeOrState)
 		return
 	}
 
@@ -416,18 +416,21 @@ func (h *Handler) IntegrationOAuthCallback(w http.ResponseWriter, r *http.Reques
 
 	svc := h.TrackingService()
 	if _, err := svc.CompleteOAuthCallback(cbCtx, provider, code, state); err != nil {
-		reason := "oauth_exchange_failed"
+		reason := httputil.CodeOauthExchangeFailed
+		reasonCode := reason
 		switch {
 		case errors.Is(err, integrations.ErrInvalidOAuthState):
-			reason = "invalid_or_expired_state"
+			reason = httputil.CodeInvalidOrExpiredState
+			reasonCode = reason
 		case errors.Is(err, integrations.ErrNotConfigured):
 			reason = "not_configured"
+			reasonCode = httputil.CodeIntegrationNotConfigured
 		default:
 			if safe := sanitizeOAuthRedirectReason(err.Error()); safe != "" {
 				reason = safe
 			}
 		}
-		redirectOAuthError(w, r, provider, reason)
+		redirectOAuthError(w, r, provider, reason, reasonCode)
 		return
 	}
 
@@ -476,12 +479,12 @@ func (h *Handler) resolveOAuthCallbackURL(r *http.Request, provider, clientRedir
 	return fmt.Sprintf("%s://%s%s", scheme, host, expectedPath), nil
 }
 
-func redirectOAuthError(w http.ResponseWriter, r *http.Request, provider, reason string) {
+func redirectOAuthError(w http.ResponseWriter, r *http.Request, provider, reason, reasonCode string) {
 	safeReason := sanitizeOAuthRedirectReason(reason)
 	if safeReason == "" {
-		safeReason = "oauth_failed"
+		safeReason = httputil.CodeOauthFailed
 	}
-	target := "/settings?integration=" + url.QueryEscape(provider) + "&status=error&reason=" + url.QueryEscape(safeReason)
+	target := "/settings?integration=" + url.QueryEscape(provider) + "&status=error&reason=" + url.QueryEscape(safeReason) + "&reason_code=" + url.QueryEscape(reasonCode)
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
@@ -594,7 +597,7 @@ func (h *Handler) enqueueMetadataHydration(userID int) {
 func (h *Handler) IntegrationDeviceCode(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -603,7 +606,7 @@ func (h *Handler) IntegrationDeviceCode(w http.ResponseWriter, r *http.Request) 
 
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if provider != integrations.ProviderTrakt && provider != integrations.ProviderSimkl {
-		httputil.Error(w, http.StatusBadRequest, "Device code flow is only supported for trakt and simkl")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeUnsupportedDeviceProvider, "Device code flow is only supported for trakt and simkl")
 		return
 	}
 
@@ -622,10 +625,10 @@ func (h *Handler) IntegrationDeviceCode(w http.ResponseWriter, r *http.Request) 
 	resp, err := svc.StartDeviceAuth(r.Context(), user.ID, provider, req.APIKey, req.APISecret)
 	if err != nil {
 		if errors.Is(err, integrations.ErrNotConfigured) || errors.Is(err, integrations.ErrInvalidInput) {
-			httputil.Error(w, http.StatusBadRequest, err.Error())
+			writeIntegrationError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		httputil.Error(w, http.StatusBadGateway, err.Error())
+		writeIntegrationError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 
@@ -636,7 +639,7 @@ func (h *Handler) IntegrationDeviceCode(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) IntegrationDevicePoll(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -645,7 +648,7 @@ func (h *Handler) IntegrationDevicePoll(w http.ResponseWriter, r *http.Request) 
 
 	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
 	if provider != integrations.ProviderTrakt && provider != integrations.ProviderSimkl {
-		httputil.Error(w, http.StatusBadRequest, "Device poll flow is only supported for trakt and simkl")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeUnsupportedDeviceProvider, "Device poll flow is only supported for trakt and simkl")
 		return
 	}
 
@@ -665,7 +668,7 @@ func (h *Handler) IntegrationDevicePoll(w http.ResponseWriter, r *http.Request) 
 		code = strings.TrimSpace(req.UserCode)
 	}
 	if code == "" {
-		httputil.Error(w, http.StatusBadRequest, "device_code or user_code is required")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeDeviceCodeRequired, "device_code or user_code is required")
 		return
 	}
 
@@ -673,16 +676,16 @@ func (h *Handler) IntegrationDevicePoll(w http.ResponseWriter, r *http.Request) 
 	result, status, err := svc.PollDeviceAuth(r.Context(), user.ID, provider, code, req.APIKey, req.APISecret)
 	if err != nil {
 		if errors.Is(err, integrations.ErrInvalidInput) || errors.Is(err, integrations.ErrNotConfigured) {
-			httputil.Error(w, http.StatusBadRequest, err.Error())
+			writeIntegrationError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		httputil.Error(w, http.StatusBadGateway, err.Error())
+		writeIntegrationError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 
 	view, err := svc.View(r.Context(), user.ID, status)
 	if err != nil {
-		httputil.Error(w, 500, "Database error")
+		httputil.ErrorCode(w, 500, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	httputil.JSON(w, http.StatusOK, map[string]any{
@@ -691,4 +694,9 @@ func (h *Handler) IntegrationDevicePoll(w http.ResponseWriter, r *http.Request) 
 		"message":     result.Message,
 		"integration": view,
 	})
+}
+
+func writeIntegrationError(w http.ResponseWriter, status int, message string) {
+	code, params := integrations.ErrorInfo(message)
+	httputil.ErrorParams(w, status, code, message, params)
 }
