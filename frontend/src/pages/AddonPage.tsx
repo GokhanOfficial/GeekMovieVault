@@ -5,6 +5,7 @@ import { getAddonTarget } from '../api/media'
 import { Button } from '../components/ui/button'
 import { EmptyState } from '../components/ui/empty-state'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useT } from '../i18n'
 
 /**
  * `/addon/:token` — resolve one addon card and continue to its detail page.
@@ -27,10 +28,13 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
 export default function AddonPage() {
   const { token = '' } = useParams<{ token: string }>()
   const navigate = useNavigate()
-  const [error, setError] = useState('')
+  const t = useT()
+  const [error, setError] = useState<'noTitle' | 'unreachable' | ''>('')
   const [notFound, setNotFound] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  useDocumentTitle(notFound ? 'Başlık bulunamadı' : error ? 'Başlık açılamadı' : 'Başlık aranıyor')
+  useDocumentTitle(
+    t(notFound ? 'addon.documentTitle.notFound' : error ? 'addon.documentTitle.failed' : 'addon.documentTitle.searching'),
+  )
 
   useEffect(() => {
     if (!token) {
@@ -55,7 +59,7 @@ export default function AddonPage() {
         if (!mediaId) {
           // A 200 with no id is not a success. Treating it as one would navigate to
           // `/media/undefined`, which is the "goes nowhere" case in a different dress.
-          setError('Eklenti bu kart için bir başlık göstermedi.')
+          setError('noTitle')
           return
         }
         const type = res.data?.type
@@ -71,7 +75,7 @@ export default function AddonPage() {
           return
         }
         console.error('Addon kartı çözümlenemedi', err)
-        setError('Karta karşılık gelen başlığa şu anda ulaşılamıyor. Bağlantını kontrol edip tekrar dene.')
+        setError('unreachable')
       })
 
     return () => controller.abort()
@@ -82,8 +86,8 @@ export default function AddonPage() {
       <div className="page">
         <EmptyState
           as="h1"
-          title="TMDB'de bulunamadı"
-          description="Bu kartın gösterdiği başlık TMDB kataloğunda yok. Eklenti, başlığı başka bir kaynaktan getiriyor olabilir."
+          title={t('addon.notFoundTitle')}
+          description={t('addon.notFoundHint')}
           action={<BackLink />}
         />
       </div>
@@ -96,8 +100,8 @@ export default function AddonPage() {
         <EmptyState
           as="h1"
           role="alert"
-          title="Başlık açılamadı"
-          description={error}
+          title={t('addon.failedTitle')}
+          description={t(`addon.${error}`)}
           action={
             <>
               <Button
@@ -106,7 +110,7 @@ export default function AddonPage() {
                   setAttempt((n) => n + 1)
                 }}
               >
-                Tekrar dene
+                {t('common.retry')}
               </Button>
               <BackLink />
             </>
@@ -121,11 +125,11 @@ export default function AddonPage() {
       <EmptyState
         as="h1"
         role="status"
-        title="Başlık açılıyor"
+        title={t('addon.openingTitle')}
         description={
           <span className="flex items-center gap-3">
             <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" aria-hidden="true" />
-            Eklentideki kart TMDB kataloğuyla eşleştiriliyor.
+            {t('addon.matching')}
           </span>
         }
       />
@@ -134,12 +138,13 @@ export default function AddonPage() {
 }
 
 function BackLink() {
+  const t = useT()
   return (
     <Link
       to="/home"
       className="inline-flex min-h-11 items-center rounded-full bg-foreground/10 px-5 text-sm font-semibold transition-colors hover:bg-foreground/[0.17]"
     >
-      Ana sayfaya dön
+      {t('addon.back')}
     </Link>
   )
 }

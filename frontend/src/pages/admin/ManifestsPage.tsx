@@ -15,7 +15,7 @@ import {
 } from '../../api/admin'
 import { HashMismatchBanner } from '../../components/admin/HashMismatchBanner'
 import { ManifestSection } from '../../components/admin/ManifestSection'
-import { formatCount, hostOf } from '../../components/admin/format'
+import { hostOf } from '../../components/admin/format'
 import { Button } from '../../components/ui/button'
 import {
   Dialog,
@@ -28,9 +28,17 @@ import { EmptyState } from '../../components/ui/empty-state'
 import { Input } from '../../components/ui/input'
 import { Skeleton } from '../../components/ui/skeleton'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { describeError as extractApiError } from '../../lib/apiError'
+import { describeError } from '../../lib/apiError'
+import { useT } from '../../i18n'
+import { withNode } from '../../components/settings/withNode'
 
-const describeError = (err: unknown): string => extractApiError(err, 'İşlem tamamlanamadı. Tekrar dene.')
+/** Outcomes as facts; the sentences are written at render. */
+type ActionError = { cause: unknown } | { name: string; syncError: string }
+interface Approval {
+  name: string
+  loaded: number
+  total: number
+}
 
 /**
  * The manifest panel: the list of Stremio-style manifests this vault reads, and
@@ -43,7 +51,8 @@ const describeError = (err: unknown): string => extractApiError(err, 'İşlem ta
  * providers are not gone, only the last attempt failed.
  */
 export default function ManifestsPage() {
-  useDocumentTitle('Manifestler')
+  const t = useT()
+  useDocumentTitle(t('admin.manifests.documentTitle'))
   const [manifests, setManifests] = useState<Manifest[]>([])
   // `loading` is the first paint; `refreshing` is a background reload, kept
   // separate so a sync does not tear the table down (same split as UsersPage).
@@ -55,9 +64,9 @@ export default function ManifestsPage() {
   // empty, and replacing the page with an alert would take the add form away in the
   // exact state the operator needs it — the one where a rejected add has to be
   // corrected. So they are separate, and only loadError drives the full-page branch.
-  const [loadError, setLoadError] = useState('')
-  const [actionError, setActionError] = useState('')
-  const [actionSuccess, setActionSuccess] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [actionError, setActionError] = useState<ActionError | null>(null)
+  const [approval, setApproval] = useState<Approval | null>(null)
   const [busyId, setBusyId] = useState<string | 'create' | null>(null)
   const [approvingId, setApprovingId] = useState<string | null>(null)
   const [busyProviderKey, setBusyProviderKey] = useState<string | null>(null)
@@ -73,11 +82,11 @@ export default function ManifestsPage() {
     try {
       setManifests(await listManifests(signal))
       if (signal?.aborted) return
-      setLoadError('')
+      setLoadFailed(false)
     } catch (err) {
       if (signal?.aborted) return
       console.error('Manifestler yüklenemedi', err)
-      setLoadError('Manifestler yüklenemedi')
+      setLoadFailed(true)
     } finally {
       if (!signal?.aborted) {
         setLoading(false)
@@ -96,8 +105,8 @@ export default function ManifestsPage() {
     if (!form.url.trim()) return
     setBusyId('create')
     setAddOpen(true)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       await createManifest({ url: form.url.trim(), label: form.label?.trim() || undefined })
       setForm({ url: '', label: '' })
@@ -105,7 +114,7 @@ export default function ManifestsPage() {
       return true
     } catch (err) {
       console.error('Manifest eklenemedi', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
       return false
     } finally {
       setBusyId(null)
@@ -114,8 +123,8 @@ export default function ManifestsPage() {
 
   const handleToggle = async (manifest: Manifest, enabled: boolean) => {
     setBusyId(manifest.id)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       await updateManifest(manifest.id, {
         label: manifest.label,
@@ -126,7 +135,7 @@ export default function ManifestsPage() {
       await fetchManifests(undefined, { background: true })
     } catch (err) {
       console.error('Manifest güncellenemedi', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
     } finally {
       setBusyId(null)
     }
@@ -134,8 +143,8 @@ export default function ManifestsPage() {
 
   const handleToggleAutoApprove = async (manifest: Manifest, autoApproveHashes: boolean) => {
     setBusyId(manifest.id)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       const updated = await updateManifest(manifest.id, {
         label: manifest.label,
@@ -146,7 +155,7 @@ export default function ManifestsPage() {
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
     } catch (err) {
       console.error('Manifest otomatik güncelleme ayarı güncellenemedi', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
     } finally {
       setBusyId(null)
     }
@@ -164,18 +173,18 @@ export default function ManifestsPage() {
   const handleSync = async (manifest: Manifest) => {
     setBusyId(manifest.id)
     setSyncingId(manifest.id)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       const result = await syncManifest(manifest.id)
       // A non-object body is narrowed to an empty row by the API module; keeping the
       // existing row is better than replacing it with a blank one.
       const updated = result.manifest.id ? result.manifest : manifest
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
-      setActionError(result.error ? `${manifest.label || manifest.url}: ${result.error}` : '')
+      setActionError(result.error ? { name: manifest.label || manifest.url, syncError: result.error } : null)
     } catch (err) {
       console.error('Manifest senkronize edilemedi', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
     } finally {
       setBusyId(null)
       setSyncingId(null)
@@ -185,22 +194,18 @@ export default function ManifestsPage() {
   const handleApproveHashes = async (manifest: Manifest) => {
     setBusyId(manifest.id)
     setApprovingId(manifest.id)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       const updated = await approveManifestHashes(manifest.id)
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
       const total = updated.providers.length
       const loadedCount = updated.providers.filter((p) => p.loaded).length
       const name = updated.label || updated.url
-      setActionSuccess(
-        total > 0
-          ? `${name}: ${loadedCount}/${total} sağlayıcı yüklendi.`
-          : `${name}: özetler onaylandı ve yeniden yüklendi.`,
-      )
+      setApproval({ name, loaded: loadedCount, total })
     } catch (err) {
       console.error('Özetler onaylanamadı', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
     } finally {
       setBusyId(null)
       setApprovingId(null)
@@ -209,14 +214,14 @@ export default function ManifestsPage() {
 
   const handleToggleCatalogs = async (manifest: Manifest, enabled: boolean) => {
     setBusyId(manifest.id)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       const updated = await setManifestCatalogsEnabled(manifest.id, enabled)
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
     } catch (err) {
       console.error('Katalog durumu güncellenemedi', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
     } finally {
       setBusyId(null)
     }
@@ -225,14 +230,14 @@ export default function ManifestsPage() {
   const handleToggleProvider = async (manifest: Manifest, provider: ManifestProvider, enabled: boolean) => {
     const key = `${manifest.id}:${provider.id}`
     setBusyProviderKey(key)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       const updated = await setManifestProviderEnabled(manifest.id, provider.id, enabled)
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
     } catch (err) {
       console.error('Sağlayıcı durumu güncellenemedi', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
     } finally {
       setBusyProviderKey((current) => (current === key ? null : current))
     }
@@ -241,19 +246,31 @@ export default function ManifestsPage() {
   const confirmDelete = async () => {
     if (!pendingDelete) return
     setBusyId(pendingDelete.id)
-    setActionError('')
-    setActionSuccess('')
+    setActionError(null)
+    setApproval(null)
     try {
       await deleteManifest(pendingDelete.id)
       setPendingDelete(null)
       await fetchManifests(undefined, { background: true })
     } catch (err) {
       console.error('Manifest silinemedi', err)
-      setActionError(describeError(err))
+      setActionError({ cause: err })
     } finally {
       setBusyId(null)
     }
   }
+
+  const loadError = loadFailed ? t('admin.manifests.loadFailed') : null
+  const actionErrorText =
+    actionError &&
+    ('cause' in actionError
+      ? describeError(actionError.cause, t('admin.manifests.actionFailed'))
+      : t('admin.manifests.syncFailed', { name: actionError.name, error: actionError.syncError }))
+  const approvalText =
+    approval &&
+    (approval.total > 0
+      ? t('admin.manifests.loadedProviders', { name: approval.name, loaded: approval.loaded, count: approval.total })
+      : t('admin.manifests.approvedAndReloaded', { name: approval.name }))
 
   if (loading) {
     return (
@@ -278,8 +295,8 @@ export default function ManifestsPage() {
       <EmptyState
         role="alert"
         title={loadError}
-        description="Bağlantını kontrol edip tekrar dene."
-        action={<Button onClick={() => void fetchManifests()}>Tekrar dene</Button>}
+        description={t('admin.manifests.loadFailedHint')}
+        action={<Button onClick={() => void fetchManifests()}>{t('common.retry')}</Button>}
       />
     )
   }
@@ -298,10 +315,13 @@ export default function ManifestsPage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div>
-          <h2 className="section-title">{formatCount(manifests.length)} manifest</h2>
+          <h2 className="section-title">{t('admin.manifests.heading', { count: manifests.length })}</h2>
           {manifests.length > 0 && (
             <p className="mt-2 text-muted-foreground">
-              {formatCount(providerCount)} sağlayıcı ve {formatCount(catalogCount)} katalog sunuyorlar.
+              {t('admin.manifests.offerSummary', {
+                providers: t('admin.manifests.providerCount', { count: providerCount }),
+                catalogs: t('admin.manifests.catalogCount', { count: catalogCount }),
+              })}
             </p>
           )}
         </div>
@@ -313,7 +333,7 @@ export default function ManifestsPage() {
             onClick={() => setAddOpen(!formOpen)}
           >
             {!formOpen && <Plus className="mr-2 h-4 w-4" aria-hidden="true" />}
-            {formOpen ? 'Formu kapat' : 'Manifest ekle'}
+            {formOpen ? t('admin.manifests.closeForm') : t('admin.manifests.add')}
           </Button>
         )}
       </div>
@@ -322,14 +342,14 @@ export default function ManifestsPage() {
           and both messages belong in the same place — above the form. */}
       {(actionError || loadError) && (
         <div className="max-w-[90ch] space-y-1 break-words font-medium text-destructive" role="alert">
-          {actionError && <p>{actionError}</p>}
+          {actionErrorText && <p>{actionErrorText}</p>}
           {loadError && <p>{loadError}</p>}
         </div>
       )}
 
-      {actionSuccess && (
+      {approvalText && (
         <p className="font-medium text-positive" role="status">
-          {actionSuccess}
+          {approvalText}
         </p>
       )}
 
@@ -345,7 +365,7 @@ export default function ManifestsPage() {
         <div className="grid gap-x-4 gap-y-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] md:items-end">
           <div className="space-y-1.5">
             <label htmlFor="manifest-url" className="text-sm text-muted-foreground">
-              Manifest adresi
+              {t('admin.manifests.urlLabel')}
             </label>
             <Input
               id="manifest-url"
@@ -359,7 +379,7 @@ export default function ManifestsPage() {
           </div>
           <div className="space-y-1.5">
             <label htmlFor="manifest-label" className="text-sm text-muted-foreground">
-              Etiket (isteğe bağlı)
+              {t('admin.manifests.nameLabel')}
             </label>
             <Input
               id="manifest-label"
@@ -369,12 +389,11 @@ export default function ManifestsPage() {
             />
           </div>
           <Button type="submit" disabled={busyId === 'create' || !form.url.trim()}>
-            {busyId === 'create' ? 'Ekleniyor...' : 'Ekle'}
+            {busyId === 'create' ? t('admin.manifests.submitting') : t('admin.manifests.submit')}
           </Button>
         </div>
         <p id="manifest-url-hint" className="max-w-[80ch] text-sm text-muted-foreground">
-          Bir Stremio manifest adresi. Yalnızca https kabul edilir; http için host’un MANIFEST_HOST_ALLOWLIST
-          listesinde olması gerekir.
+          {t('admin.manifests.urlHint')}
         </p>
       </form>
 
@@ -390,16 +409,16 @@ export default function ManifestsPage() {
       <div aria-busy={refreshing}>
         {refreshing && (
           <p className="sr-only" role="status">
-            Manifest listesi yenileniyor
+            {t('admin.manifests.refreshing')}
           </p>
         )}
 
         {manifests.length === 0 ? (
           <p className="py-8 text-muted-foreground">
-            Henüz manifest eklenmemiş. Yukarıdaki forma bir Stremio manifest adresi yaz.
+            {t('admin.manifests.empty')}
           </p>
         ) : (
-          <ul aria-label="Yapılandırılmış manifestler">
+          <ul aria-label={t('admin.manifests.listLabel')}>
             {manifests.map((manifest) => (
               <ManifestSection
                 key={manifest.id}
@@ -425,24 +444,26 @@ export default function ManifestsPage() {
 
       <Dialog open={pendingDelete !== null} onOpenChange={(open) => !open && setPendingDelete(null)}>
         <DialogHeader className="text-left">
-          <DialogTitle>Manifest silinsin mi?</DialogTitle>
+          <DialogTitle>{t('admin.manifests.deleteTitle')}</DialogTitle>
           <DialogDescription>
-            <span className="break-words text-foreground">
-              {pendingDelete?.label || (pendingDelete && hostOf(pendingDelete.url))}
-            </span>{' '}
-            kalıcı olarak silinecek. Bağlı sağlayıcı ve katalog kayıtları da kaldırılır.
+            {withNode(
+              (name) => t('admin.manifests.deleteDescription', { name }),
+              <span className="break-words text-foreground">
+                {pendingDelete?.label || (pendingDelete && hostOf(pendingDelete.url))}
+              </span>,
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-6">
           <Button variant="outline" onClick={() => setPendingDelete(null)}>
-            Vazgeç
+            {t('common.cancel')}
           </Button>
           <Button
             variant="destructive"
             disabled={busyId === pendingDelete?.id}
             onClick={() => void confirmDelete()}
           >
-            Kalıcı olarak sil
+            {t('admin.manifests.deleteConfirm')}
           </Button>
         </DialogFooter>
       </Dialog>

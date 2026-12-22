@@ -6,6 +6,7 @@ import VideoPlayer from '../components/media/VideoPlayer'
 import { Button } from '../components/ui/button'
 import { EmptyState } from '../components/ui/empty-state'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useT } from '../i18n'
 import { livePlayUrl } from '../lib/stream'
 import { cn } from '../lib/utils'
 
@@ -23,19 +24,20 @@ import { cn } from '../lib/utils'
  * every source has failed does the page say so, and then it offers the list again.
  */
 export default function LivePage() {
+  const t = useT()
   const { token = '' } = useParams<{ token: string }>()
   const location = useLocation()
   const navigate = useNavigate()
   const stateTitle = (location.state as { title?: string } | null)?.title ?? ''
 
   const [sources, setSources] = useState<StreamSource[] | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<'invalidLink' | 'unreachable' | ''>('')
   const [attempt, setAttempt] = useState(0)
   const [selected, setSelected] = useState('')
   const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
 
-  const title = stateTitle || 'Canlı TV'
-  useDocumentTitle(sources === null && !error ? 'Kanal açılıyor' : title)
+  const title = stateTitle || t('live.defaultTitle')
+  useDocumentTitle(sources === null && !error ? t('live.opening') : title)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -50,11 +52,7 @@ export default function LivePage() {
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Canlı kanal kaynakları alınamadı', err)
-        setError(
-          err?.response?.status === 404
-            ? 'Bu bağlantı geçerli bir canlı kanala ait değil.'
-            : 'Kanal yayınına şu anda ulaşılamıyor. Bağlantını kontrol edip tekrar dene.',
-        )
+        setError(err?.response?.status === 404 ? 'invalidLink' : 'unreachable')
       })
     return () => controller.abort()
   }, [token, attempt])
@@ -82,11 +80,11 @@ export default function LivePage() {
         <EmptyState
           as="h1"
           role="alert"
-          title="Kanal açılamadı"
-          description={error}
+          title={t('live.failedTitle')}
+          description={t(`live.${error}`)}
           action={
             <>
-              <Button onClick={retry}>Tekrar dene</Button>
+              <Button onClick={retry}>{t('common.retry')}</Button>
               <BackLink />
             </>
           }
@@ -101,11 +99,11 @@ export default function LivePage() {
         <EmptyState
           as="h1"
           role="status"
-          title="Kanal açılıyor"
+          title={t('live.opening')}
           description={
             <span className="flex items-center gap-3">
               <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" aria-hidden="true" />
-              {title} için yayın kaynakları aranıyor.
+              {t('live.searching', { title })}
             </span>
           }
         />
@@ -118,11 +116,11 @@ export default function LivePage() {
       <div className="page">
         <EmptyState
           as="h1"
-          title="Yayın bulunamadı"
-          description="Bu kanal için şu anda oynatılabilir bir kaynak yok. Yayınlar sık değişir; biraz sonra tekrar deneyebilirsin."
+          title={t('live.noSourcesTitle')}
+          description={t('live.noSourcesHint')}
           action={
             <>
-              <Button onClick={retry}>Tekrar dene</Button>
+              <Button onClick={retry}>{t('common.retry')}</Button>
               <BackLink />
             </>
           }
@@ -134,7 +132,7 @@ export default function LivePage() {
   const allFailed = sources.every((s) => failed.has(s.id))
 
   return (
-    <section aria-label="Canlı yayın" className="bg-black pt-[var(--header-h)]">
+    <section aria-label={t('live.broadcast')} className="bg-black pt-[var(--header-h)]">
       <div
         className="mx-auto aspect-video"
         // 16:9, as wide as the window allows while the bar below stays on screen.
@@ -148,17 +146,17 @@ export default function LivePage() {
             src={livePlayUrl(token, current.id)}
             format={current.format}
             title={title}
-            subtitle="Canlı yayın"
+            subtitle={t('live.broadcast')}
             onClose={() => navigate('/home')}
             onError={handleSourceError}
           />
         ) : (
           <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-            <p className="font-display text-2xl font-bold">Hiçbir kaynak oynatılamadı</p>
+            <p className="font-display text-2xl font-bold">{t('live.allFailedTitle')}</p>
             <p className="max-w-[50ch] text-muted-foreground">
-              Bu kanalın yayını şu anda açılmıyor. Kaynak listesini yenileyip tekrar deneyebilirsin.
+              {t('live.allFailedHint')}
             </p>
-            <Button onClick={retry}>Kaynakları yenile</Button>
+            <Button onClick={retry}>{t('live.refreshSources')}</Button>
           </div>
         )}
       </div>
@@ -167,12 +165,12 @@ export default function LivePage() {
         <div className="flex min-w-0 items-baseline justify-between gap-4">
           <h1 className="truncate font-display text-2xl font-bold leading-tight">{title}</h1>
           <span className="shrink-0 rounded-full bg-destructive/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-destructive">
-            Canlı
+            {t('live.badge')}
           </span>
         </div>
 
         {sources.length > 1 && (
-          <div role="group" aria-label="Yayın kaynakları" className="flex flex-wrap gap-2">
+          <div role="group" aria-label={t('live.sources')} className="flex flex-wrap gap-2">
             {sources.map((source) => {
               const isCurrent = source.id === selected && !allFailed
               const isFailed = failed.has(source.id)
@@ -200,7 +198,7 @@ export default function LivePage() {
                 >
                   <span className="font-semibold">{source.display || source.provider}</span>
                   {source.quality && <span>{source.quality}</span>}
-                  {isFailed && <span className="text-xs">açılmadı</span>}
+                  {isFailed && <span className="text-xs">{t('live.sourceFailed')}</span>}
                 </button>
               )
             })}
@@ -212,12 +210,13 @@ export default function LivePage() {
 }
 
 function BackLink() {
+  const t = useT()
   return (
     <Link
       to="/home"
       className="inline-flex min-h-11 items-center rounded-full bg-foreground/10 px-5 text-sm font-semibold transition-colors hover:bg-foreground/[0.17]"
     >
-      Ana sayfaya dön
+      {t('live.back')}
     </Link>
   )
 }

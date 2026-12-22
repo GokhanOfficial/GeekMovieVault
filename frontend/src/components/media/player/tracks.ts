@@ -1,6 +1,6 @@
 import type { SubtitleTrack } from '../../../api/media'
 import { compare, languageDisplayName } from '../../../i18n/format'
-import { t } from '../../../i18n/core'
+import { getLanguage, t } from '../../../i18n/core'
 
 export interface AudioTrackItem {
   id: number
@@ -62,14 +62,15 @@ function idFromName(name: string): string | undefined {
 export function formatTrackLabel(
   track: { name?: string; lang?: string },
   idx: number,
-  fallbackPrefix: string,
+  kind: 'audio' | 'subtitle',
 ): string {
   const mappedLang = languageName(track.lang)
   const rawName = (track.name ?? '').trim()
   if (rawName && mappedLang && !rawName.toLowerCase().includes(mappedLang.toLowerCase())) {
     return `${rawName} (${mappedLang})`
   }
-  return rawName || mappedLang || `${fallbackPrefix} ${idx + 1}`
+  if (rawName || mappedLang) return rawName || mappedLang
+  return t(kind === 'audio' ? 'player.audioTrackNumber' : 'player.subtitleTrackNumber', { number: idx + 1 })
 }
 
 export interface SubtitleChoice {
@@ -120,17 +121,19 @@ export function groupSubtitles(embedded: HlsSubtitleItem[], external: SubtitleTr
     }
     return group
   }
+  // A track with neither a code nor a label: its group id must not depend on the UI language.
+  const ownGroup = (own: string) => (own ? groupFor(own, own) : groupFor('other', t('player.otherLanguage')))
 
   for (const track of embedded) {
     const code = codeOf(track.lang)
     const label = track.label?.trim()
     // An unmapped code ("st") reads worse than the stream's own label ("Sesotho").
-    const own = label || code.toUpperCase() || 'Diğer'
-    const id = LANGUAGE_IDS[code] ?? idFromName(own)
-    const group = id ? groupFor(id, nameOfId(id)) : groupFor(own, own)
+    const own = label || code.toUpperCase()
+    const id = LANGUAGE_IDS[code] ?? (own ? idFromName(own) : undefined)
+    const group = id ? groupFor(id, nameOfId(id)) : ownGroup(own)
     group.choices.push({
       key: `hls:${track.id}`,
-      label: 'Filmin kendi altyazısı',
+      label: t('player.ownSubtitle'),
       detail: label && foldLanguage(label) !== foldLanguage(group.name) ? label : undefined,
     })
   }
@@ -139,12 +142,14 @@ export function groupSubtitles(embedded: HlsSubtitleItem[], external: SubtitleTr
     // the server could not tell ('und').
     const known = codeOf(track.srclang) === 'und' ? undefined : LANGUAGE_IDS[codeOf(track.srclang)]
     const id = known ?? LANGUAGE_IDS[codeOf(track.lang || track.srclang)]
-    const own = codeOf(track.lang || track.srclang).toUpperCase() || 'Diğer'
-    const group = id ? groupFor(id, nameOfId(id)) : groupFor(own, own)
+    const own = codeOf(track.lang || track.srclang).toUpperCase()
+    const group = id ? groupFor(id, nameOfId(id)) : ownGroup(own)
     group.choices.push({ key: track.id, ...describe(track.label, group) })
   }
 
-  const rank = (id: string) => (id === 'tr' ? 0 : id === 'en' ? 1 : 2)
+  // The viewer's own language leads, then English.
+  const own = getLanguage().split('-')[0]
+  const rank = (id: string) => (id === own ? 0 : id === 'en' ? 1 : 2)
   return [...byLanguage.values()].sort((a, b) => rank(a.id) - rank(b.id) || compare(a.name, b.name))
 }
 
@@ -155,12 +160,12 @@ export interface SubtitleLook {
   background: SubtitleBackground
 }
 
-export const SUBTITLE_SIZES: Array<{ key: SubtitleSize; label: string }> = [
-  { key: 'small', label: 'Küçük' },
-  { key: 'medium', label: 'Orta' },
-  { key: 'large', label: 'Büyük' },
-  { key: 'huge', label: 'Çok büyük' },
-]
+export const SUBTITLE_SIZES = [
+  { key: 'small', label: 'player.panel.sizeSmall' },
+  { key: 'medium', label: 'player.panel.sizeMedium' },
+  { key: 'large', label: 'player.panel.sizeLarge' },
+  { key: 'huge', label: 'player.panel.sizeHuge' },
+] as const satisfies ReadonlyArray<{ key: SubtitleSize; label: string }>
 
 const LOOK_KEY = 'movie-archive:subtitle-look'
 const DEFAULT_LOOK: SubtitleLook = { size: 'medium', background: 'shadow' }

@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import type Artplayer from 'artplayer'
+import { t } from '../../../i18n/core'
 
 const IGNORE_TOUCH_SELECTOR =
   '.art-bottom, .art-controls, .art-setting, .art-contextmenus, .gmv-tracks, .gmv-next, .gmv-skip, button, input'
@@ -94,7 +95,7 @@ export function useTouchGestures(
         const nextVolume = Math.max(0, Math.min(1, startVolume + delta))
         art.volume = Number(nextVolume.toFixed(2))
         if (art.notice) {
-          art.notice.show = `Ses: ${Math.round(nextVolume * 100)}%`
+          art.notice.show = t('player.notice.volume', { percent: Math.round(nextVolume * 100) })
         }
       }
     }
@@ -122,10 +123,10 @@ export function useTouchGestures(
         const maxDuration = Number.isFinite(art.duration) && art.duration > 0 ? art.duration : Infinity
         if (zone === 'left') {
           art.currentTime = Math.max(0, Math.min(maxDuration, art.currentTime - 10))
-          if (art.notice) art.notice.show = '-10 sn'
+          if (art.notice) art.notice.show = t('player.notice.seekBack')
         } else if (zone === 'right') {
           art.currentTime = Math.min(maxDuration, art.currentTime + 10)
-          if (art.notice) art.notice.show = '+10 sn'
+          if (art.notice) art.notice.show = t('player.notice.seekForward')
         } else {
           art.toggle()
         }

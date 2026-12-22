@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/button'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Skeleton } from '../../components/ui/skeleton'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { useT } from '../../i18n'
 
 /**
  * Why the numbers are missing. `forbidden` and `failed` were one boolean, so a
@@ -31,7 +32,8 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
 }
 
 export default function AdminOverviewPage() {
-  useDocumentTitle('Yönetim')
+  const t = useT()
+  useDocumentTitle(t('admin.layout.title'))
   const [data, setData] = useState<AdminOverview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<OverviewError>(null)
@@ -64,8 +66,8 @@ export default function AdminOverviewPage() {
     return (
       <EmptyState
         role="alert"
-        title="Yetkin yok"
-        description="Bu sayfayı görüntülemek için yönetici yetkisi gerekiyor. Yetkin yoksa yöneticine başvur."
+        title={t('admin.overview.forbiddenTitle')}
+        description={t('admin.overview.forbiddenDescription')}
       />
     )
   }
@@ -74,9 +76,9 @@ export default function AdminOverviewPage() {
     return (
       <EmptyState
         role="alert"
-        title="Yönetim özeti yüklenemedi"
-        description="Kullanıcılar ve manifestler bundan etkilenmez, sekmelerinden açabilirsin."
-        action={<Button onClick={() => setAttempt((n) => n + 1)}>Tekrar dene</Button>}
+        title={t('admin.overview.failedTitle')}
+        description={t('admin.overview.failedDescription')}
+        action={<Button onClick={() => setAttempt((n) => n + 1)}>{t('common.retry')}</Button>}
       />
     )
   }
@@ -104,18 +106,30 @@ export default function AdminOverviewPage() {
     <div className="space-y-16 lg:space-y-20">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-3 xl:grid-cols-5">
         <Stat
-          label="Kullanıcı"
+          label={t('admin.overview.users', { count: data.user_count })}
           value={formatCount(data.user_count)}
-          detail={`${data.admin_count} yönetici`}
+          detail={t('admin.overview.admins', { count: data.admin_count })}
         />
         <Stat
-          label="Veri transferi"
+          label={t('admin.overview.transfer')}
           value={formatGigabytes(data.total_downloaded_gb)}
-          detail="tüm kullanıcılar"
+          detail={t('admin.overview.allUsers')}
         />
-        <Stat label="İndirme" value={formatCount(data.total_downloads)} detail="tamamlanan oturum" />
-        <Stat label="Açık yayın" value={formatCount(data.active_stream_sessions)} detail="şu anda" />
-        <Stat label="Sayfa ziyareti" value={formatCount(data.total_page_visits)} detail="detay görüntüleme" />
+        <Stat
+          label={t('admin.overview.downloads', { count: data.total_downloads })}
+          value={formatCount(data.total_downloads)}
+          detail={t('admin.overview.completedSessions', { count: data.total_downloads })}
+        />
+        <Stat
+          label={t('admin.overview.openStreams', { count: data.active_stream_sessions })}
+          value={formatCount(data.active_stream_sessions)}
+          detail={t('admin.overview.now')}
+        />
+        <Stat
+          label={t('admin.overview.pageVisits', { count: data.total_page_visits })}
+          value={formatCount(data.total_page_visits)}
+          detail={t('admin.overview.detailViews', { count: data.total_page_visits })}
+        />
       </dl>
 
       {providerMetrics.length > 0 && <ProviderTraffic metrics={providerMetrics} />}

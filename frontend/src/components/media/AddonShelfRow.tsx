@@ -1,4 +1,5 @@
-import type { AddonShelf } from '../../api/media'
+import { MEDIA_TYPE_LABEL, type AddonShelf, type MediaType } from '../../api/media'
+import { useT } from '../../i18n'
 import Rail, { RailItem, SLOT } from '../home/Rail'
 import RankedSlot from '../home/RankedSlot'
 import { plainMeta, stripEmoji } from '../home/text'
@@ -7,6 +8,16 @@ import AddonCardTile from './AddonCard'
 /** "En Yüksek Puanlı Filmler", "Top 100": the order is the point of the list. */
 export function isRankedShelf(title: string): boolean {
   return /en yüksek puan|en iyi|\btop\b|imdb/.test(stripEmoji(title).toLocaleLowerCase('tr'))
+}
+
+const isMediaType = (type: string): type is MediaType => Object.prototype.hasOwnProperty.call(MEDIA_TYPE_LABEL, type)
+
+/** The server words the type in Turkish ("Film · Addon"); the addon's own label stays as sent. */
+function localizedSubtitle(shelf: AddonShelf): string {
+  const [, ...label] = shelf.subtitle.split(' · ')
+  return isMediaType(shelf.type) && label.length > 0
+    ? [MEDIA_TYPE_LABEL[shelf.type], ...label].join(' · ')
+    : shelf.subtitle
 }
 
 interface AddonShelfRowProps {
@@ -28,10 +39,16 @@ interface AddonShelfRowProps {
  * those. The catalogue itself, with paging, is one chip away in CatalogRail.
  */
 export default function AddonShelfRow({ shelf, large = false, showSource = true }: AddonShelfRowProps) {
+  const t = useT()
   if (shelf.items.length === 0) return null
 
-  const title = stripEmoji(shelf.title)
-  const subtitle = showSource && shelf.subtitle ? plainMeta(shelf.subtitle) : undefined
+  // `source` is the catalogue's own name; without one the server's heading is a generic Turkish word.
+  const title = shelf.source
+    ? stripEmoji(shelf.title)
+    : isMediaType(shelf.type)
+      ? t(`media.shelfTitle.${shelf.type}`)
+      : t('media.shelfTitle.other')
+  const subtitle = showSource && shelf.subtitle ? plainMeta(localizedSubtitle(shelf)) : undefined
   // The token is the only stable identity an addon gives us: two cards can
   // legitimately share a title, and an addon id is not unique across addons.
 

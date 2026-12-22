@@ -9,6 +9,7 @@ import MediaCard, { RatingBadge, TypeBadge } from '../components/media/MediaCard
 import PosterGridSkeleton from '../components/browse/PosterGridSkeleton'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver'
+import { useT } from '../i18n'
 import { resultCountLabel } from '../lib/browse'
 import { genreLabel } from '../lib/genres'
 import {
@@ -19,16 +20,10 @@ import {
   removeRecentSearch,
 } from '../lib/recentSearches'
 
-const TYPE_TABS: Array<{ key: MediaType | ''; label: string }> = [
-  { key: '', label: 'Hepsi' },
-  { key: 'movie', label: 'Filmler' },
-  { key: 'serie', label: 'Diziler' },
-  { key: 'anime', label: 'Animeler' },
-]
-
-const TYPE_PHRASE: Record<MediaType, string> = { movie: 'filmlerde', serie: 'dizilerde', anime: 'animelerde' }
+const TYPE_TABS: ReadonlyArray<MediaType | ''> = ['', 'movie', 'serie', 'anime']
 
 export default function SearchPage() {
+  const t = useT()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -40,7 +35,7 @@ export default function SearchPage() {
   // back as a 400 that the page reported as a connection problem.
   const urlType = toMediaTypeFilter(searchParams.get('type'))
 
-  useDocumentTitle(urlQuery.trim() ? `${urlQuery.trim()} araması` : 'Ara')
+  useDocumentTitle(urlQuery.trim() ? t('search.documentTitle', { term: urlQuery.trim() }) : t('nav.search'))
 
   // Local mirror of the input so typing is not gated by the 400ms debounce.
   const [draft, setDraft] = useState(urlQuery)
@@ -62,7 +57,7 @@ export default function SearchPage() {
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(false)
   const [moreError, setMoreError] = useState(false)
   const [total, setTotal] = useState<number | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -154,7 +149,7 @@ export default function SearchPage() {
       setItems([])
       setHasMore(false)
       setPage(1)
-      setError('')
+      setError(false)
       setMoreError(false)
       setLoading(false)
       return
@@ -162,7 +157,7 @@ export default function SearchPage() {
 
     const controller = new AbortController()
     setLoading(true)
-    setError('')
+    setError(false)
     setMoreError(false)
     setPage(1)
 
@@ -181,7 +176,7 @@ export default function SearchPage() {
         console.error('Arama başarısız', err)
         setItems([])
         setHasMore(false)
-        setError('Arama yapılamadı. Bağlantını kontrol edip tekrar dene.')
+        setError(true)
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -263,11 +258,11 @@ export default function SearchPage() {
   return (
     <div className="page">
       {!loading && <Ambient src={items[0]?.backdrop || items[0]?.poster} strength={0.28} />}
-      <h1 className="sr-only">Ara</h1>
+      <h1 className="sr-only">{t('nav.search')}</h1>
 
       <form role="search" onSubmit={submit} className="group relative border-b-2 border-foreground/15 transition-colors focus-within:border-primary">
         <label htmlFor="search-input" className="sr-only">
-          Film, dizi ve anime ara
+          {t('search.fieldLabel')}
         </label>
         <input
           ref={inputRef}
@@ -275,7 +270,7 @@ export default function SearchPage() {
           type="search"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="Ne izlemek istersin?"
+          placeholder={t('search.placeholder')}
           autoComplete="off"
           spellCheck={false}
           enterKeyHint="search"
@@ -288,7 +283,7 @@ export default function SearchPage() {
               setDraft('')
               inputRef.current?.focus()
             }}
-            aria-label="Aramayı temizle"
+            aria-label={t('search.clearInput')}
             className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
           >
             <X className="h-6 w-6" aria-hidden="true" />
@@ -297,21 +292,21 @@ export default function SearchPage() {
       </form>
 
       <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="no-scrollbar -mx-[var(--gutter)] flex gap-2 overflow-x-auto px-[var(--gutter)] md:mx-0 md:px-0" role="group" aria-label="Türe göre filtrele">
-          {TYPE_TABS.map((tab) => (
+        <div className="no-scrollbar -mx-[var(--gutter)] flex gap-2 overflow-x-auto px-[var(--gutter)] md:mx-0 md:px-0" role="group" aria-label={t('search.typeFilter')}>
+          {TYPE_TABS.map((key) => (
             <button
-              key={tab.key || 'all'}
+              key={key || 'all'}
               type="button"
-              onClick={() => setType(tab.key)}
+              onClick={() => setType(key)}
               className="chip min-h-11 shrink-0"
-              aria-pressed={urlType === tab.key}
+              aria-pressed={urlType === key}
             >
-              {tab.label}
+              {t(`search.tabs.${key || 'all'}`)}
             </button>
           ))}
         </div>
         <p className="w-full text-sm md:ml-auto md:w-auto text-muted-foreground" role="status" aria-live="polite">
-          {loading ? 'Aranıyor' : error ? <span className="sr-only">{error}</span> : countLabel}
+          {loading ? t('search.searching') : error ? <span className="sr-only">{t('search.failedHint')}</span> : countLabel}
         </p>
       </div>
 
@@ -320,9 +315,9 @@ export default function SearchPage() {
       {!loading && error && (
         <EmptyState
           role="alert"
-          title="Arama yarıda kaldı"
-          description={error}
-          action={<Button onClick={() => setAttempt((value) => value + 1)}>Tekrar dene</Button>}
+          title={t('search.failedTitle')}
+          description={t('search.failedHint')}
+          action={<Button onClick={() => setAttempt((value) => value + 1)}>{t('common.retry')}</Button>}
         />
       )}
 
@@ -339,19 +334,20 @@ export default function SearchPage() {
         <EmptyState
           className="max-w-3xl"
           title={
-            term
-              ? `“${term}” için ${urlType ? `${TYPE_PHRASE[urlType]} ` : ''}sonuç bulunamadı.`
-              : `“${TYPE_TABS.find((tab) => tab.key === urlType)?.label}” için sonuç bulunamadı.`
+            // With nothing typed, a type is what made this a search.
+            term || !urlType
+              ? t(`search.noResults.${urlType || 'all'}`, { term })
+              : t(`search.noResultsForType.${urlType}`)
           }
-          description="Yazımı kontrol et ya da orijinal adıyla dene. Daha kısa bir arama çoğu zaman işe yarar."
+          description={t('search.noResultsHint')}
           action={
             <>
-              {urlType && term && <Button onClick={() => setType('')}>Hepsinde ara</Button>}
+              {urlType && term && <Button onClick={() => setType('')}>{t('search.searchAll')}</Button>}
               <Link
                 to="/discover"
                 className="inline-flex min-h-11 items-center rounded-full bg-foreground/10 px-5 text-sm font-semibold transition-colors hover:bg-foreground/[0.17]"
               >
-                Kataloğa göz at
+                {t('search.browseCatalog')}
               </Link>
             </>
           }
@@ -389,16 +385,16 @@ export default function SearchPage() {
             {loadingMore && (
               <>
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
-                <span className="sr-only">Daha fazla sonuç yükleniyor</span>
+                <span className="sr-only">{t('search.loadingMore')}</span>
               </>
             )}
           </div>
 
           {moreError && !loadingMore && (
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2" role="alert">
-              <p className="text-sm text-destructive">Daha fazla sonuç yüklenemedi. Yukarıdakiler hâlâ geçerli.</p>
+              <p className="text-sm text-destructive">{t('search.moreFailed')}</p>
               <Button variant="secondary" onClick={() => void loadMore(true)}>
-                Yeniden dene
+                {t('search.retryMore')}
               </Button>
             </div>
           )}
@@ -412,7 +408,7 @@ export default function SearchPage() {
                   void loadMore()
                 }}
               >
-                Daha fazla göster
+                {t('search.showMore')}
               </Button>
             </div>
           )}
@@ -434,6 +430,7 @@ function Idle({
   onRemove: (term: string) => void
   onClear: () => void
 }) {
+  const t = useT()
   const [genres, setGenres] = useState<Genre[]>([])
 
   useEffect(() => {
@@ -450,7 +447,7 @@ function Idle({
   return (
     <div className="mt-10 animate-fade-in">
       <p className="text-muted-foreground">
-        Aramak için bir şeyler yaz. Türkçe ya da orijinal adı fark etmez.
+        {t('search.intro')}
       </p>
 
       <div className={recent.length > 0 ? 'mt-12 grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(16rem,1fr)_2.4fr]' : 'mt-12'}>
@@ -458,14 +455,14 @@ function Idle({
           <section aria-labelledby="recent-heading">
             <div className="flex items-baseline justify-between gap-4">
               <h2 id="recent-heading" className="section-title">
-                Son aramalar
+                {t('search.recent')}
               </h2>
               <button
                 type="button"
                 onClick={onClear}
                 className="-mr-3 min-h-11 rounded-full px-3 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
               >
-                Temizle
+                {t('search.clearList')}
               </button>
             </div>
             <ul className="mt-2">
@@ -481,7 +478,7 @@ function Idle({
                   <button
                     type="button"
                     onClick={() => onRemove(term)}
-                    aria-label={`${term} aramasını geçmişten sil`}
+                    aria-label={t('search.removeRecent', { term })}
                     className="-mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
@@ -495,7 +492,7 @@ function Idle({
         {genres.length > 0 && (
           <section aria-labelledby="genres-heading">
             <h2 id="genres-heading" className="section-title">
-              Türe göre göz at
+              {t('search.browseByGenre')}
             </h2>
             <ul className="mt-4 flex flex-wrap gap-x-7 gap-y-1">
               {genres.map((genre) => (

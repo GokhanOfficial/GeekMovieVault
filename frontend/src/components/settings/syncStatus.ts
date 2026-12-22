@@ -1,6 +1,6 @@
 import type { IntegrationProvider, IntegrationSyncState, SyncResult } from '../../api/tracking'
 import { parseDateTime } from '../../lib/utils'
-import { serverText } from '../../i18n/errors'
+import { formatDate, formatNumber, serverText, t } from '../../i18n'
 
 /** A server count that is a real number, not null/undefined/NaN. */
 function num(value: number | null | undefined): number | null {
@@ -8,7 +8,7 @@ function num(value: number | null | undefined): number | null {
 }
 
 export function formatCount(value: number): string {
-  return new Intl.NumberFormat('tr-TR').format(value)
+  return formatNumber(value)
 }
 
 /**
@@ -19,25 +19,41 @@ export function formatSyncResult(result: SyncResult | null | undefined): string 
   if (!result || typeof result !== 'object') return ''
   const groups: string[] = []
 
-  const imported: string[] = []
   const episodes = num(result.pulled_episodes)
   const movies = num(result.pulled_movies)
-  if (episodes !== null) imported.push(`${formatCount(episodes)} bölüm`)
-  if (movies !== null) imported.push(`${formatCount(movies)} film`)
-  if (imported.length > 0) groups.push(`${imported.join(', ')} içe aktarıldı`)
+  if (episodes !== null && movies !== null) {
+    groups.push(
+      t('integrations.sync.importedBoth', {
+        episodes: t('integrations.sync.episodeCount', { count: episodes }),
+        movies: t('integrations.sync.movieCount', { count: movies }),
+      }),
+    )
+  } else if (episodes !== null) {
+    groups.push(t('integrations.sync.importedEpisodes', { count: episodes }))
+  } else if (movies !== null) {
+    groups.push(t('integrations.sync.importedMovies', { count: movies }))
+  }
 
   const added = num(result.watchlist_added)
   const removed = num(result.watchlist_removed)
-  const watchlist: string[] = []
-  if (added) watchlist.push(`${formatCount(added)} eklendi`)
-  if (removed) watchlist.push(`${formatCount(removed)} çıkarıldı`)
-  if (watchlist.length > 0) groups.push(`izleme listesi: ${watchlist.join(', ')}`)
+  if (added && removed) {
+    groups.push(
+      t('integrations.sync.watchlistBoth', {
+        added: t('integrations.sync.addedCount', { count: added }),
+        removed: t('integrations.sync.removedCount', { count: removed }),
+      }),
+    )
+  } else if (added) {
+    groups.push(t('integrations.sync.watchlistAdded', { count: added }))
+  } else if (removed) {
+    groups.push(t('integrations.sync.watchlistRemoved', { count: removed }))
+  }
 
   const pushed = num(result.pushed)
-  if (pushed !== null) groups.push(`${formatCount(pushed)} gönderildi`)
+  if (pushed !== null) groups.push(t('integrations.sync.pushed', { count: pushed }))
 
   const unmatched = num(result.unmatched)
-  if (unmatched !== null) groups.push(`${formatCount(unmatched)} eşlenemedi`)
+  if (unmatched !== null) groups.push(t('integrations.sync.unmatched', { count: unmatched }))
 
   return groups.join(' · ')
 }
@@ -52,20 +68,21 @@ export function resultWarnings(result: SyncResult | null | undefined): string[] 
   )
 }
 
-const TIER_LABELS: Record<string, string> = { free: 'Ücretsiz', pro: 'Pro', vip: 'VIP' }
+const TIER_NAMES: Record<string, string> = { pro: 'Pro', vip: 'VIP' }
 
 export function formatTier(tier: string): string {
-  return TIER_LABELS[tier.toLowerCase()] ?? tier.toUpperCase()
+  const id = tier.toLowerCase()
+  return id === 'free' ? t('integrations.quota.tierFree') : (TIER_NAMES[id] ?? tier.toUpperCase())
 }
 
 /** "08:00" in the viewer's own time zone; the date joins it when it is not today. */
 export function formatResetTime(value: string | null | undefined, now: Date = new Date()): string | null {
   const date = parseDateTime(value)
   if (!date) return null
-  const time = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' }).format(date)
+  const time = formatDate(date, { hour: '2-digit', minute: '2-digit' })
   if (date.toDateString() === now.toDateString()) return time
-  const day = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short' }).format(date)
-  return `${day} ${time}`
+  const day = formatDate(date, { day: 'numeric', month: 'short' })
+  return t('integrations.quota.resetDayTime', { day, time })
 }
 
 export interface QuotaLine {
@@ -89,33 +106,36 @@ export function quotaLines(
   const remaining = num(quota.remaining)
   const limit = num(quota.limit)
   const tier = typeof quota.tier === 'string' && quota.tier !== '' ? quota.tier : null
-  const reset = formatResetTime(quota.reset_at, now)
+  const resetTime = formatResetTime(quota.reset_at, now)
+  const reset = resetTime && t('integrations.quota.reset', { time: resetTime })
   const lines: QuotaLine[] = []
 
   if (provider === 'simkl') {
     const left =
       remaining !== null && limit !== null
-        ? `Bugün kalan: ${formatCount(remaining)} / ${formatCount(limit)}`
+        ? t('integrations.quota.todayOfLimit', { remaining: formatCount(remaining), limit: formatCount(limit) })
         : remaining !== null
-          ? `Bugün kalan: ${formatCount(remaining)}`
+          ? t('integrations.quota.today', { count: remaining })
           : limit !== null
-            ? `Günlük limit: ${formatCount(limit)}`
+            ? t('integrations.quota.dailyLimit', { count: limit })
             : null
-    const parts = [left, tier && formatTier(tier), reset && `sıfırlanma ${reset}`].filter(
-      (part): part is string => Boolean(part),
-    )
+    const parts = [left, tier && formatTier(tier), reset].filter((part): part is string => Boolean(part))
     if (parts.length > 0) lines.push({ key: 'quota', text: parts.join(' · ') })
   }
 
   if (provider === 'trakt') {
-    if (tier) lines.push({ key: 'vip', text: `VIP: ${tier.toLowerCase() === 'vip' ? 'Evet' : 'Hayır'}` })
+    if (tier) {
+      const vip = tier.toLowerCase() === 'vip'
+      lines.push({ key: 'vip', text: vip ? t('integrations.quota.vipYes') : t('integrations.quota.vipNo') })
+    }
     const used = num(sync.limits?.watchlist_used)
     const max = num(sync.limits?.watchlist_max)
     if (used !== null && max !== null && max > 0) {
       const warn = used / max > WATCHLIST_WARN_RATIO
+      const counts = { used: formatCount(used), max: formatCount(max) }
       lines.push({
         key: 'watchlist',
-        text: `İzleme listesi ${formatCount(used)} / ${formatCount(max)}${warn ? ' · limite yaklaşıyor' : ''}`,
+        text: warn ? t('integrations.quota.watchlistNearLimit', counts) : t('integrations.quota.watchlist', counts),
         warn,
       })
     }
@@ -124,13 +144,13 @@ export function quotaLines(
   if (provider === 'mdblist') {
     const left =
       remaining !== null && limit !== null
-        ? `Kalan istek: ${formatCount(remaining)} / ${formatCount(limit)}`
+        ? t('integrations.quota.requestsOfLimit', { remaining: formatCount(remaining), limit: formatCount(limit) })
         : remaining !== null
-          ? `Kalan istek: ${formatCount(remaining)}`
+          ? t('integrations.quota.requests', { count: remaining })
           : limit !== null
-            ? `İstek limiti: ${formatCount(limit)}`
+            ? t('integrations.quota.requestLimit', { count: limit })
             : null
-    const parts = [left, reset && `sıfırlanma ${reset}`].filter((part): part is string => Boolean(part))
+    const parts = [left, reset].filter((part): part is string => Boolean(part))
     if (parts.length > 0) lines.push({ key: 'quota', text: parts.join(' · ') })
   }
 

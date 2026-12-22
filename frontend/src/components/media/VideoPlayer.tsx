@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft } from 'lucide-react'
 import type Artplayer from 'artplayer'
 import type Hls from 'hls.js'
 import type { SkipSegment, SubtitleTrack } from '../../api/media'
+import { t } from '../../i18n/core'
+import { formatNumber } from '../../i18n/format'
+import { useLanguage, useT } from '../../i18n/react'
 import TrackPanel from './player/TrackPanel'
 import { findActiveSegment, readSkipPrefs, resolveSkipAction, shouldAutoSkip } from './player/skipSegments'
 import { PLAYER_ICONS, controlButton } from './player/icons'
@@ -12,8 +15,6 @@ import {
   formatTrackLabel,
   readSubtitleLook,
   writeSubtitleLook,
-  type AudioTrackItem,
-  type HlsSubtitleItem,
   type SubtitleLook,
 } from './player/tracks'
 
@@ -70,51 +71,98 @@ export interface VideoPlayerProps {
   onError?: (message: string) => void
 }
 
+/** Stream facts only; what they are called is decided at render, in the current language. */
 interface QualityLevelItem {
   index: number
-  label: string
+  height?: number
+  name?: string
 }
+
+interface RawAudioTrack {
+  id: number
+  name?: string
+  lang?: string
+}
+
+interface RawSubtitleTrack {
+  id: number
+  lang?: string
+  label?: string
+}
+
+type PlaybackError = 'player.error.hlsUnsupported' | 'player.error.loadFailed' | 'player.error.playbackFailed'
+
+/** What a rebuild in another language has to put back. */
+interface Carry {
+  src: string
+  format: 'hls' | 'mp4'
+  position: number
+  paused: boolean
+  volume: number
+  muted: boolean
+  rate: number
+}
+
+const levelLabel = (level: QualityLevelItem) =>
+  level.height ? `${level.height}p` : level.name || t('player.levelNumber', { number: level.index + 1 })
 
 const BUILT_IN_CONTROLS =
   '.art-icon-play, .art-icon-pause, .art-control-setting, .art-control-pip, .art-control-fullscreenWeb, .art-control-fullscreen'
 
-const TURKISH_I18N: Record<string, string> = {
-  'Video Info': 'Video Bilgisi',
-  Close: 'Kapat',
-  'Video Load Failed': 'Video yüklenemedi',
-  Volume: 'Ses',
-  Play: 'Oynat',
-  Pause: 'Duraklat',
-  Rate: 'Hız',
-  Mute: 'Sessiz',
-  'Video Flip': 'Çevir',
-  Horizontal: 'Yatay',
-  Vertical: 'Dikey',
-  Reconnect: 'Yeniden bağlan',
-  'Show Setting': 'Ayarlar',
-  'Hide Setting': 'Ayarları kapat',
-  Screenshot: 'Ekran Görüntüsü',
-  'Play Speed': 'Oynatma hızı',
-  'Aspect Ratio': 'En boy oranı',
-  Default: 'Varsayılan',
-  Normal: 'Normal',
-  'Open Subtitle': 'Altyazıyı Aç',
-  'Close Subtitle': 'Altyazıyı Kapat',
-  'Switch Subtitle': 'Altyazı',
-  'Subtitle Offset': 'Altyazı Gecikmesi',
-  'Fullscreen': 'Tam ekran',
-  'Exit Fullscreen': 'Tam ekrandan çık',
-  'Web Fullscreen': 'Geniş görünüm',
-  'Exit Web Fullscreen': 'Geniş görünümden çık',
-  'Mini Player': 'Mini Oynatıcı',
-  'PIP Mode': 'Ayrı pencere',
-  'Exit PIP Mode': 'Ayrı pencereyi kapat',
-  'PIP Not Supported': 'Ayrı pencere desteklenmiyor',
-  'Fullscreen Not Supported': 'Tam ekran desteklenmiyor',
-  'Subtitle': 'Altyazı',
-  'AirPlay': 'AirPlay',
-  'AirPlay Not Available': 'AirPlay kullanılamıyor',
+/** ArtPlayer looks its own text up by these English strings. */
+function artMessages(): Record<string, string> {
+  return {
+    'Video Info': t('player.art.videoInfo'),
+    Close: t('player.art.close'),
+    'Video Load Failed': t('player.art.videoLoadFailed'),
+    Volume: t('player.art.volume'),
+    Play: t('player.art.play'),
+    Pause: t('player.art.pause'),
+    Rate: t('player.art.rate'),
+    Mute: t('player.art.mute'),
+    'Video Flip': t('player.art.videoFlip'),
+    Horizontal: t('player.art.horizontal'),
+    Vertical: t('player.art.vertical'),
+    Reconnect: t('player.art.reconnect'),
+    'Show Setting': t('player.art.showSetting'),
+    'Hide Setting': t('player.art.hideSetting'),
+    Screenshot: t('player.art.screenshot'),
+    'Play Speed': t('player.art.playSpeed'),
+    'Aspect Ratio': t('player.art.aspectRatio'),
+    Default: t('player.art.default'),
+    Normal: t('player.art.normal'),
+    'Open Subtitle': t('player.art.openSubtitle'),
+    'Close Subtitle': t('player.art.closeSubtitle'),
+    'Switch Subtitle': t('player.art.switchSubtitle'),
+    'Subtitle Offset': t('player.art.subtitleOffset'),
+    Fullscreen: t('player.art.fullscreen'),
+    'Exit Fullscreen': t('player.art.exitFullscreen'),
+    'Web Fullscreen': t('player.art.webFullscreen'),
+    'Exit Web Fullscreen': t('player.art.exitWebFullscreen'),
+    'Mini Player': t('player.art.miniPlayer'),
+    'PIP Mode': t('player.art.pipMode'),
+    'Exit PIP Mode': t('player.art.exitPipMode'),
+    'PIP Not Supported': t('player.art.pipNotSupported'),
+    'Fullscreen Not Supported': t('player.art.fullscreenNotSupported'),
+    Subtitle: t('player.art.subtitle'),
+    AirPlay: 'AirPlay',
+    'AirPlay Not Available': t('player.art.airPlayNotAvailable'),
+  }
 }
+
+/**
+ * The video info panel's labels are fixed English markup that bypasses
+ * ArtPlayer's i18n. They are written once and only their values are updated, so
+ * replacing the text keeps the panel working; an unrecognised label is left alone.
+ */
+const INFO_LABELS = {
+  'Player version:': 'player.info.playerVersion',
+  'Video url:': 'player.info.videoUrl',
+  'Video volume:': 'player.info.videoVolume',
+  'Video time:': 'player.info.videoTime',
+  'Video duration:': 'player.info.videoDuration',
+  'Video resolution:': 'player.info.videoResolution',
+} as const
 
 const ASS_OVERRIDE_RE = /\{\\[^}]*\}/g
 const SUB_HTML_TAG_RE = /<\/?(?:font|b|i|u|s|c|span|div|br)(?:\s[^>]*)?>/gi
@@ -226,6 +274,9 @@ export default function VideoPlayer({
   onEnded,
   onError,
 }: VideoPlayerProps) {
+  const tr = useT()
+  const language = useLanguage()
+  const carryRef = useRef<Carry | null>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<Artplayer | null>(null)
@@ -262,14 +313,29 @@ export default function VideoPlayer({
     initialTimeRef.current = initialTime
   }, [initialTime])
 
-  const [failed, setFailed] = useState<{ src: string; format: 'hls' | 'mp4'; message: string } | null>(null)
-  const activeError = failed && failed.src === src && failed.format === format ? failed.message : ''
+  const [failed, setFailed] = useState<{ src: string; format: 'hls' | 'mp4'; key: PlaybackError } | null>(null)
+  const activeError = failed && failed.src === src && failed.format === format ? tr(failed.key) : ''
   const [artReady, setArtReady] = useState(0)
-  const [audioTracks, setAudioTracks] = useState<AudioTrackItem[]>([])
+  const [rawAudio, setAudioTracks] = useState<RawAudioTrack[]>([])
   const [currentAudioTrack, setCurrentAudioTrack] = useState(0)
   const [levels, setLevels] = useState<QualityLevelItem[]>([])
   const [currentLevel, setCurrentLevel] = useState(-1)
-  const [hlsSubtitles, setHlsSubtitles] = useState<HlsSubtitleItem[]>([])
+  const [rawSubtitles, setHlsSubtitles] = useState<RawSubtitleTrack[]>([])
+  // `tr` is not passed in, but its identity changes with the language and the names do too.
+  const audioTracks = useMemo(
+    () => rawAudio.map((track) => ({ id: track.id, name: formatTrackLabel(track, track.id, 'audio') })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rawAudio, tr],
+  )
+  const hlsSubtitles = useMemo(
+    () =>
+      rawSubtitles.map((track) => ({
+        ...track,
+        name: formatTrackLabel({ name: track.label, lang: track.lang }, track.id, 'subtitle'),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rawSubtitles, tr],
+  )
   // On-demand subtitle selection: start disabled ('') so ZERO external subtitle
   // URLs are fetched until the user explicitly chooses one.
   const [selectedSubtitleKey, setSelectedSubtitleKey] = useState('')
@@ -343,7 +409,7 @@ export default function VideoPlayer({
     setCurrentAudioTrack(id)
     chosenRef.current.audio = id
     if (artRef.current && label) {
-      artRef.current.notice.show = `Ses: ${label}`
+      artRef.current.notice.show = t('player.notice.audio', { label })
     }
   }, [])
 
@@ -354,7 +420,9 @@ export default function VideoPlayer({
     setCurrentLevel(index)
     chosenRef.current.level = index
     if (artRef.current) {
-      artRef.current.notice.show = `Kalite: ${label || (index === -1 ? 'Otomatik' : String(index))}`
+      artRef.current.notice.show = t('player.notice.quality', {
+        label: label || (index === -1 ? t('player.controls.auto') : String(index)),
+      })
     }
   }, [])
 
@@ -420,7 +488,7 @@ export default function VideoPlayer({
         }
         const match = hlsSubtitles.find((t) => t.id === idx)
         if (art && match) {
-          art.notice.show = `Altyazı: ${match.name}`
+          art.notice.show = t('player.notice.subtitle', { label: match.name })
         }
         return
       }
@@ -435,7 +503,7 @@ export default function VideoPlayer({
       if (art?.subtitle) {
         void art.subtitle.switch(track.url, { name: track.label, type: 'vtt' })
         art.subtitle.show = true
-        art.notice.show = `Altyazı: ${track.label}`
+        art.notice.show = t('player.notice.subtitle', { label: track.label })
       }
     },
     [hlsSubtitles, subtitles],
@@ -447,7 +515,9 @@ export default function VideoPlayer({
     if (artRef.current) {
       artRef.current.subtitleOffset = offset
       const sign = offset > 0 ? '+' : ''
-      artRef.current.notice.show = `Altyazı gecikmesi: ${sign}${offset.toLocaleString('tr-TR', { minimumFractionDigits: 1 })} sn`
+      artRef.current.notice.show = t('player.notice.subtitleOffset', {
+        value: `${sign}${formatNumber(offset, { minimumFractionDigits: 1 })}`,
+      })
     }
   }, [])
 
@@ -476,19 +546,24 @@ export default function VideoPlayer({
 
   // Main ArtPlayer + hls.js lifecycle effect.
   useEffect(() => {
-    setAudioTracks([])
-    setCurrentAudioTrack(0)
-    setLevels([])
-    setCurrentLevel(-1)
-    setHlsSubtitles([])
-    setSelectedSubtitleKey('')
-    offsetRef.current = 0
-    chosenRef.current = { audio: -1, level: -1, subtitle: '' }
+    // Set when only the language changed: same stream, so the choices stand.
+    const restore = carryRef.current?.src === src && carryRef.current.format === format ? carryRef.current : null
+    carryRef.current = null
+    if (!restore) {
+      setAudioTracks([])
+      setCurrentAudioTrack(0)
+      setLevels([])
+      setCurrentLevel(-1)
+      setHlsSubtitles([])
+      setSelectedSubtitleKey('')
+      offsetRef.current = 0
+      chosenRef.current = { audio: -1, level: -1, subtitle: '' }
+      setSubtitleOffset(0)
+      setEnded(false)
+    }
     embeddedRef.current?.release()
     embeddedRef.current = null
-    setSubtitleOffset(0)
     setPanelOpen(false)
-    setEnded(false)
 
     const containerEl = containerRef.current
     if (!containerEl) return
@@ -496,14 +571,35 @@ export default function VideoPlayer({
     let cancelled = false
     let art: Artplayer | null = null
     let hls: Hls | null = null
-    let resumed = false
+    let resumed = Boolean(restore)
+    let restored = false
+    const startAt = () => restore?.position || initialTimeRef.current
     let lastReportedAt = 0
     let lastReportedPos = -1
 
-    const reportError = (message: string) => {
+    const reportError = (key: PlaybackError) => {
       if (cancelled) return
-      setFailed({ src, format, message })
-      onErrorRef.current?.(message)
+      setFailed({ src, format, key })
+      onErrorRef.current?.(t(key))
+    }
+
+    /** After a rebuild, once the new player knows its tracks. */
+    const restorePlayer = () => {
+      if (!restore || restored || cancelled || !art || art.isDestroy) return
+      restored = true
+      const video = art.video
+      if (video) {
+        if (restore.position > 0 && Math.abs(video.currentTime - restore.position) > 1) {
+          video.currentTime = restore.position
+        }
+        video.volume = restore.volume
+        video.muted = restore.muted
+        video.playbackRate = restore.rate
+      }
+      const chosen = chosenRef.current
+      if (chosen.level >= 0 && hlsRef.current) hlsRef.current.currentLevel = chosen.level
+      if (chosen.audio >= 0) applyAudioTrack(chosen.audio)
+      if (chosen.subtitle) applySubtitleRef.current(chosen.subtitle)
     }
 
     const emitProgress = (force = false) => {
@@ -528,14 +624,14 @@ export default function VideoPlayer({
       resumed = true
       art.currentTime = target
       if (art.notice) {
-        art.notice.show = `Kaldığın yerden devam: ${formatClock(target)}`
+        art.notice.show = t('player.notice.resumed', { time: formatClock(target) })
       }
     }
 
     void (async () => {
       const nativeHls = format === 'hls' && hasNativeHLS()
       if (format === 'hls' && !nativeHls && typeof window.MediaSource === 'undefined') {
-        reportError('Bu tarayıcı HLS oynatmayı desteklemiyor. Bağlantıyı harici bir oynatıcıda açmayı dene.')
+        reportError('player.error.hlsUnsupported')
         return
       }
 
@@ -546,7 +642,7 @@ export default function VideoPlayer({
       } catch (err) {
         if (cancelled) return
         console.error('ArtPlayer yüklenemedi', err)
-        reportError('Oynatıcı yüklenemedi. Sayfayı yenileyip tekrar dene.')
+        reportError('player.error.loadFailed')
         return
       }
       if (cancelled) return
@@ -572,7 +668,7 @@ export default function VideoPlayer({
         volume: 1,
         // Choosing a source is the play gesture; a browser that still objects
         // simply leaves the poster and the play button up.
-        autoplay: true,
+        autoplay: !restore?.paused,
         playsInline: true,
         setting: true,
         playbackRate: true,
@@ -606,8 +702,9 @@ export default function VideoPlayer({
           fullscreenOn: PLAYER_ICONS.fullscreenOn,
           fullscreenOff: PLAYER_ICONS.fullscreenOff,
         },
-        lang: 'tr' as never,
-        i18n: { tr: TURKISH_I18N } as never,
+        // ArtPlayer writes its text once, so a language change rebuilds it.
+        lang: language.toLowerCase() as never,
+        i18n: { [language.toLowerCase()]: artMessages() } as never,
         moreVideoAttr: {
           playsInline: true,
           preload: 'metadata',
@@ -628,11 +725,11 @@ export default function VideoPlayer({
                   audioTracks?: ArrayLike<{ label?: string; language?: string; enabled?: boolean }>
                 }).audioTracks
                 if (nativeAudio && nativeAudio.length > 0) {
-                  const list: AudioTrackItem[] = []
+                  const list: RawAudioTrack[] = []
                   let activeIdx = 0
                   for (let i = 0; i < nativeAudio.length; i += 1) {
                     const t = nativeAudio[i]
-                    list.push({ id: i, name: formatTrackLabel({ name: t.label, lang: t.language }, i, 'Ses') })
+                    list.push({ id: i, name: t.label, lang: t.language })
                     if (t.enabled) activeIdx = i
                   }
                   setAudioTracks(list)
@@ -640,17 +737,12 @@ export default function VideoPlayer({
                 }
                 const nativeSubs = video.textTracks
                 if (nativeSubs && nativeSubs.length > 0) {
-                  const list: HlsSubtitleItem[] = []
+                  const list: RawSubtitleTrack[] = []
                   for (let i = 0; i < nativeSubs.length; i += 1) {
                     const t = nativeSubs[i]
                     if (t.kind === 'metadata' || t.kind === 'chapters') continue
                     t.mode = 'disabled'
-                    list.push({
-                      id: i,
-                      name: formatTrackLabel({ name: t.label, lang: t.language }, i, 'Altyazı'),
-                      lang: t.language,
-                      label: t.label,
-                    })
+                    list.push({ id: i, lang: t.language, label: t.label })
                   }
                   setHlsSubtitles(list)
                 }
@@ -664,7 +756,7 @@ export default function VideoPlayer({
                 attachNativeHls()
                 return
               }
-              reportError('Bu tarayıcı HLS oynatmayı desteklemiyor. Bağlantıyı harici bir oynatıcıda açmayı dene.')
+              reportError('player.error.hlsUnsupported')
               return
             }
 
@@ -676,16 +768,13 @@ export default function VideoPlayer({
                   attachNativeHls()
                   return
                 }
-                reportError('Bu tarayıcı HLS oynatmayı desteklemiyor. Bağlantıyı harici bir oynatıcıda açmayı dene.')
+                reportError('player.error.hlsUnsupported')
                 return
               }
 
+              const from = startAt()
               const initialResume =
-                typeof initialTimeRef.current === 'number' &&
-                Number.isFinite(initialTimeRef.current) &&
-                initialTimeRef.current > 5
-                  ? initialTimeRef.current
-                  : -1
+                typeof from === 'number' && Number.isFinite(from) && (restore ? from > 0 : from > 5) ? from : -1
               const hlsInstance = new HlsCtor(
                 initialResume > 0 ? { ...HLS_CONFIG, startPosition: initialResume } : { ...HLS_CONFIG },
               )
@@ -751,10 +840,7 @@ export default function VideoPlayer({
               // Always index by array position `idx` so track selection never goes out of bounds.
               const syncAudioTracks = (tracks: Array<{ id?: number; name?: string; lang?: string }> | undefined) => {
                 if (cancelled || !tracks) return
-                const list = tracks.map((t, idx) => ({
-                  id: idx,
-                  name: formatTrackLabel(t, idx, 'Ses'),
-                }))
+                const list = tracks.map((track, idx) => ({ id: idx, name: track.name, lang: track.lang }))
                 setAudioTracks(list)
                 const activeIdx =
                   typeof hlsInstance.audioTrack === 'number' &&
@@ -769,12 +855,7 @@ export default function VideoPlayer({
                 tracks: Array<{ id?: number; name?: string; lang?: string }> | undefined,
               ) => {
                 if (cancelled || !tracks) return
-                const list = tracks.map((t, idx) => ({
-                  id: idx,
-                  name: formatTrackLabel(t, idx, 'Altyazı'),
-                  lang: t.lang,
-                  label: t.name,
-                }))
+                const list = tracks.map((track, idx) => ({ id: idx, lang: track.lang, label: track.name }))
                 setHlsSubtitles(list)
               }
 
@@ -801,7 +882,7 @@ export default function VideoPlayer({
                   networkRetries += 1
                   hlsInstance.startLoad()
                   if (artInstance.notice) {
-                    artInstance.notice.show = 'Bağlantı yenileniyor...'
+                    artInstance.notice.show = t('player.notice.reconnecting')
                   }
                   return
                 }
@@ -809,7 +890,7 @@ export default function VideoPlayer({
                 // re-resolve a fresh playlist once before giving up.
                 if (errorTypes?.NETWORK_ERROR && data.type === errorTypes.NETWORK_ERROR && status === 502 && refreshSource()) {
                   if (artInstance.notice) {
-                    artInstance.notice.show = 'Bağlantı yenileniyor...'
+                    artInstance.notice.show = t('player.notice.reconnecting')
                   }
                   return
                 }
@@ -817,12 +898,12 @@ export default function VideoPlayer({
                   mediaRetries += 1
                   hlsInstance.recoverMediaError()
                   if (artInstance.notice) {
-                    artInstance.notice.show = 'Oynatma kurtarılıyor...'
+                    artInstance.notice.show = t('player.notice.recovering')
                   }
                   return
                 }
                 refreshing = false
-                reportError('Yayın oynatılamadı. Kaynağı yeniden seçmeyi dene.')
+                reportError('player.error.playbackFailed')
               })
 
               if (HlsCtor.Events.FRAG_LOADED) {
@@ -838,7 +919,8 @@ export default function VideoPlayer({
                   if (cancelled) return
                   const parsedLevels = (data?.levels ?? []).map((lvl, idx) => ({
                     index: idx,
-                    label: lvl.height ? `${lvl.height}p` : lvl.name || `Seviye ${idx + 1}`,
+                    height: lvl.height,
+                    name: lvl.name,
                   }))
                   setLevels(parsedLevels)
                   if (refreshing) {
@@ -868,7 +950,7 @@ export default function VideoPlayer({
                     }
                     return
                   }
-                  setCurrentLevel(-1)
+                  setCurrentLevel(restore ? chosenRef.current.level : -1)
                   const parsedAudio =
                     Array.isArray(hlsInstance.audioTracks) && hlsInstance.audioTracks.length > 0
                       ? hlsInstance.audioTracks
@@ -886,6 +968,8 @@ export default function VideoPlayer({
                   // Keep built-in HLS subtitles off by default so subtitles always start at Kapalı.
                   hlsInstance.subtitleTrack = -1
                   hlsInstance.subtitleDisplay = false
+                  // After the tracks are announced, so the chosen ones exist.
+                  if (restore) window.setTimeout(restorePlayer, 0)
                 })
               }
 
@@ -923,7 +1007,7 @@ export default function VideoPlayer({
             } catch (err) {
               if (cancelled) return
               console.error('hls.js yüklenemedi', err)
-              reportError('Oynatıcı yüklenemedi. Sayfayı yenileyip tekrar dene.')
+              reportError('player.error.loadFailed')
             }
           },
         },
@@ -947,6 +1031,10 @@ export default function VideoPlayer({
           event.stopPropagation()
           control.click()
         })
+      }
+      for (const label of rootEl.querySelectorAll<HTMLElement>('.art-info-title')) {
+        const key = INFO_LABELS[label.textContent?.trim() as keyof typeof INFO_LABELS]
+        if (key) label.textContent = t(key)
       }
       const hostEl = document.createElement('div')
       hostEl.className = 'gmv-host'
@@ -974,6 +1062,10 @@ export default function VideoPlayer({
 
       instance.on('ready', tryResume)
       instance.on('video:loadedmetadata', tryResume)
+      // hls.js restores from its manifest instead; native tracks exist one tick later.
+      instance.on('video:loadedmetadata', () => {
+        if (!hlsRef.current) window.setTimeout(restorePlayer, 0)
+      })
       instance.on('setting', (state) => {
         if (state) setPanelOpen(false)
       })
@@ -1018,17 +1110,32 @@ export default function VideoPlayer({
         if (format === 'hls' && Date.now() - nativeRefreshedAt > 60_000) {
           nativeRefreshedAt = Date.now()
           void instance.switchUrl(`${src}${src.includes('?') ? '&' : '?'}r=${Date.now()}`).catch(() => {
-            reportError('Yayın oynatılamadı. Kaynağı yeniden seçmeyi dene.')
+            reportError('player.error.playbackFailed')
           })
           return
         }
-        reportError('Yayın oynatılamadı. Kaynağı yeniden seçmeyi dene.')
+        reportError('player.error.playbackFailed')
       })
     })()
 
     return () => {
       cancelled = true
       emitProgress(true)
+      // Kept for a rebuild of the same stream; a new src or format ignores it.
+      const video = art?.video
+      carryRef.current =
+        art && video
+          ? {
+              src,
+              format,
+              position: art.currentTime || restore?.position || 0,
+              // Not yet started counts as playing: autoplay was still to come.
+              paused: video.paused && art.currentTime > 0,
+              volume: video.volume,
+              muted: video.muted,
+              rate: video.playbackRate,
+            }
+          : restore
       const hlsToDestroy = hlsRef.current ?? hls
       hlsRef.current = null
       hls = null
@@ -1048,7 +1155,7 @@ export default function VideoPlayer({
         }
       }
     }
-  }, [src, format])
+  }, [src, format, language, applyAudioTrack])
 
   // Sync ArtPlayer Settings menu for Quality (`Kalite`).
   useEffect(() => {
@@ -1061,12 +1168,12 @@ export default function VideoPlayer({
     const active = levels.find((l) => l.index === currentLevel)
     upsertArtSetting(art, {
       name: 'hls-quality',
-      html: 'Kalite',
-      tooltip: currentLevel === -1 ? 'Otomatik' : (active?.label ?? 'Otomatik'),
+      html: tr('player.controls.quality'),
+      tooltip: currentLevel !== -1 && active ? levelLabel(active) : tr('player.controls.auto'),
       selector: [
-        { html: 'Otomatik', default: currentLevel === -1, levelIndex: -1 },
+        { html: tr('player.controls.auto'), default: currentLevel === -1, levelIndex: -1 },
         ...levels.map((lvl) => ({
-          html: lvl.label,
+          html: levelLabel(lvl),
           default: lvl.index === currentLevel,
           levelIndex: lvl.index,
         })),
@@ -1078,7 +1185,7 @@ export default function VideoPlayer({
         return item.html
       },
     })
-  }, [artReady, levels, currentLevel, applyQualityLevel])
+  }, [artReady, levels, currentLevel, applyQualityLevel, tr])
 
   // Our controls in ArtPlayer's bar. Audio and subtitles share one panel instead
   // of ArtPlayer's settings list: forty subtitle rows need grouping by language.
@@ -1088,8 +1195,8 @@ export default function VideoPlayer({
       name: 'seek-back',
       position: 'left',
       index: 12,
-      tooltip: '10 saniye geri',
-      html: controlButton('10 saniye geri', PLAYER_ICONS.back),
+      tooltip: tr('player.controls.seekBack'),
+      html: controlButton(tr('player.controls.seekBack'), PLAYER_ICONS.back),
       click() {
         if (art) art.currentTime = Math.max(0, art.currentTime - 10)
       },
@@ -1098,8 +1205,8 @@ export default function VideoPlayer({
       name: 'seek-forward',
       position: 'left',
       index: 14,
-      tooltip: '10 saniye ileri',
-      html: controlButton('10 saniye ileri', PLAYER_ICONS.forward),
+      tooltip: tr('player.controls.seekForward'),
+      html: controlButton(tr('player.controls.seekForward'), PLAYER_ICONS.forward),
       click() {
         if (art) art.currentTime = Math.min(art.duration || Infinity, art.currentTime + 10)
       },
@@ -1108,8 +1215,8 @@ export default function VideoPlayer({
       name: 'tracks',
       position: 'right',
       index: 20,
-      tooltip: 'Ses ve altyazı',
-      html: controlButton('Ses ve altyazı', PLAYER_ICONS.tracks),
+      tooltip: tr('player.controls.tracks'),
+      html: controlButton(tr('player.controls.tracks'), PLAYER_ICONS.tracks),
       click() {
         if (art?.setting) art.setting.show = false
         // A phone's inline player is ~220px tall: the panel would not fit inside
@@ -1120,7 +1227,7 @@ export default function VideoPlayer({
         setPanelOpen((open) => !open)
       },
     })
-  }, [artReady])
+  }, [artReady, tr])
 
   const hasPrevious = Boolean(onPrevious)
   const hasNext = Boolean(onNext)
@@ -1131,8 +1238,8 @@ export default function VideoPlayer({
         name: 'episode-previous',
         position: 'right',
         index: 8,
-        tooltip: 'Önceki bölüm',
-        html: controlButton('Önceki bölüm', PLAYER_ICONS.previous),
+        tooltip: tr('player.controls.previousEpisode'),
+        html: controlButton(tr('player.controls.previousEpisode'), PLAYER_ICONS.previous),
         click: () => onPreviousRef.current?.(),
       })
     } else removeArtControl(art, 'episode-previous')
@@ -1141,12 +1248,12 @@ export default function VideoPlayer({
         name: 'episode-next',
         position: 'right',
         index: 10,
-        tooltip: 'Sonraki bölüm',
-        html: controlButton('Sonraki bölüm', PLAYER_ICONS.next),
+        tooltip: tr('player.controls.nextEpisode'),
+        html: controlButton(tr('player.controls.nextEpisode'), PLAYER_ICONS.next),
         click: () => onNextRef.current?.(),
       })
     } else removeArtControl(art, 'episode-next')
-  }, [artReady, hasNext, hasPrevious])
+  }, [artReady, hasNext, hasPrevious, tr])
 
   // Mirrors the panel and the subtitle look onto ArtPlayer's own root.
   useEffect(() => {
@@ -1213,7 +1320,7 @@ export default function VideoPlayer({
           <>
             <div className="gmv-topbar">
               {onClose && (
-                <button type="button" onClick={onClose} aria-label="Oynatıcıyı kapat">
+                <button type="button" onClick={onClose} aria-label={tr('player.controls.closePlayer')}>
                   <ChevronLeft size={24} style={{ fill: 'none' }} aria-hidden="true" />
                 </button>
               )}
@@ -1234,15 +1341,15 @@ export default function VideoPlayer({
             {ended && onNext && !panelOpen && (
               <div className="gmv-next" role="status">
                 <p>
-                  Sıradaki bölüm
+                  {tr('player.ended.upNext')}
                   {nextLabel && <strong>{nextLabel}</strong>}
                 </p>
                 <div>
                   <button type="button" onClick={onNext}>
-                    Sonraki bölümü aç
+                    {tr('player.ended.openNext')}
                   </button>
                   <button type="button" onClick={() => setEnded(false)}>
-                    Kapat
+                    {tr('player.ended.close')}
                   </button>
                 </div>
               </div>

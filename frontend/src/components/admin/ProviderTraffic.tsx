@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { ProviderMetric } from '../../api/admin'
 import { formatDateTime, formatRelative } from '../../lib/utils'
+import { t, useT } from '../../i18n'
 import { Button } from '../ui/button'
-import { formatBytes, formatCount } from './format'
+import { formatBytes } from './format'
 
 const TOP = 10
 
@@ -14,16 +15,17 @@ function share(value: number, max: number): string {
 function activityOf(row: ProviderMetric): string {
   const parts: string[] = []
   if (row.play_count > 0 || row.bytes_streamed > 0) {
-    parts.push(`${formatCount(row.play_count)} oynatma (${formatBytes(row.bytes_streamed)})`)
+    parts.push(t('admin.traffic.plays', { count: row.play_count, bytes: formatBytes(row.bytes_streamed) }))
   }
   if (row.download_count > 0 || row.bytes_downloaded > 0) {
-    parts.push(`${formatCount(row.download_count)} indirme (${formatBytes(row.bytes_downloaded)})`)
+    parts.push(t('admin.traffic.downloads', { count: row.download_count, bytes: formatBytes(row.bytes_downloaded) }))
   }
-  return parts.join(', ') || 'Henüz kullanılmadı'
+  return parts.join(', ') || t('admin.traffic.unused')
 }
 
 export function ProviderTraffic({ metrics }: { metrics: ProviderMetric[] }) {
   const [showAll, setShowAll] = useState(false)
+  useT()
   const ranked = [...metrics].sort((a, b) => b.total_bytes - a.total_bytes)
   const visible = showAll ? ranked : ranked.slice(0, TOP)
   const max = ranked[0]?.total_bytes ?? 0
@@ -32,16 +34,16 @@ export function ProviderTraffic({ metrics }: { metrics: ProviderMetric[] }) {
     <section aria-labelledby="provider-traffic">
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <h2 id="provider-traffic" className="section-title">
-          Sağlayıcı trafiği
+          {t('admin.traffic.title')}
         </h2>
         <ul className="flex gap-5 text-sm text-muted-foreground">
           <li className="flex items-center gap-2">
             <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-primary" />
-            İzleme
+            {t('admin.traffic.watching')}
           </li>
           <li className="flex items-center gap-2">
             <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[hsl(284_30%_58%)]" />
-            İndirme
+            {t('admin.traffic.downloading')}
           </li>
         </ul>
       </div>
@@ -82,7 +84,7 @@ export function ProviderTraffic({ metrics }: { metrics: ProviderMetric[] }) {
               <span className="block">{activityOf(row)}</span>
               {row.last_used_at && (
                 <span className="block" title={formatDateTime(row.last_used_at)}>
-                  Son kullanım {formatRelative(row.last_used_at)}
+                  {t('admin.traffic.lastUsed', { time: formatRelative(row.last_used_at) })}
                 </span>
               )}
             </p>
@@ -97,7 +99,9 @@ export function ProviderTraffic({ metrics }: { metrics: ProviderMetric[] }) {
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
         >
-          {showAll ? `İlk ${TOP} sağlayıcıyı göster` : `${ranked.length} sağlayıcının tümünü göster`}
+          {showAll
+            ? t('admin.traffic.showTop', { count: TOP })
+            : t('admin.traffic.showAll', { count: ranked.length })}
         </Button>
       )}
     </section>

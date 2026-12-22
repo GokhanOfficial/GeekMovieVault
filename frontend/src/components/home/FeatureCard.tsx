@@ -1,11 +1,15 @@
 import { Link } from 'react-router-dom'
 import type { MediaItem } from '../../api/media'
 import { mediaHref } from '../media/MediaCard'
+import { useT } from '../../i18n'
+import { genreLabel } from '../../lib/genres'
 import { tmdbSize } from '../../lib/image'
 import CardMeta from './CardMeta'
 
 /** A wide still with its title set like a lobby card. */
 export default function FeatureCard({ item }: { item: MediaItem }) {
+  // Subscribes to language changes: the genre names below are translated.
+  useT()
   const image = item.backdrop || item.poster
   return (
     <Link to={mediaHref(item)} className="group block rounded-art">
@@ -26,7 +30,7 @@ export default function FeatureCard({ item }: { item: MediaItem }) {
         {item.title}
       </span>
       <span className="mt-0.5 block">
-        <CardMeta year={item.year} rating={item.vote_average} extra={item.genres.slice(0, 2).map((g) => g.label_tr).join(', ')} />
+        <CardMeta year={item.year} rating={item.vote_average} extra={item.genres.slice(0, 2).map((g) => genreLabel(g.key, g.label_tr)).join(', ')} />
       </span>
     </Link>
   )

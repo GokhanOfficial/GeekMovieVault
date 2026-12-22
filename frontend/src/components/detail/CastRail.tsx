@@ -2,20 +2,22 @@ import type { CastMember } from '../../api/media'
 import { tmdbSize } from '../../lib/image'
 import { characterLabel } from './detailCopy'
 import Rail from './Rail'
+import { upper, useT } from '../../i18n'
 
 function initials(name: string): string {
   return name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
-    .map((part) => part.charAt(0).toLocaleUpperCase('tr-TR'))
+    .map((part) => upper(part.charAt(0)))
     .join('')
 }
 
 export default function CastRail({ cast }: { cast: CastMember[] }) {
+  const t = useT()
   if (cast.length === 0) return null
   return (
-    <Rail title="Oyuncular">
+    <Rail title={t('detail.cast')}>
       {cast.map((member) => (
         <li key={`${member.id}-${member.order}`} className="w-28 shrink-0 md:w-36">
           <div className="aspect-[4/5] overflow-hidden rounded-art bg-foreground/[0.07]">

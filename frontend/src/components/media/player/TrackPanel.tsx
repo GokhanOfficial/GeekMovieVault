@@ -8,7 +8,7 @@ import {
   type HlsSubtitleItem,
   type SubtitleLook,
 } from './tracks'
-import { useT } from '../../../i18n'
+import { formatNumber, useT } from '../../../i18n'
 
 interface TrackPanelProps {
   audioTracks: AudioTrackItem[]
@@ -48,7 +48,7 @@ export default function TrackPanel({
 }: TrackPanelProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const t = useT()
-  // `t` is not called here, but its identity changes with the language and the group names do too.
+  // `t` is not passed in, but its identity changes with the language and the group names do too.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const groups = useMemo(() => groupSubtitles(embedded, external), [embedded, external, t])
   const activeGroup = groups.find((group) => group.choices.some((choice) => choice.key === selectedSubtitle))
@@ -56,7 +56,6 @@ export default function TrackPanel({
   const group =
     groups.find((entry) => entry.id === pickedGroup) ??
     activeGroup ??
-    groups.find((entry) => entry.id === 'tr') ??
     groups[0]
 
   // ArtPlayer listens for hotkeys on the document, so Space on a focused option
@@ -78,20 +77,20 @@ export default function TrackPanel({
   }, [])
 
   return (
-    <div ref={rootRef} className="gmv-tracks" role="dialog" aria-label="Ses ve altyazı" tabIndex={-1}>
+    <div ref={rootRef} className="gmv-tracks" role="dialog" aria-label={t('player.panel.title')} tabIndex={-1}>
       <button
         type="button"
         className="gmv-tracks-close"
         onClick={onClose}
-        aria-label="Ses ve altyazı panelini kapat"
+        aria-label={t('player.panel.close')}
       >
         <X size={18} aria-hidden="true" />
       </button>
 
       <div className="gmv-tracks-columns">
         {audioTracks.length > 0 && (
-          <section aria-label="Ses" className="gmv-tracks-audio">
-            <h3>Ses</h3>
+          <section aria-label={t('player.panel.audio')} className="gmv-tracks-audio">
+            <h3>{t('player.panel.audio')}</h3>
             <ul>
               {audioTracks.map((track) => (
                 <li key={track.id}>
@@ -106,13 +105,13 @@ export default function TrackPanel({
           </section>
         )}
 
-        <section aria-label="Altyazı" className="gmv-tracks-subs">
-          <h3>Altyazı</h3>
+        <section aria-label={t('player.panel.subtitles')} className="gmv-tracks-subs">
+          <h3>{t('player.panel.subtitles')}</h3>
           {groups.length === 0 ? (
-            <p className="gmv-tracks-empty">Bu yayın için altyazı bulunamadı.</p>
+            <p className="gmv-tracks-empty">{t('player.panel.noSubtitles')}</p>
           ) : (
             <>
-              <div className="gmv-tracks-langs" role="group" aria-label="Altyazı dili">
+              <div className="gmv-tracks-langs" role="group" aria-label={t('player.panel.subtitleLanguage')}>
                 {groups.map((entry) => (
                   <button
                     key={entry.id}
@@ -126,7 +125,7 @@ export default function TrackPanel({
               </div>
               <ul>
                 <li>
-                  <Option label="Kapalı" active={selectedSubtitle === ''} onClick={() => onSubtitle('')} />
+                  <Option label={t('player.panel.off')} active={selectedSubtitle === ''} onClick={() => onSubtitle('')} />
                 </li>
                 {group?.choices.map((choice) => (
                   <li key={choice.key}>
@@ -148,11 +147,11 @@ export default function TrackPanel({
         <div className="gmv-tracks-look">
           {canShift && (
             <div className="gmv-field">
-              <span>Gecikme</span>
+              <span>{t('player.panel.delay')}</span>
               <div className="gmv-stepper">
                 <button
                   type="button"
-                  aria-label="Altyazıyı yarım saniye öne al"
+                  aria-label={t('player.panel.earlier')}
                   disabled={offset <= -OFFSET_LIMIT}
                   onClick={() => onOffset(offset - OFFSET_STEP)}
                 >
@@ -160,16 +159,17 @@ export default function TrackPanel({
                 </button>
                 <button
                   type="button"
-                  aria-label="Gecikmeyi sıfırla"
+                  aria-label={t('player.panel.resetDelay')}
                   onClick={() => onOffset(0)}
                   disabled={offset === 0}
                 >
-                  {offset > 0 ? '+' : ''}
-                  {offset.toLocaleString('tr-TR', { minimumFractionDigits: 1 })} sn
+                  {t('player.panel.delayValue', {
+                    value: `${offset > 0 ? '+' : ''}${formatNumber(offset, { minimumFractionDigits: 1 })}`,
+                  })}
                 </button>
                 <button
                   type="button"
-                  aria-label="Altyazıyı yarım saniye geciktir"
+                  aria-label={t('player.panel.later')}
                   disabled={offset >= OFFSET_LIMIT}
                   onClick={() => onOffset(offset + OFFSET_STEP)}
                 >
@@ -179,38 +179,38 @@ export default function TrackPanel({
             </div>
           )}
           <div className="gmv-field">
-            <span>Boyut</span>
-            <div className="gmv-segments" role="group" aria-label="Altyazı boyutu">
+            <span>{t('player.panel.size')}</span>
+            <div className="gmv-segments" role="group" aria-label={t('player.panel.sizeGroup')}>
               {SUBTITLE_SIZES.map((size, index) => (
                 <button
                   key={size.key}
                   type="button"
-                  aria-label={size.label}
+                  aria-label={t(size.label)}
                   aria-pressed={look.size === size.key}
                   onClick={() => onLook({ ...look, size: size.key })}
                   style={{ fontSize: `${13 + index * 3}px` }}
                 >
-                  A
+                  {t('player.panel.sizeSample')}
                 </button>
               ))}
             </div>
           </div>
           <div className="gmv-field">
-            <span>Zemin</span>
-            <div className="gmv-segments" role="group" aria-label="Altyazı zemini">
+            <span>{t('player.panel.background')}</span>
+            <div className="gmv-segments" role="group" aria-label={t('player.panel.backgroundGroup')}>
               <button
                 type="button"
                 aria-pressed={look.background === 'shadow'}
                 onClick={() => onLook({ ...look, background: 'shadow' })}
               >
-                Gölge
+                {t('player.panel.shadow')}
               </button>
               <button
                 type="button"
                 aria-pressed={look.background === 'box'}
                 onClick={() => onLook({ ...look, background: 'box' })}
               >
-                Kutu
+                {t('player.panel.box')}
               </button>
             </div>
           </div>

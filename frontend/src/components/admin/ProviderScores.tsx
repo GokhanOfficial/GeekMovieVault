@@ -1,36 +1,24 @@
 import { useMemo, useState } from 'react'
 import type { ProviderScore } from '../../api/admin'
 import { formatDateTime, formatRelative } from '../../lib/utils'
+import { compare, t, useLanguage, useT } from '../../i18n'
 import { Badge, type BadgeProps } from '../ui/badge'
 import { Button } from '../ui/button'
-import { formatCount, formatLatencyMs, formatPercent, formatScore } from './format'
+import { formatLatencyMs, formatPercent, formatScore } from './format'
 
 const TOP = 10
 
 type MediaFilter = 'all' | 'movie' | 'series' | 'anime'
 
-const MEDIA_FILTERS: { id: MediaFilter; label: string }[] = [
-  { id: 'all', label: 'Tümü' },
-  { id: 'movie', label: 'Film' },
-  { id: 'series', label: 'Dizi' },
-  { id: 'anime', label: 'Anime' },
-]
+const MEDIA_FILTERS: readonly MediaFilter[] = ['all', 'movie', 'series', 'anime']
 
 function normalizeMediaType(mediaType: string): string {
   return mediaType === 'serie' ? 'series' : mediaType
 }
 
 function mediaTypeLabel(mediaType: string): string {
-  switch (normalizeMediaType(mediaType)) {
-    case 'movie':
-      return 'Film'
-    case 'series':
-      return 'Dizi'
-    case 'anime':
-      return 'Anime'
-    default:
-      return mediaType
-  }
+  const type = normalizeMediaType(mediaType)
+  return type === 'movie' || type === 'series' || type === 'anime' ? t(`admin.mediaType.${type}`) : mediaType
 }
 
 function statusMeta(status: string): {
@@ -40,13 +28,13 @@ function statusMeta(status: string): {
 } {
   switch (status) {
     case 'active':
-      return { label: 'Aktif', variant: 'default', barClass: 'bg-primary' }
+      return { label: t('admin.scores.active'), variant: 'default', barClass: 'bg-primary' }
     case 'explore':
-      return { label: 'Keşif', variant: 'secondary', barClass: 'bg-foreground/45' }
+      return { label: t('admin.scores.explore'), variant: 'secondary', barClass: 'bg-foreground/45' }
     case 'dead':
-      return { label: 'Pasif/Ölü', variant: 'destructive', barClass: 'bg-destructive/75' }
+      return { label: t('admin.scores.dead'), variant: 'destructive', barClass: 'bg-destructive/75' }
     default:
-      return { label: status || 'Bilinmiyor', variant: 'outline', barClass: 'bg-muted-foreground/50' }
+      return { label: status || t('admin.scores.unknown'), variant: 'outline', barClass: 'bg-muted-foreground/50' }
   }
 }
 
@@ -56,15 +44,15 @@ function share(value: number, max: number): string {
 }
 
 function attemptsOf(row: ProviderScore): string {
-  if (row.attempts <= 0) return 'Henüz denenmedi'
+  if (row.attempts <= 0) return t('admin.scores.notTried')
   const parts = [
-    `${formatCount(row.attempts)} deneme`,
-    `${formatCount(row.successes)} isabet`,
-    `${formatCount(row.empties)} boş`,
-    `${formatCount(row.timeouts)} zaman aşımı`,
+    t('admin.scores.attempts', { count: row.attempts }),
+    t('admin.scores.successes', { count: row.successes }),
+    t('admin.scores.empties', { count: row.empties }),
+    t('admin.scores.timeouts', { count: row.timeouts }),
   ]
   if (row.failures > 0) {
-    parts.push(`${formatCount(row.failures)} hata`)
+    parts.push(t('admin.scores.failures', { count: row.failures }))
   }
   return parts.join(' · ')
 }
@@ -72,6 +60,9 @@ function attemptsOf(row: ProviderScore): string {
 export function ProviderScores({ scores }: { scores: ProviderScore[] }) {
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all')
   const [showAll, setShowAll] = useState(false)
+  useT()
+  // The tie-break by name collates by language.
+  const language = useLanguage()
 
   const ranked = useMemo(() => {
     const filtered =
@@ -83,9 +74,11 @@ export function ProviderScores({ scores }: { scores: ProviderScore[] }) {
       if (b.score !== a.score) return b.score - a.score
       if (b.ewma_hit !== a.ewma_hit) return b.ewma_hit - a.ewma_hit
       if (a.ewma_latency_ms !== b.ewma_latency_ms) return a.ewma_latency_ms - b.ewma_latency_ms
-      return (a.provider_name || a.provider_key).localeCompare(b.provider_name || b.provider_key, 'tr-TR')
+      return compare(a.provider_name || a.provider_key, b.provider_name || b.provider_key)
     })
-  }, [scores, mediaFilter])
+    // `language` is what the case folding and collation above follow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scores, mediaFilter, language])
 
   const visible = showAll ? ranked : ranked.slice(0, TOP)
   const maxScore = ranked[0]?.score ?? 0
@@ -94,28 +87,28 @@ export function ProviderScores({ scores }: { scores: ProviderScore[] }) {
     <section aria-labelledby="provider-scores">
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
         <h2 id="provider-scores" className="section-title">
-          Sağlayıcı skorları
+          {t('admin.scores.title')}
         </h2>
-        <div role="group" aria-label="Medya türü filtresi" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label={t('admin.scores.filterLabel')} className="flex flex-wrap items-center gap-2">
           {MEDIA_FILTERS.map((option) => (
             <button
-              key={option.id}
+              key={option}
               type="button"
               className="chip min-h-11"
-              aria-pressed={mediaFilter === option.id}
+              aria-pressed={mediaFilter === option}
               onClick={() => {
-                setMediaFilter(option.id)
+                setMediaFilter(option)
                 setShowAll(false)
               }}
             >
-              {option.label}
+              {t(`admin.mediaType.${option}`)}
             </button>
           ))}
         </div>
       </div>
 
       {ranked.length === 0 ? (
-        <p className="py-8 text-sm text-muted-foreground">Bu medya türü için skor kaydı yok.</p>
+        <p className="py-8 text-sm text-muted-foreground">{t('admin.scores.empty')}</p>
       ) : (
         <>
           <ol className="mt-6 divide-y divide-border/60">
@@ -152,19 +145,22 @@ export function ProviderScores({ scores }: { scores: ProviderScore[] }) {
 
                   <p
                     className="text-right font-display text-3xl font-bold leading-none tabular-nums"
-                    title={`Skor: ${formatScore(row.score)}`}
+                    title={t('admin.scores.score', { score: formatScore(row.score) })}
                   >
                     {formatScore(row.score)}
                   </p>
 
                   <p className="order-4 col-span-2 text-sm text-muted-foreground lg:order-none lg:col-span-1">
                     <span className="block text-foreground/90">
-                      İsabet {formatPercent(row.ewma_hit)} · Gecikme {formatLatencyMs(row.ewma_latency_ms)}
+                      {t('admin.scores.hitAndLatency', {
+                        rate: formatPercent(row.ewma_hit),
+                        latency: formatLatencyMs(row.ewma_latency_ms),
+                      })}
                     </span>
                     <span className="block">{attemptsOf(row)}</span>
                     {row.last_attempt_at && (
                       <span className="block" title={formatDateTime(row.last_attempt_at)}>
-                        Son deneme {formatRelative(row.last_attempt_at)}
+                        {t('admin.scores.lastAttempt', { time: formatRelative(row.last_attempt_at) })}
                       </span>
                     )}
                   </p>
@@ -180,7 +176,9 @@ export function ProviderScores({ scores }: { scores: ProviderScore[] }) {
               aria-expanded={showAll}
               onClick={() => setShowAll(!showAll)}
             >
-              {showAll ? `İlk ${TOP} skoru göster` : `${ranked.length} skorun tümünü göster`}
+              {showAll
+                ? t('admin.scores.showTop', { count: TOP })
+                : t('admin.scores.showAll', { count: ranked.length })}
             </Button>
           )}
         </>

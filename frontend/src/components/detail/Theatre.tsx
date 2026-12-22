@@ -3,6 +3,7 @@ import { Copy, Download, ListVideo, SkipBack, SkipForward } from 'lucide-react'
 import type { StreamSource } from '../../api/media'
 import { parseSourceQuality } from '../../lib/sourceQuality'
 import { cn } from '../../lib/utils'
+import { useT } from '../../i18n'
 
 interface TheatreProps {
   title: string
@@ -43,12 +44,13 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
   },
   ref,
 ) {
+  const t = useT()
   return (
     <section
       ref={ref}
       id="theater-player-stage"
       tabIndex={-1}
-      aria-label="Video oynatıcı"
+      aria-label={t('detail.theatre.label')}
       className="bg-black pt-[var(--header-h)] outline-none"
     >
       <div
@@ -72,7 +74,7 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
                 type="button"
                 disabled={!episodes.onPrevious}
                 onClick={episodes.onPrevious}
-                aria-label="Önceki bölüm"
+                aria-label={t('detail.theatre.previous')}
                 className={cn(QUIET, 'h-11 w-11 px-0')}
               >
                 <SkipBack className="h-5 w-5" aria-hidden="true" />
@@ -81,7 +83,7 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
                 type="button"
                 disabled={!episodes.onNext}
                 onClick={episodes.onNext}
-                aria-label="Sonraki bölüm"
+                aria-label={t('detail.theatre.next')}
                 className={cn(QUIET, 'h-11 w-11 px-0')}
               >
                 <SkipForward className="h-5 w-5" aria-hidden="true" />
@@ -93,7 +95,7 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
         <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2 lg:flex-nowrap">
           {onLeave && (
             <button type="button" onClick={onLeave} className={QUIET}>
-              Detaylara dön
+              {t('detail.theatre.backToDetails')}
             </button>
           )}
           <p className="w-full min-w-0 truncate text-sm sm:mr-3 sm:w-auto">
@@ -109,12 +111,14 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
             className={cn(QUIET, 'w-full bg-foreground/10 text-foreground hover:bg-foreground/15 sm:w-auto')}
           >
             <ListVideo className="h-4 w-4" aria-hidden="true" />
-            Kaynağı değiştir{sourceCount > 0 ? ` (${sourceCount})` : ''}
+            {sourceCount > 0
+              ? t('detail.theatre.changeSourceCount', { total: sourceCount })
+              : t('detail.theatre.changeSource')}
           </button>
-          <a href={downloads.mkv} download className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label="İndir (MKV)" title="Tüm ses ve altyazılar korunur">
+          <a href={downloads.mkv} download className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label={t('detail.theatre.downloadMkv')} title={t('detail.theatre.mkvHint')}>
             <Download className="h-4 w-4" aria-hidden="true" /> MKV
           </a>
-          <a href={downloads.mp4} download className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label="İndir (MP4)">
+          <a href={downloads.mp4} download className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label={t('detail.theatre.downloadMp4')}>
             <Download className="h-4 w-4" aria-hidden="true" /> MP4
           </a>
           <button
@@ -122,12 +126,12 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
             onClick={onCopyLink}
             disabled={copyPending}
             className={cn(QUIET, 'flex-1 lg:flex-none')}
-            title="VLC/mpv gibi harici oynatıcılarda açmak için bağlantı (hesap erişimi içerir, sayfa linki değildir)"
-            aria-label={`Oynatıcı bağlantısı: ${title}, harici oynatıcıda açar; sayfa linki değildir`}
+            title={t('detail.theatre.linkHint')}
+            aria-label={t('detail.theatre.linkLabel', { title })}
           >
             <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Oynatıcı bağlantısı</span>
-            <span className="sm:hidden">Bağlantı</span>
+            <span className="hidden sm:inline">{t('detail.theatre.link')}</span>
+            <span className="sm:hidden">{t('detail.theatre.linkShort')}</span>
           </button>
         </div>
       </div>

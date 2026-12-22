@@ -27,6 +27,7 @@ import {
   watchKey,
   watchedKeySet,
 } from './watchedState'
+import { useT, type Translate } from '../../i18n'
 
 type ProgressInput = Pick<
   UpsertProgressInput,
@@ -40,27 +41,35 @@ type ProgressInput = Pick<
   | 'source_lang'
 >
 
+/**
+ * A short notice about what just happened. Held as a recipe rather than as text,
+ * so it follows a language change.
+ */
+export type StatusNote = (t: Translate) => string
+
 /** 404 is the server saying the scope held nothing it may mark (not aired, or not in the catalogue). */
-function failureMessage(err: unknown): string {
+function failureNote(err: unknown): StatusNote {
   const status = (err as { response?: { status?: number } } | null)?.response?.status
-  return status === 404
-    ? 'Bölüm bulunamadı ya da henüz yayınlanmadı.'
-    : 'İzlendi durumu güncellenemedi. Tekrar dene.'
+  return status === 404 ? (t) => t('detail.notice.episodeNotFound') : (t) => t('detail.notice.watchedFailed')
 }
 
-function watchedMessage({ action, scope, season, episode }: WatchedRequest): string {
+function watchedNote({ action, scope, season, episode }: WatchedRequest): StatusNote {
   const done = action === 'mark'
   switch (scope) {
     case 'episode':
-      return done ? 'Bölüm izlendi olarak işaretlendi.' : 'Bölümün izlendi işareti kaldırıldı.'
+      return (t) => (done ? t('detail.notice.episodeMarked') : t('detail.notice.episodeUnmarked'))
     case 'through':
-      return done
-        ? `${episodeCode(season ?? 0, episode ?? 0)} dahil önceki bölümler izlendi olarak işaretlendi.`
-        : `${episodeCode(season ?? 0, episode ?? 0)} dahil önceki bölümlerin izlendi işareti kaldırıldı.`
+      return (t) => {
+        const code = episodeCode(season ?? 0, episode ?? 0)
+        return done ? t('detail.notice.throughMarked', { code }) : t('detail.notice.throughUnmarked', { code })
+      }
     case 'season':
-      return done ? `Sezon ${season} izlendi olarak işaretlendi.` : `Sezon ${season} izlenmedi olarak işaretlendi.`
+      return (t) =>
+        done
+          ? t('detail.notice.seasonMarked', { season: season ?? 0 })
+          : t('detail.notice.seasonUnmarked', { season: season ?? 0 })
     case 'show':
-      return done ? 'İzlendi olarak işaretlendi.' : 'İzlendi işareti kaldırıldı.'
+      return (t) => (done ? t('detail.notice.marked') : t('detail.notice.unmarked'))
   }
 }
 
@@ -71,7 +80,10 @@ function watchedMessage({ action, scope, season, episode }: WatchedRequest): str
 export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: boolean) {
   const [isFavorite, setIsFavorite] = useState(data.is_favorite)
   const [favLoading, setFavLoading] = useState(false)
-  const [status, setStatus] = useState('')
+  const t = useT()
+  const [note, setNote] = useState<{ say: StatusNote } | null>(null)
+  const setStatus = useCallback((next: StatusNote | '') => setNote(next ? { say: next } : null), [])
+  const status = note ? note.say(t) : ''
   const [tracking, setTracking] = useState<MediaTrackingStatus | null>(null)
   const [inWatchlist, setInWatchlist] = useState(false)
   const [isWatched, setIsWatched] = useState(false)
@@ -212,15 +224,15 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       if (isFavorite) {
         await removeFavorite(data.id, type)
         setIsFavorite(false)
-        setStatus('Favorilerden çıkarıldı.')
+        setStatus((t) => t('detail.notice.favoriteRemoved'))
       } else {
         await putFavorite(data.id, type)
         setIsFavorite(true)
-        setStatus('Favorilere eklendi.')
+        setStatus((t) => t('detail.notice.favoriteAdded'))
       }
     } catch (err) {
       console.error('Favori güncellenemedi', err)
-      setStatus('Favori güncellenemedi. Tekrar dene.')
+      setStatus((t) => t('detail.notice.favoriteFailed'))
     } finally {
       setFavLoading(false)
     }
@@ -233,14 +245,14 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       if (inWatchlist) {
         await removeUserListItem('watchlist', data.id)
         setInWatchlist(false)
-        setStatus('Daha sonra izle listesinden çıkarıldı.')
+        setStatus((t) => t('detail.notice.watchLaterRemoved'))
       } else {
         await putUserListItem('watchlist', listItem)
         setInWatchlist(true)
-        setStatus('Daha sonra izle listesine eklendi.')
+        setStatus((t) => t('detail.notice.watchLaterAdded'))
       }
     } catch {
-      setStatus('Liste güncellenemedi. Tekrar dene.')
+      setStatus((t) => t('detail.notice.listFailed'))
     } finally {
       setBusy(null)
     }
@@ -259,14 +271,14 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       if (isWatched) {
         await removeUserListItem('watched', data.id)
         syncIsWatched(false)
-        setStatus('İzlendi işareti kaldırıldı.')
+        setStatus((t) => t('detail.notice.unmarked'))
       } else {
         await putUserListItem('watched', listItem)
         syncIsWatched(true)
-        setStatus('İzlendi olarak işaretlendi.')
+        setStatus((t) => t('detail.notice.marked'))
       }
     } catch {
-      setStatus('İzlendi durumu güncellenemedi. Tekrar dene.')
+      setStatus((t) => t('detail.notice.watchedFailed'))
     } finally {
       setBusy(null)
     }
@@ -283,7 +295,7 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       // Only these scopes can come up empty on the server (404); `show` is always sent.
       const needsEpisodes = req.scope === 'episode' || req.scope === 'season' || req.scope === 'through'
       if (!signedIn || (needsEpisodes && keys.length === 0)) {
-        if (signedIn) setStatus('Bu kapsamda yayınlanmış bölüm yok.')
+        if (signedIn) setStatus((t) => t('detail.notice.nothingAired'))
         return Promise.resolve(false)
       }
       const unmark = req.action === 'unmark'
@@ -326,7 +338,7 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
               : prev,
           )
           if (all !== null) setIsWatched(all)
-          setStatus(watchedMessage(req))
+          setStatus(watchedNote(req))
           return true
         } catch (err) {
           // Read when it runs: every earlier call has settled, so this is the server's last word.
@@ -343,7 +355,7 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
                 }
               : prev,
           )
-          setStatus(failureMessage(err))
+          setStatus(failureNote(err))
           return false
         } finally {
           if (req.scope === 'show') setBusy(null)
@@ -364,14 +376,14 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       if (exists) {
         await removeUserListItem(list.id, data.id)
         setCollectionIds((prev) => prev.filter((id) => id !== list.id))
-        setStatus(`${list.name} koleksiyonundan çıkarıldı.`)
+        setStatus((t) => t('detail.notice.collectionRemoved', { name: list.name }))
       } else {
         await putUserListItem(list.id, listItem)
         setCollectionIds((prev) => (prev.includes(list.id) ? prev : [...prev, list.id]))
-        setStatus(`${list.name} koleksiyonuna eklendi.`)
+        setStatus((t) => t('detail.notice.collectionAdded', { name: list.name }))
       }
     } catch {
-      setStatus('Koleksiyon güncellenemedi.')
+      setStatus((t) => t('detail.notice.collectionUpdateFailed'))
     } finally {
       setBusy(null)
     }
@@ -386,10 +398,10 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       await putUserListItem(created.id, listItem)
       setCollections((prev) => [...prev, created])
       setCollectionIds((prev) => [...prev, created.id])
-      setStatus(`${created.name} koleksiyonu oluşturuldu ve eklendi.`)
+      setStatus((t) => t('detail.notice.collectionCreated', { name: created.name }))
       return true
     } catch {
-      setStatus('Koleksiyon oluşturulamadı.')
+      setStatus((t) => t('detail.notice.collectionCreateFailed'))
       return false
     } finally {
       setBusy(null)

@@ -2,13 +2,17 @@ import { Link } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import type { UserList } from '../../api/tracking'
 import { tmdbSize } from '../../lib/image'
+import { useT, type Translate } from '../../i18n'
 
-/** Where a list lives; local ones need no label, they are simply yours. */
-export const SOURCE_LABEL: Record<UserList['source'], string> = {
-  local: 'Yerel',
+const SERVICE_NAMES: Record<Exclude<UserList['source'], 'local'>, string> = {
   trakt: 'Trakt',
   simkl: 'SIMKL',
   mdblist: 'MDBList',
+}
+
+/** Where a list lives. */
+export function sourceLabel(source: UserList['source'], t: Translate): string {
+  return source === 'local' ? t('library.localSource') : (SERVICE_NAMES[source] ?? source)
 }
 
 /** Back to front: each print behind is smaller and set further right. */
@@ -33,12 +37,13 @@ export default function CollectionTile({
   onDelete?: () => void
   deleting?: boolean
 }) {
+  const t = useT()
   const prints = STACK.map((place, index) => ({ place, src: posters?.[STACK.length - 1 - index] }))
   const empty = list.item_count === 0
 
   return (
     <div className="group relative">
-      <Link to={to} className="group/link block focus-visible:outline-none" aria-label={`${list.name}, ${list.item_count} içerik`}>
+      <Link to={to} className="group/link block focus-visible:outline-none" aria-label={t('library.collection.tileLabel', { name: list.name, count: list.item_count })}>
         <div className="relative aspect-[11/10]">
           {prints.map(({ place, src }) => (
             <div
@@ -65,8 +70,8 @@ export default function CollectionTile({
           <span className="line-clamp-2 pb-px">{list.name}</span>
         </div>
         <div className="mt-1.5 flex gap-2 text-sm text-muted-foreground">
-          <span>{empty ? 'Henüz boş' : `${list.item_count} içerik`}</span>
-          <span>{SOURCE_LABEL[list.source] ?? list.source}</span>
+          <span>{empty ? t('library.collection.emptyTile') : t('library.collection.itemCount', { count: list.item_count })}</span>
+          <span>{sourceLabel(list.source, t)}</span>
         </div>
       </Link>
       {onDelete && (
@@ -74,7 +79,7 @@ export default function CollectionTile({
           type="button"
           onClick={onDelete}
           disabled={deleting}
-          aria-label={`${list.name} koleksiyonunu sil`}
+          aria-label={t('library.collection.deleteNamed', { name: list.name })}
           className="absolute -bottom-[11px] right-0 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition hover:bg-foreground/10 hover:text-destructive focus-visible:opacity-100 disabled:opacity-50 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />

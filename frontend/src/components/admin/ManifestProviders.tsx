@@ -4,8 +4,8 @@ import { cn } from '../../lib/utils'
 import { Switch } from '../settings/Switch'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
-import { formatBytes, formatCount } from './format'
-import { serverText, t, useT } from '../../i18n'
+import { formatBytes } from './format'
+import { lower, serverText, t, useLanguage, useT } from '../../i18n'
 
 /**
  * How much of a provider's digest the panel shows inline.
@@ -23,11 +23,17 @@ const DIGEST_PREVIEW_LENGTH = 12
 const SEARCHABLE_FROM = 8
 const FIRST_PAGE = 24
 
-const CATEGORY_LABEL: Record<string, string> = {
-  movie: 'film',
-  series: 'dizi',
-  serie: 'dizi',
-  anime: 'anime',
+const CATEGORY_KEY = {
+  movie: 'admin.category.movie',
+  series: 'admin.category.series',
+  serie: 'admin.category.series',
+  anime: 'admin.category.anime',
+} as const
+
+function categoryLabel(category: string): string {
+  return Object.prototype.hasOwnProperty.call(CATEGORY_KEY, category)
+    ? t(CATEGORY_KEY[category as keyof typeof CATEGORY_KEY])
+    : category
 }
 
 type Filter = 'all' | 'error' | 'off'
@@ -37,15 +43,20 @@ function usageOf(provider: ManifestProvider): string {
   const hits = (provider.play_count ?? 0) + (provider.download_count ?? 0)
   const parts: string[] = []
   if (bytes > 0) parts.push(formatBytes(bytes))
-  if (hits > 0) parts.push(`${formatCount(hits)} kullanım`)
+  if (hits > 0) parts.push(t('admin.providers.uses', { count: hits }))
   return parts.join(', ')
 }
 
 function usageDetail(provider: ManifestProvider): string {
-  return (
-    `İzleme: ${formatBytes(provider.bytes_streamed ?? 0)}, ${formatCount(provider.play_count ?? 0)} oynatma. ` +
-    `İndirme: ${formatBytes(provider.bytes_downloaded ?? 0)}, ${formatCount(provider.download_count ?? 0)} adet.`
-  )
+  const watched = t('admin.providers.watchDetail', {
+    bytes: formatBytes(provider.bytes_streamed ?? 0),
+    count: provider.play_count ?? 0,
+  })
+  const downloaded = t('admin.providers.downloadDetail', {
+    bytes: formatBytes(provider.bytes_downloaded ?? 0),
+    count: provider.download_count ?? 0,
+  })
+  return `${watched} ${downloaded}`
 }
 
 /** The sidecar's own words, except for the one refusal that happens all the time. */
@@ -66,6 +77,9 @@ export function ManifestProviders({ manifest, isBusy, onToggle }: ManifestProvid
   const [filter, setFilter] = useState<Filter>('all')
   const [showAll, setShowAll] = useState(false)
   const providers = manifest.providers
+  useT()
+  // The search folds case by language.
+  const language = useLanguage()
 
   const counts = useMemo(
     () => ({
@@ -76,26 +90,28 @@ export function ManifestProviders({ manifest, isBusy, onToggle }: ManifestProvid
   )
 
   const matches = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase('tr-TR')
+    const term = lower(query.trim())
     return providers.filter((p) => {
       if (filter === 'error' && !p.load_error) return false
       if (filter === 'off' && p.enabled !== false) return false
-      return !term || `${p.name} ${p.id}`.toLocaleLowerCase('tr-TR').includes(term)
+      return !term || lower(`${p.name} ${p.id}`).includes(term)
     })
-  }, [providers, query, filter])
+    // `language` is what the case folding and collation above follow.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providers, query, filter, language])
 
   const visible = showAll ? matches : matches.slice(0, FIRST_PAGE)
   const name = manifest.label || manifest.url
   const filters: { id: Filter; label: string }[] = [
-    { id: 'all', label: 'Tümü' },
-    { id: 'error', label: `Hatalı (${counts.error})` },
-    { id: 'off', label: `Kapalı (${counts.off})` },
+    { id: 'all', label: t('admin.mediaType.all') },
+    { id: 'error', label: t('admin.providers.filterError', { count: counts.error }) },
+    { id: 'off', label: t('admin.providers.filterOff', { count: counts.off }) },
   ]
 
   return (
-    <section aria-label={`${name} sağlayıcı listesi`}>
+    <section aria-label={t('admin.providers.sectionLabel', { name })}>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
-        <h4 className="font-display text-2xl font-bold">Sağlayıcılar</h4>
+        <h4 className="font-display text-2xl font-bold">{t('admin.providers.title')}</h4>
         {providers.length >= SEARCHABLE_FROM && (
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {filters
@@ -113,8 +129,8 @@ export function ManifestProviders({ manifest, isBusy, onToggle }: ManifestProvid
               ))}
             <Input
               type="search"
-              aria-label={`${name} sağlayıcılarında ara`}
-              placeholder="Sağlayıcı ara"
+              aria-label={t('admin.providers.searchLabel', { name })}
+              placeholder={t('admin.providers.searchPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               className="min-w-0 flex-1 basis-40 rounded-full sm:w-56 sm:flex-none"
@@ -124,10 +140,10 @@ export function ManifestProviders({ manifest, isBusy, onToggle }: ManifestProvid
       </div>
 
       {matches.length === 0 ? (
-        <p className="py-8 text-sm text-muted-foreground">Bu aramaya uyan sağlayıcı yok.</p>
+        <p className="py-8 text-sm text-muted-foreground">{t('admin.providers.noMatch')}</p>
       ) : (
         <ul
-          aria-label={`${name} sağlayıcıları`}
+          aria-label={t('admin.providers.listLabel', { name })}
           className="mt-3 grid gap-x-12 md:grid-cols-2 2xl:grid-cols-3"
         >
           {visible.map((provider) => (
@@ -148,7 +164,9 @@ export function ManifestProviders({ manifest, isBusy, onToggle }: ManifestProvid
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
         >
-          {showAll ? 'Daha az göster' : `Kalan ${matches.length - FIRST_PAGE} sağlayıcıyı göster`}
+          {showAll
+            ? t('admin.providers.showLess')
+            : t('admin.providers.showRest', { count: matches.length - FIRST_PAGE })}
         </Button>
       )}
     </section>
@@ -169,12 +187,12 @@ function ProviderItem({
   const enabled = provider.enabled !== false
   const name = provider.name || provider.id
   const usage = usageOf(provider)
-  const categories = [...new Set((provider.categories ?? []).map((c) => CATEGORY_LABEL[c] ?? c))].join(', ')
+  const categories = [...new Set((provider.categories ?? []).map(categoryLabel))].join(', ')
 
   return (
     <li className="flex items-start gap-3 border-t border-border/50 py-2.5">
       <Switch
-        label={`${name} sağlayıcısı etkin`}
+        label={t('admin.providers.enabledSwitch', { name })}
         checked={enabled}
         disabled={busy}
         onCheckedChange={onToggle}
@@ -200,14 +218,18 @@ function ProviderItem({
               type="button"
               title={provider.sha256}
               aria-expanded={fullDigest}
-              aria-label={`${name} özetinin ${fullDigest ? 'kısasını' : 'tamamını'} göster`}
+              aria-label={
+                fullDigest
+                  ? t('admin.providers.showShortDigest', { name })
+                  : t('admin.providers.showFullDigest', { name })
+              }
               onClick={() => setFullDigest(!fullDigest)}
               className="-my-2 break-all py-2 text-left underline decoration-dotted underline-offset-4 hover:text-foreground"
             >
               {fullDigest ? provider.sha256 : provider.sha256.slice(0, DIGEST_PREVIEW_LENGTH)}
             </button>
           ) : (
-            <span>henüz özet yok</span>
+            <span>{t('admin.providers.noDigest')}</span>
           )}
         </div>
         {provider.load_error && (

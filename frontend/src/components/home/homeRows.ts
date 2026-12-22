@@ -1,5 +1,5 @@
 import { getGenre, searchMedia, toMediaType, type HomeData, type MediaItem, type Shelf } from '../../api/media'
-import { translateDynamic, type MessageKey } from '../../i18n'
+import { getLanguage, t, translateDynamic } from '../../i18n'
 
 /**
  * Frozen empty array. `data?.latest_movies || []` allocates a *new* array on
@@ -8,6 +8,17 @@ import { translateDynamic, type MessageKey } from '../../i18n'
  * the tab in a spinner. A single shared instance keeps the reference stable.
  */
 export const EMPTY: MediaItem[] = []
+
+type LegacyKey =
+  | 'new_releases'
+  | 'new_series'
+  | 'anime'
+  | 'new_episodes'
+  | 'crime_movies'
+  | 'mystery_movies'
+  | 'action_movies'
+  | 'korean_series'
+  | 'animation_movies'
 
 /** How a row is hung: poster prints, episode stills, wide features or a ranking. */
 export type RowLook = 'poster' | 'still' | 'feature' | 'ranked'
@@ -45,26 +56,35 @@ function isEpisodeShelf(shelf: Shelf): boolean {
   return shelf.key === 'new_episodes' || shelf.items.some((item) => item.season_number != null && item.episode_number != null)
 }
 
-/** Two backend genre shelves arrive titled with their raw key or without Turkish letters. */
-const TITLE_FIXES: Record<string, MessageKey> = { korean: 'home.shelf.korean', crime: 'genres.name.crime' }
-
+/**
+ * The server titles its shelves in Turkish, so Turkish shows that text and other
+ * languages translate by the stable shelf key. `korean` and `crime` arrive as a
+ * raw key or without Turkish letters, so they are always translated. A shelf
+ * nothing here knows (operator-made) keeps the server's title.
+ */
 function shelfTitle(shelf: Shelf): string {
-  const fix = Object.prototype.hasOwnProperty.call(TITLE_FIXES, shelf.key) ? TITLE_FIXES[shelf.key] : undefined
-  return (fix && translateDynamic(fix)) || shelf.title
+  if (shelf.key === 'korean') return t('home.shelf.korean')
+  if (shelf.key === 'crime') return t('genres.name.crime')
+  if (getLanguage() === 'tr') return shelf.title
+  return (
+    translateDynamic(`home.shelf.${shelf.key}`) ||
+    (shelf.genre_key === shelf.key && translateDynamic(`genres.name.${shelf.key}`)) ||
+    shelf.title
+  )
 }
 
 /** Rows derived from the legacy nine keys, for a backend without /shelves. */
 function legacyShelves(data: HomeData): Shelf[] {
-  const specs: Array<[string, string, string, string, Shelf['variant']]> = [
-    ['new_releases', 'Son Filmler', 'yeni eklenen filmler', 'movie', 'poster'],
-    ['new_series', 'Son Diziler', 'yeni eklenen diziler', 'serie', 'poster'],
-    ['anime', 'Son Animeler', 'yeni eklenen animeler', 'anime', 'poster'],
-    ['new_episodes', 'Yeni Bölümler', 'yayınlanan son bölümler', 'serie', 'wide'],
-    ['crime_movies', 'Suç Filmleri', 'suç ve gerilim', 'movie', 'poster'],
-    ['mystery_movies', 'Gizem Filmleri', 'gizem ve dedektif', 'movie', 'poster'],
-    ['action_movies', 'Aksiyon Filmleri', 'aksiyon filmleri', 'movie', 'poster'],
-    ['korean_series', 'Kore Dizileri', 'kore yapımı diziler', 'serie', 'backdrop'],
-    ['animation_movies', 'Animasyon Filmleri', 'animasyon filmleri', 'movie', 'poster'],
+  const specs: Array<[LegacyKey, string, Shelf['variant']]> = [
+    ['new_releases', 'movie', 'poster'],
+    ['new_series', 'serie', 'poster'],
+    ['anime', 'anime', 'poster'],
+    ['new_episodes', 'serie', 'wide'],
+    ['crime_movies', 'movie', 'poster'],
+    ['mystery_movies', 'movie', 'poster'],
+    ['action_movies', 'movie', 'poster'],
+    ['korean_series', 'serie', 'backdrop'],
+    ['animation_movies', 'movie', 'poster'],
   ]
   const source: Record<string, MediaItem[]> = {
     new_releases: data.latest_movies ?? EMPTY,
@@ -78,10 +98,11 @@ function legacyShelves(data: HomeData): Shelf[] {
     animation_movies: data.animation_movies ?? EMPTY,
   }
   return specs
-    .map(([key, title, subtitle, type, variant]) => ({
+    .map(([key, type, variant]) => ({
       key,
-      title,
-      subtitle,
+      title: t(`home.legacyShelf.${key}`),
+      // Home rows show no subtitle.
+      subtitle: '',
       type,
       variant,
       items: source[key] ?? EMPTY,
@@ -104,7 +125,8 @@ function baseLook(shelf: Shelf): RowLook {
  * every row a new prop identity on every cycle.
  */
 export function buildRows(data: HomeData): HomeRow[] {
-  const shelves = data.shelves?.length ? data.shelves : legacyShelves(data)
+  const legacy = !data.shelves?.length
+  const shelves = legacy ? legacyShelves(data) : data.shelves!
   let posterRun = 0
   return shelves
     .filter((shelf) => (shelf.items ?? EMPTY).length > 0)
@@ -119,7 +141,7 @@ export function buildRows(data: HomeData): HomeRow[] {
       }
       return {
         id: shelf.key,
-        title: shelfTitle(shelf),
+        title: legacy ? shelf.title : shelfTitle(shelf),
         initialItems: shelf.items ?? EMPTY,
         look,
         fetchMore: shelfLoader(shelf),

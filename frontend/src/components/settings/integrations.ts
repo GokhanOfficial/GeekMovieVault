@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { CredentialSource, IntegrationProvider, IntegrationStatus } from '../../api/tracking'
 
 export interface ProviderFormState {
@@ -8,15 +9,10 @@ export interface ProviderFormState {
 }
 
 export interface ProviderMeta {
+  /** The service's own name; the other texts are under `integrations.<provider>`. */
   title: string
-  /** What connecting this service does for the viewer. */
-  tagline: string
   /** Where the viewer creates the credentials this form asks for. */
   consoleUrl: string
-  consoleLabel: string
-  oauthButtonLabel?: string
-  deviceButtonLabel?: string
-  deviceCodeLabel?: string
 }
 
 export const PROVIDERS: readonly IntegrationProvider[] = ['trakt', 'simkl', 'mdblist']
@@ -24,27 +20,15 @@ export const PROVIDERS: readonly IntegrationProvider[] = ['trakt', 'simkl', 'mdb
 export const PROVIDER_META: Record<IntegrationProvider, ProviderMeta> = {
   trakt: {
     title: 'Trakt',
-    tagline: 'İzleme ilerlemen, izlediklerin, listelerin ve koleksiyonların iki yönlü eşitlenir.',
     consoleUrl: 'https://trakt.tv/oauth/applications',
-    consoleLabel: 'Trakt uygulamalarını aç',
-    oauthButtonLabel: 'Trakt ile bağlan',
-    deviceButtonLabel: 'Cihaz kodu ile bağlan',
-    deviceCodeLabel: 'Trakt cihaz kodu',
   },
   simkl: {
     title: 'SIMKL',
-    tagline: 'Film, dizi ve anime geçmişin ile izleyeceklerin eşitlenir.',
     consoleUrl: 'https://simkl.com/settings/developer/',
-    consoleLabel: 'SIMKL geliştirici sayfasını aç',
-    oauthButtonLabel: 'SIMKL ile bağlan',
-    deviceButtonLabel: 'Kodla bağlan',
-    deviceCodeLabel: 'SIMKL cihaz kodu',
   },
   mdblist: {
     title: 'MDBList',
-    tagline: 'Watchlist’in ve özel listelerin Kütüphane’deki koleksiyonlara aktarılır.',
     consoleUrl: 'https://mdblist.com/preferences/',
-    consoleLabel: 'MDBList tercihlerini aç',
   },
 }
 
@@ -87,11 +71,11 @@ export function validateOwnApp(
   const secret = form.api_secret.trim()
   if (source === 'user') {
     // Already the viewer's own app: a blank field keeps the stored value.
-    if (!id && !secret) return 'Değiştirmek istediğin Client ID ya da Client Secret’i gir.'
-    if (provider === 'simkl' && id && !secret) return 'Client ID değişince SIMKL için Client Secret de gerekli.'
+    if (!id && !secret) return t('integrations.ownApp.enterChange')
+    if (provider === 'simkl' && id && !secret) return t('integrations.ownApp.simklSecretWithId')
     return null
   }
-  if (!id) return 'Client ID gerekli.'
-  if (provider === 'simkl' && !secret) return 'SIMKL için Client Secret de gerekli.'
+  if (!id) return t('integrations.ownApp.idRequired')
+  if (provider === 'simkl' && !secret) return t('integrations.ownApp.simklSecretRequired')
   return null
 }

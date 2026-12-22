@@ -1,5 +1,6 @@
 import type { SourceStreamState } from '../../hooks/useSourceStream'
 import { emptySourcesMessage } from '../../lib/sourceCopy'
+import { useT } from '../../i18n'
 
 interface SourcesHintProps {
   state: SourceStreamState
@@ -14,6 +15,7 @@ interface SourcesHintProps {
  * sheet. This is the line that says how that is going, failure included.
  */
 export default function SourcesHint({ state, signedIn, announce, onRetry }: SourcesHintProps) {
+  const t = useT()
   const found = state.sources.length
   const answered = state.providers.filter((p) => p.state === 'ready').length
   const retry = (
@@ -22,11 +24,21 @@ export default function SourcesHint({ state, signedIn, announce, onRetry }: Sour
       onClick={onRetry}
       className="inline-flex min-h-11 items-center font-semibold text-foreground underline decoration-primary underline-offset-4"
     >
-      Tekrar dene
+      {t('common.retry')}
     </button>
   )
 
-  if (!signedIn) return <p className="text-sm text-muted-foreground">Kaynaklar için giriş yap.</p>
+  const searchingLine = () => {
+    const total = state.providers.length
+    if (total === 0) {
+      return found > 0 ? t('detail.sourcesHint.found', { count: found }) : t('detail.sourcesHint.searching')
+    }
+    return found > 0
+      ? t('detail.sourcesHint.foundProgress', { count: found, answered, total })
+      : t('detail.sourcesHint.searchingProgress', { answered, total })
+  }
+
+  if (!signedIn) return <p className="text-sm text-muted-foreground">{t('detail.sourcesHint.signIn')}</p>
   if (state.status === 'error') {
     return (
       <div className="flex flex-wrap items-center gap-x-3 text-sm">
@@ -46,11 +58,10 @@ export default function SourcesHint({ state, signedIn, announce, onRetry }: Sour
       </div>
     )
   }
-  if (state.status === 'done') return <p className="text-sm text-muted-foreground">{found} kaynak hazır</p>
+  if (state.status === 'done') return <p className="text-sm text-muted-foreground">{t('detail.sourcesHint.ready', { count: found })}</p>
   return (
     <p className="text-sm text-muted-foreground">
-      {found > 0 ? `${found} kaynak bulundu, arama sürüyor` : 'Kaynaklar aranıyor'}
-      {state.providers.length > 0 && ` (${answered}/${state.providers.length})`}
+      {searchingLine()}
     </p>
   )
 }

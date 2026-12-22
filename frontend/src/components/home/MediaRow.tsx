@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MediaItem } from '../../api/media'
+import { useT } from '../../i18n'
 import MediaCard, { episodeHref } from '../media/MediaCard'
 import { Skeleton } from '../ui/skeleton'
 import FeatureCard from './FeatureCard'
@@ -117,8 +118,9 @@ export default function MediaRow({ title, initialItems, look, fetchMore, isEpiso
 }
 
 function EpisodeCard({ item }: { item: MediaItem }) {
+  const t = useT()
   const numbered = Boolean(item.season_number && item.episode_number)
-  const name = item.episode_name || (numbered ? `Bölüm ${item.episode_number}` : '')
+  const name = item.episode_name || (numbered ? t('home.episodeName', { episode: item.episode_number! }) : '')
   return (
     <MediaCard
       item={item}

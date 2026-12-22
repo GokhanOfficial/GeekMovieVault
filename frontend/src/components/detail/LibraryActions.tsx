@@ -5,6 +5,7 @@ import { Button } from '../ui/button'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import CollectionMenu from './CollectionMenu'
 import type { TitleLibrary } from './useTitleLibrary'
+import { useT } from '../../i18n'
 
 const ITEM =
   'flex min-h-[3.25rem] flex-col items-center justify-center gap-1 rounded-[1.25rem] px-1.5 py-2 text-center text-2xs font-medium leading-tight transition-colors hover:bg-foreground/10 disabled:opacity-50 md:flex-row md:gap-2 md:rounded-full md:px-4 md:py-0 md:text-left md:text-sm'
@@ -17,6 +18,7 @@ export default function LibraryActions({
   library: TitleLibrary
   className?: string
 }) {
+  const t = useT()
   // A series is hundreds of marks at once, so it asks first; a film is one mark and does not.
   const [confirming, setConfirming] = useState(false)
   const unmarking = library.isWatched
@@ -38,14 +40,14 @@ export default function LibraryActions({
           onClick={() => void library.toggleFavorite()}
           disabled={library.favLoading}
           aria-pressed={library.isFavorite}
-          aria-label={library.isFavorite ? 'Favorilerden kaldır' : 'Favorilere ekle'}
+          aria-label={library.isFavorite ? t('detail.library.removeFavorite') : t('detail.library.addFavorite')}
           className={ITEM}
         >
           <Heart
             className={cn('h-5 w-5', library.isFavorite && 'fill-velvet text-velvet')}
             aria-hidden="true"
           />
-          <span>Favori</span>
+          <span>{t('detail.library.favorite')}</span>
         </button>
 
         <button
@@ -56,7 +58,7 @@ export default function LibraryActions({
           className={cn(ITEM, library.inWatchlist && 'text-primary')}
         >
           <Bookmark className={cn('h-5 w-5', library.inWatchlist && 'fill-current')} aria-hidden="true" />
-          <span>Daha sonra izle</span>
+          <span>{t('detail.library.watchLater')}</span>
         </button>
 
         <button
@@ -70,7 +72,7 @@ export default function LibraryActions({
             className={cn('h-5 w-5', library.isWatched && 'fill-primary text-primary-foreground')}
             aria-hidden="true"
           />
-          <span>İzlendi</span>
+          <span>{t('detail.library.watched')}</span>
         </button>
 
         <CollectionMenu library={library} buttonClassName={ITEM} />
@@ -79,19 +81,19 @@ export default function LibraryActions({
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogHeader>
           <DialogTitle>
-            {unmarking ? 'İzlendi işareti kaldırılsın mı?' : 'Tüm bölümler izlendi olsun mu?'}
+            {unmarking ? t('detail.library.confirmUnmarkTitle') : t('detail.library.confirmMarkTitle')}
           </DialogTitle>
           <DialogDescription>
             {unmarking
-              ? 'Bu dizideki tüm bölümlerin izlendi işareti kaldırılacak.'
-              : 'Yayınlanmış tüm bölümler izlendi olarak işaretlenecek. Sonra bölüm bölüm geri alabilirsin.'}
+              ? t('detail.library.confirmUnmarkText')
+              : t('detail.library.confirmMarkText')}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-6">
           <Button variant="outline" onClick={() => setConfirming(false)}>
-            Vazgeç
+            {t('common.cancel')}
           </Button>
-          <Button onClick={confirm}>{unmarking ? 'İzlenmedi yap' : 'Tümünü işaretle'}</Button>
+          <Button onClick={confirm}>{unmarking ? t('detail.library.unmarkAll') : t('detail.library.markAll')}</Button>
         </DialogFooter>
       </Dialog>
     </>

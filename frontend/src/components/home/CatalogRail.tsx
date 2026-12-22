@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import type { AddonCatalogMeta, Genre } from '../../api/media'
+import { useT } from '../../i18n'
 import { catalogKey } from './catalogGroups'
 import CatalogPicker from './CatalogPicker'
 import { stripEmoji } from './text'
@@ -17,6 +18,7 @@ interface CatalogRailProps {
 
 /** Dozens of catalogues on one line, and the whole index one tap away. */
 export default function CatalogRail({ catalogs, genres, selected, onSelect }: CatalogRailProps) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const railRef = useRef<HTMLUListElement>(null)
   const close = useCallback(() => setOpen(false), [])
@@ -32,16 +34,16 @@ export default function CatalogRail({ catalogs, genres, selected, onSelect }: Ca
   }, [selectedKey])
 
   return (
-    <section aria-label="Kataloglar" className="flex items-center pl-[var(--gutter)]">
+    <section aria-label={t('home.catalogs.title')} className="flex items-center pl-[var(--gutter)]">
       <button
         type="button"
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        aria-label="Tüm kataloglar"
+        aria-label={t('home.catalogs.all')}
         className="chip min-h-11 shrink-0 bg-transparent shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.25)]"
       >
         <Search className="h-4 w-4" aria-hidden="true" />
-        Kataloglar
+        {t('home.catalogs.title')}
       </button>
       <ul
         ref={railRef}

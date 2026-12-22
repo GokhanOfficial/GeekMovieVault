@@ -5,32 +5,40 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { describeError } from '../../lib/apiError'
+import { useT } from '../../i18n'
 
 export default function OIDCAccountsPage() {
   const { user } = useAuth()
   const [accounts, setAccounts] = useState<OIDCAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState<number | null>(null)
-  const [error, setError] = useState('')
-  useDocumentTitle('Kullanıcılar')
+  // What went wrong, as facts: the sentence is written at render.
+  const [error, setError] = useState<{ key: 'loadFailed' } | { key: 'updateFailed'; cause: unknown } | null>(null)
+  const t = useT()
+  useDocumentTitle(t('admin.users.documentTitle'))
+  const errorText =
+    error &&
+    (error.key === 'loadFailed'
+      ? t('admin.users.loadFailed')
+      : describeError(error.cause, t('admin.users.updateFailed')))
 
   useEffect(() => {
     const controller = new AbortController()
     listOIDCAccounts(controller.signal)
       .then(({ data }) => { if (!controller.signal.aborted) setAccounts(data) })
-      .catch(() => { if (!controller.signal.aborted) setError('Hesaplar yüklenemedi.') })
+      .catch(() => { if (!controller.signal.aborted) setError({ key: 'loadFailed' }) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [])
 
   async function changeApproval(id: number, approved: boolean) {
     setUpdating(id)
-    setError('')
+    setError(null)
     try {
       await setOIDCApproval(id, approved)
       setAccounts((current) => current.map((account) => account.id === id ? { ...account, approved } : account))
     } catch (err) {
-      setError(describeError(err, 'Onay durumu güncellenemedi.'))
+      setError({ key: 'updateFailed', cause: err })
     } finally {
       setUpdating(null)
     }
@@ -38,10 +46,10 @@ export default function OIDCAccountsPage() {
 
   return (
     <section aria-labelledby="oidc-accounts-title">
-      <h2 id="oidc-accounts-title" className="text-xl font-semibold">Casdoor hesapları</h2>
-      {loading && <p role="status" className="mt-4">Hesaplar yükleniyor…</p>}
-      {error && <p role="alert" className="mt-4">{error}</p>}
-      {!loading && !error && accounts.length === 0 && <p className="mt-4">Henüz hesap yok.</p>}
+      <h2 id="oidc-accounts-title" className="text-xl font-semibold">{t('admin.users.title')}</h2>
+      {loading && <p role="status" className="mt-4">{t('admin.users.loading')}</p>}
+      {error && <p role="alert" className="mt-4">{errorText}</p>}
+      {!loading && !error && accounts.length === 0 && <p className="mt-4">{t('admin.users.empty')}</p>}
       <ul className="mt-4 divide-y divide-border">
         {accounts.map(({ id, email, username, approved, is_admin }) => {
           const isSelf = user !== null && user.id === id
@@ -50,11 +58,15 @@ export default function OIDCAccountsPage() {
               <div className="min-w-0 break-words">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-medium">{email ?? username}</p>
-                  {is_admin && <Badge variant="secondary">Yönetici</Badge>}
-                  {isSelf && <Badge variant="outline">Sen</Badge>}
+                  {is_admin && <Badge variant="secondary">{t('admin.users.admin')}</Badge>}
+                  {isSelf && <Badge variant="outline">{t('admin.users.you')}</Badge>}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  {approved === null ? 'Casdoor bağlantısı yok' : approved ? 'Onaylı' : 'Onay bekliyor'}
+                  {approved === null
+                    ? t('admin.users.noLink')
+                    : approved
+                      ? t('admin.users.approved')
+                      : t('admin.users.pending')}
                 </p>
               </div>
               {approved !== null && (
@@ -62,10 +74,10 @@ export default function OIDCAccountsPage() {
                   type="button"
                   variant="outline"
                   disabled={updating !== null || (isSelf && approved)}
-                  title={isSelf && approved ? 'Kendi hesabınızın onayını kaldıramazsınız' : undefined}
+                  title={isSelf && approved ? t('admin.users.selfRevoke') : undefined}
                   onClick={() => void changeApproval(id, !approved)}
                 >
-                  {approved ? 'Erişimi kaldır' : 'Onayla'}
+                  {approved ? t('admin.users.revoke') : t('admin.users.approve')}
                 </Button>
               )}
             </li>

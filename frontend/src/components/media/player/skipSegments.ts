@@ -1,4 +1,5 @@
 import type { SkipSegment } from '../../../api/media'
+import { t } from '../../../i18n/core'
 
 export interface SkipAction {
   label: string
@@ -46,23 +47,23 @@ export function resolveSkipAction(
   const end = effectiveEnd(segment, duration)
   switch (segment.type) {
     case 'intro':
-      return { label: 'İntroyu Atla', action: 'seek', target: end }
+      return { label: t('player.skip.intro'), action: 'seek', target: end }
     case 'recap':
-      return { label: 'Özeti Atla', action: 'seek', target: end }
+      return { label: t('player.skip.recap'), action: 'seek', target: end }
     case 'preview':
-      return { label: 'Önizlemeyi Atla', action: 'seek', target: end }
+      return { label: t('player.skip.preview'), action: 'seek', target: end }
     case 'outro': {
       const post = allSegments.find((s) => s.type === 'post_credits' && s.start > segment.start)
-      if (post) return { label: 'Jenerik Sonrasına Geç', action: 'seek', target: post.start }
+      if (post) return { label: t('player.skip.toPostCredits'), action: 'seek', target: post.start }
       if (segment.end != null && duration > 0 && duration - segment.end >= POST_CREDITS_GAP) {
-        return { label: 'Jeneriği Atla', action: 'seek', target: segment.end }
+        return { label: t('player.skip.credits'), action: 'seek', target: segment.end }
       }
-      if (hasNext) return { label: 'Sonraki Bölüm', action: 'next' }
-      return { label: 'Jeneriği Atla', action: 'seek', target: end }
+      if (hasNext) return { label: t('player.skip.nextEpisode'), action: 'next' }
+      return { label: t('player.skip.credits'), action: 'seek', target: end }
     }
     case 'post_credits':
-      if (hasNext) return { label: 'Sonraki Bölüm', action: 'next' }
-      return { label: 'Jenerik Sonrasını Atla', action: 'seek', target: end }
+      if (hasNext) return { label: t('player.skip.nextEpisode'), action: 'next' }
+      return { label: t('player.skip.postCredits'), action: 'seek', target: end }
   }
 }
 
