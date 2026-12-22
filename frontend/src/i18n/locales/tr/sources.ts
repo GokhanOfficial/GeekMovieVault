@@ -4,7 +4,7 @@ export default {
   auto: 'Otomatik',
   // Large quality label of a source whose resolution is unknown; abbreviation of "automatic". About 4 letters fit.
   autoShort: 'Oto',
-  notFound: 'Bu başlık için kaynak bulunamadı.',
+  notFound: 'Bu yapım için kaynak bulunamadı.',
   timedOut: 'Sağlayıcılar zamanında yanıt vermedi. Tekrar dene.',
   timedOutNamed: 'Sağlayıcılar zamanında yanıt vermedi ({providers}). Tekrar dene.',
   partial: 'Bazı sağlayıcılar zamanında yanıt vermedi. Tekrar deneyerek daha fazla kaynak bulabilirsin.',
@@ -29,12 +29,12 @@ export default {
     found: plural({ other: '{count} kaynak bulundu' }),
     // {answered} providers have replied out of {count}.
     answered: plural({ other: '{answered}/{count} sağlayıcı yanıtladı' }),
-    filters: 'Kaynakları süz',
+    filters: 'Kaynakları filtrele',
     pickEpisode: 'Kaynakları listelemek için bir bölüm seç.',
     signIn: 'Kaynaklar için giriş yap.',
     list: 'Kaynak listesi',
-    noMatch: 'Bu süzgeçle eşleşen kaynak yok.',
-    clearFilter: 'Süzgeci temizle',
+    noMatch: 'Bu filtreyle eşleşen kaynak yok.',
+    clearFilter: 'Filtreyi temizle',
     // Name of the list of providers that have not replied yet.
     pendingList: 'Yanıt beklenen sağlayıcılar',
     // Short visible heading of the same list.
@@ -44,7 +44,7 @@ export default {
     // {count} further providers not named in the list.
     morePending: plural({ other: 've {count} sağlayıcı daha' }),
     headerNote:
-      'Kopyalanan doğrudan bağlantı sağlayıcı başlığı taşımaz. Harici oynatıcıda açılmazsa indirmeyi dene.',
+      'Doğrudan bağlantı, sağlayıcıya özel oturum bilgilerini taşımaz. Harici oynatıcıda açılmazsa videoyu indirmeyi dene.',
   },
   // Filter chips. Tight space.
   filter: {
@@ -70,7 +70,7 @@ export default {
     // Button that copies the link; noun.
     copy: 'Bağlantı',
     // Status of the source that is playing now.
-    playing: 'Oynuyor',
+    playing: 'Oynatılıyor',
     // Badge: the file plays without conversion.
     direct: 'Doğrudan',
     // Badges for audio or subtitle tracks. {summary} lists languages or codecs, e.g. "TR, EN".

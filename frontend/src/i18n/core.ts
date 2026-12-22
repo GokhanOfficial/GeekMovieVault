@@ -13,11 +13,16 @@ export type Translate = <K extends MessageKey>(key: K, ...args: MessageArgs<Mess
 type Loader = () => Promise<{ default: Dictionary }>
 type Params = Record<string, unknown>
 
-/**
- * Every language besides Turkish is its own chunk. Adding one is one line, e.g.
- * `en: () => import('./locales/en'),`
- */
-const BUILT_IN_LOADERS: Partial<Record<Language, Loader>> = {}
+/** Every language besides Turkish is its own chunk. Adding one is one line here. */
+const BUILT_IN_LOADERS: Partial<Record<Language, Loader>> = {
+  en: () => import('./locales/en'),
+  de: () => import('./locales/de'),
+  fr: () => import('./locales/fr'),
+  es: () => import('./locales/es'),
+  'pt-BR': () => import('./locales/pt-BR'),
+  it: () => import('./locales/it'),
+  ru: () => import('./locales/ru'),
+}
 
 const STORAGE_KEY = 'gmv_ui_language'
 
@@ -148,6 +153,15 @@ export function resolveLanguage({
   return available.includes('en') ? 'en' : 'tr'
 }
 
+/** Mirrors the account's language, so the next visit starts in it. */
+export function rememberLanguage(id: Language) {
+  try {
+    localStorage.setItem(STORAGE_KEY, id)
+  } catch {
+    // A blocked storage only costs the head start on the next visit.
+  }
+}
+
 /**
  * Picks and applies the language for this visitor. With no argument it is the
  * signed-out choice; after sign-in it receives the account's `ui_language`,
@@ -155,13 +169,7 @@ export function resolveLanguage({
  */
 export function applyPreferredLanguage(account?: string | null): Promise<void> | undefined {
   const available = availableLanguages()
-  if (isLanguage(account) && available.includes(account)) {
-    try {
-      localStorage.setItem(STORAGE_KEY, account)
-    } catch {
-      // A blocked storage only costs the head start on the next visit.
-    }
-  }
+  if (isLanguage(account) && available.includes(account)) rememberLanguage(account)
   return setLanguage(
     resolveLanguage({ account, stored: readMirror(), browser: navigator.languages, available }),
   )

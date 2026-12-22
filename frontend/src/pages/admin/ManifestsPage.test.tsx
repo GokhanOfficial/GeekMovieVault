@@ -332,7 +332,7 @@ describe('ManifestsPage rendering', () => {
     await userEvent.click(bannerButton)
 
     // While waiting for synchronous reload, spinner/loading text is visible.
-    expect(await within(banner).findByText('Onaylanıyor ve yükleniyor...')).toBeInTheDocument()
+    expect(await within(banner).findByText('Onaylanıyor ve yükleniyor…')).toBeInTheDocument()
 
     resolveApprove!({
       data: manifest({
@@ -496,7 +496,7 @@ describe('ManifestsPage sync', () => {
     render(<ManifestsPage />)
     await expand('Addon One')
 
-    await userEvent.click(screen.getByRole('button', { name: /Şimdi senkronize et/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Şimdi eşitle/ }))
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('HTTP 403')
@@ -513,7 +513,7 @@ describe('ManifestsPage sync', () => {
     render(<ManifestsPage />)
     await expand('Addon One')
 
-    await userEvent.click(screen.getByRole('button', { name: /Şimdi senkronize et/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Şimdi eşitle/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Sunucudan beklenmeyen bir yanıt geldi')
     expect(screen.getByText('Addon One')).toBeInTheDocument()
@@ -529,7 +529,7 @@ describe('ManifestsPage sync', () => {
 
     render(<ManifestsPage />)
     await expand('Yedi')
-    await userEvent.click(screen.getByRole('button', { name: /Şimdi senkronize et/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Şimdi eşitle/ }))
 
     await waitFor(() => {
       expect(callsTo(`${MANIFESTS_URL}/7/sync`)).toHaveLength(1)
@@ -747,11 +747,11 @@ describe('ManifestsPage provider list', () => {
       'Dizi (1)',
     ])
 
-    await userEvent.click(screen.getByRole('switch', { name: 'Addon One anasayfa katalogları' }))
+    await userEvent.click(screen.getByRole('switch', { name: 'Addon One ana sayfa katalogları' }))
     await waitFor(() => {
       expect(callsTo(`${MANIFESTS_URL}/1/catalogs`)[0]?.body).toEqual({ enabled: false })
     })
-    expect(screen.getByRole('switch', { name: 'Addon One anasayfa katalogları' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Addon One ana sayfa katalogları' })).not.toBeChecked()
   })
 
   it('TestManifestsPageHasNoAxeViolations', async () => {

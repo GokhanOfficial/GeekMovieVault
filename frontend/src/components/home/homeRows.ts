@@ -1,5 +1,5 @@
 import { getGenre, searchMedia, toMediaType, type HomeData, type MediaItem, type Shelf } from '../../api/media'
-import { getLanguage, t, translateDynamic } from '../../i18n'
+import { t, translateDynamic } from '../../i18n'
 
 /**
  * Frozen empty array. `data?.latest_movies || []` allocates a *new* array on
@@ -57,15 +57,10 @@ function isEpisodeShelf(shelf: Shelf): boolean {
 }
 
 /**
- * The server titles its shelves in Turkish, so Turkish shows that text and other
- * languages translate by the stable shelf key. `korean` and `crime` arrive as a
- * raw key or without Turkish letters, so they are always translated. A shelf
- * nothing here knows (operator-made) keeps the server's title.
+ * Shelves are named by their stable key, or by their genre. A shelf nothing here
+ * knows (operator-made) keeps the server's title.
  */
 function shelfTitle(shelf: Shelf): string {
-  if (shelf.key === 'korean') return t('home.shelf.korean')
-  if (shelf.key === 'crime') return t('genres.name.crime')
-  if (getLanguage() === 'tr') return shelf.title
   return (
     translateDynamic(`home.shelf.${shelf.key}`) ||
     (shelf.genre_key === shelf.key && translateDynamic(`genres.name.${shelf.key}`)) ||

@@ -119,7 +119,7 @@ describe('BrowsePage content types', () => {
 
     expect(screen.getByRole('button', { name: 'Filmler' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Diziler' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'Anime' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Animeler' })).toHaveAttribute('aria-pressed', 'false')
     await waitFor(() => {
       expect(lastBrowseCall()?.params?.type).toBe('movie')
     })
@@ -127,7 +127,7 @@ describe('BrowsePage content types', () => {
 
   it.each([
     ['Diziler', 'serie'],
-    ['Anime', 'anime'],
+    ['Animeler', 'anime'],
   ])('TestBrowsePageSendsTheTypeParameterForThe%sTab', async (label, expected) => {
     onRoute('get', BROWSE_URL, () => ({ data: makeBrowseOut({ items: [] }) }))
     renderBrowse()
@@ -543,7 +543,7 @@ describe('BrowsePage filter bar', () => {
     stubEmpty()
     renderBrowse()
     await openYears()
-    const decade = screen.getByRole('button', { name: "90'lar" })
+    const decade = screen.getByRole('button', { name: '90’lar' })
     await userEvent.click(decade)
 
     await waitFor(() => expect(lastBrowseCall()?.params).toMatchObject({ year_min: 1990, year_max: 1999 }))
@@ -571,7 +571,7 @@ describe('BrowsePage URL round trip', () => {
     onRoute('get', BROWSE_URL, () => ({ data: makeBrowseOut({ items: [] }) }))
     renderBrowse()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Anime' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Animeler' }))
     await openGenres()
     await userEvent.click(await screen.findByRole('button', { name: 'Aksiyon türünü aç/kapat' }))
     await closeFilter()
@@ -595,7 +595,7 @@ describe('BrowsePage URL round trip', () => {
     onRoute('get', BROWSE_URL, () => ({ data: makeBrowseOut({ items: [] }) }))
     renderBrowse('/discover?type=anime&genre=action,drama&min_vote=7.5&year_min=1990&year_max=2005&sort=title')
 
-    expect(await screen.findByRole('button', { name: 'Anime' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: 'Animeler' })).toHaveAttribute('aria-pressed', 'true')
     await openGenres()
     expect(await screen.findByRole('button', { name: 'Aksiyon türünü aç/kapat' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Dram türünü aç/kapat' })).toHaveAttribute('aria-pressed', 'true')
@@ -651,7 +651,7 @@ describe('BrowsePage URL round trip', () => {
     expect(lastBrowseCall()?.params?.genre).toBeUndefined()
     expect(lastBrowseCall()?.params?.year_min).toBeUndefined()
     expect(lastBrowseCall()?.params?.min_vote).toBeUndefined()
-    expect(screen.getByRole('button', { name: 'Anime' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Animeler' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
 
@@ -743,7 +743,7 @@ describe('BrowsePage honest reporting', () => {
     }))
     renderBrowse('/discover?type=movie')
 
-    expect(await screen.findByText('Sunucu "movie" yerine "anime" türünü uyguladı.')).toBeInTheDocument()
+    expect(await screen.findByText('Sunucu “Film” yerine “Anime” türünü uyguladı.')).toBeInTheDocument()
     // The rows stay: they are real, just not the ones the tab promised.
     expect(screen.getByText('Bir Film')).toBeInTheDocument()
   })
@@ -825,12 +825,12 @@ describe('BrowsePage paging', () => {
     }))
     renderBrowse('/discover?type=movie')
 
-    expect(await screen.findByText(/Sunucu "movie" yerine "anime" türünü uyguladı/)).toBeInTheDocument()
+    expect(await screen.findByText(/Sunucu “Film” yerine “Anime” türünü uyguladı/)).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }))
     await screen.findByText('İkinci Sayfa')
 
-    expect(screen.getByText(/Sunucu "movie" yerine "anime" türünü uyguladı/)).toBeInTheDocument()
+    expect(screen.getByText(/Sunucu “Film” yerine “Anime” türünü uyguladı/)).toBeInTheDocument()
   })
 
   it('TestBrowsePageReportsAFailedLoadMoreAndKeepsTheRowsItAlreadyHad', async () => {
@@ -871,7 +871,7 @@ describe('BrowsePage paging', () => {
     renderBrowse()
     await screen.findByText('Sayfa Bir')
     await userEvent.click(screen.getByRole('button', { name: 'Daha fazla göster' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden dene' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Tekrar dene' }))
 
     expect(await screen.findByText('Sayfa İki')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()

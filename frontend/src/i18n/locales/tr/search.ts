@@ -6,8 +6,8 @@ export default {
   clearRecent: 'Son aramaları temizle',
   rating: 'puan',
   searching: 'Aranıyor',
-  failed: 'Arama yapılamadı. Sonuç sayfasında yeniden dene',
-  nothing: '“{term}” için bir şey çıkmadı. Sonuç sayfasında filtrelerle dene',
+  failed: 'Arama yapılamadı. Sonuç sayfasında tekrar dene.',
+  nothing: '“{term}” için sonuç çıkmadı. Sonuç sayfasında filtrelerle dene.',
   showAll: '“{term}” için tüm sonuçları göster',
   // Browser tab title of a search.
   documentTitle: '{term} araması',
@@ -29,9 +29,9 @@ export default {
   },
   // No results when only a type tab is chosen and nothing is typed.
   noResultsForType: {
-    movie: '“Filmler” için sonuç bulunamadı.',
-    serie: '“Diziler” için sonuç bulunamadı.',
-    anime: '“Animeler” için sonuç bulunamadı.',
+    movie: 'Filmlerde sonuç bulunamadı.',
+    serie: 'Dizilerde sonuç bulunamadı.',
+    anime: 'Animelerde sonuç bulunamadı.',
   },
   noResultsHint: 'Yazımı kontrol et ya da orijinal adıyla dene. Daha kısa bir arama çoğu zaman işe yarar.',
   // Button: repeat the search across every type.
@@ -40,7 +40,7 @@ export default {
   loadingMore: 'Daha fazla sonuç yükleniyor',
   moreFailed: 'Daha fazla sonuç yüklenemedi. Yukarıdakiler hâlâ geçerli.',
   // Button after a failed "load more".
-  retryMore: 'Yeniden dene',
+  retryMore: 'Tekrar dene',
   // Button, loads the next page.
   showMore: 'Daha fazla göster',
   intro: 'Aramak için bir şeyler yaz. Türkçe ya da orijinal adı fark etmez.',

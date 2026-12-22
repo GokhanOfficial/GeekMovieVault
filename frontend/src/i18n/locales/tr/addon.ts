@@ -2,17 +2,17 @@
 export default {
   // Browser tab titles for the three states.
   documentTitle: {
-    notFound: 'Başlık bulunamadı',
-    failed: 'Başlık açılamadı',
-    searching: 'Başlık aranıyor',
+    notFound: 'Yapım bulunamadı',
+    failed: 'Yapım açılamadı',
+    searching: 'Yapım aranıyor',
   },
-  notFoundTitle: "TMDB'de bulunamadı",
-  notFoundHint: 'Bu kartın gösterdiği başlık TMDB kataloğunda yok. Eklenti, başlığı başka bir kaynaktan getiriyor olabilir.',
-  // "Başlık" here means a film or series, not a page heading.
-  failedTitle: 'Başlık açılamadı',
-  noTitle: 'Eklenti bu kart için bir başlık göstermedi.',
-  unreachable: 'Karta karşılık gelen başlığa şu anda ulaşılamıyor. Bağlantını kontrol edip tekrar dene.',
-  openingTitle: 'Başlık açılıyor',
+  notFoundTitle: 'TMDB’de bulunamadı',
+  notFoundHint: 'Bu karttaki yapım TMDB kataloğunda yer almıyor. Eklenti, yapımı başka bir kaynaktan getiriyor olabilir.',
+  // "Yapım" here means a film or series, not a page heading.
+  failedTitle: 'Yapım açılamadı',
+  noTitle: 'Eklenti bu kart için geçerli bir yapım bilgisi döndürmedi.',
+  unreachable: 'Bu yapıma şu anda ulaşılamıyor. Bağlantını kontrol edip tekrar dene.',
+  openingTitle: 'Yapım açılıyor',
   matching: 'Eklentideki kart TMDB kataloğuyla eşleştiriliyor.',
   // Link back to the home page.
   back: 'Ana sayfaya dön',

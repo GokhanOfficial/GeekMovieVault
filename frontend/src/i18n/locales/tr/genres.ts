@@ -18,7 +18,7 @@ export default {
     thriller: 'Gerilim',
     tv_movie: 'TV filmi',
     war: 'Savaş',
-    western: 'Batı',
+    western: 'Western',
   },
   group: {
     aksiyon: 'Aksiyon ve macera',

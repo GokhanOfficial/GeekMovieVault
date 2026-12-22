@@ -16,7 +16,7 @@ interface AuthContextType {
   user: User | null
   loading: boolean
   bootstrapError: AuthBootstrapError | null
-  setUser: (user: User | null) => void
+  setUser: React.Dispatch<React.SetStateAction<User | null>>
   /** Re-runs the session bootstrap after a transient server failure. */
   retryBootstrap: () => void
   logout: () => void

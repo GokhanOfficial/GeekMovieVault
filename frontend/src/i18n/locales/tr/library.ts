@@ -14,7 +14,7 @@ export default {
   },
   // Names of the two built-in lists when shown as a heading.
   defaultList: {
-    watchlist: 'Daha Sonra İzle',
+    watchlist: 'Daha sonra izle',
     watched: 'İzlenenler',
   },
   // Where a list lives: "local" = made here, not synced from a service.
@@ -42,7 +42,7 @@ export default {
     watchlistAction: 'Listeni doldur',
     importAction: 'Liste içe aktar',
     watchedTitle: 'Henüz izlediğin bir şey yok',
-    watchedText: 'Bitirdiğin filmler kendiliğinden buraya düşer. Daha önce izlediklerini de sayfalarından işaretleyebilirsin.',
+    watchedText: 'Bitirdiğin yapımlar kendiliğinden buraya düşer. Daha önce izlediklerini de sayfalarından işaretleyebilirsin.',
     watchedAction: 'Bu akşam ne izlesem',
     collectionsTitle: 'İlk koleksiyonunu kur',
     collectionsText: 'Bir akşamın, bir yönetmenin ya da bir ruh halinin filmlerini bir araya getir. Trakt ve MDBList listelerin de eşitlendiğinde burada görünür.',
@@ -60,7 +60,7 @@ export default {
     // {name}: the collection's name.
     deleteNamed: '{name} koleksiyonunu sil',
     deleteTitle: 'Koleksiyon silinsin mi?',
-    deleteText: '{name} ve içindeki liste silinecek. Filmler arşivde kalır, bu işlem geri alınamaz.',
+    deleteText: '{name} koleksiyonu silinecek. İçindeki yapımlar arşivde kalır; bu işlem geri alınamaz.',
     // Button label while deleting.
     deleting: 'Siliniyor',
     // Number of titles in a list.

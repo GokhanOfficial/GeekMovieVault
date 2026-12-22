@@ -13,9 +13,9 @@ async function noteShownFor(item: Partial<tracking.UnmatchedItem>): Promise<bool
     { remote_key: 'k', title: 'Başlık', reason: 'x', seen_at: '2026-01-01 00:00:00', ...item },
   ])
   render(<SyncStatusCard provider="simkl" status={status(1)} syncing={false} retrying={false} onRetryDead={() => {}} />)
-  await userEvent.click(screen.getByRole('button', { name: /Eşlenemeyen/ }))
-  await screen.findByRole('list', { name: 'Eşlenemeyen öğeler' })
-  return screen.queryByText(/SIMKL'deki/) !== null
+  await userEvent.click(screen.getByRole('button', { name: /Eşleştirilemeyen/ }))
+  await screen.findByRole('list', { name: 'Eşleştirilemeyen öğeler' })
+  return screen.queryByText(/SIMKL’deki/) !== null
 }
 
 afterEach(() => {

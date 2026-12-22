@@ -105,7 +105,7 @@ describe('AddonPage', () => {
 
     renderAt('/addon/tok-missing')
 
-    expect(await screen.findByRole('heading', { name: "TMDB'de bulunamadı" })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'TMDB’de bulunamadı' })).toBeInTheDocument()
     // And a way back, rather than a dead end.
     expect(screen.getByRole('link', { name: /Ana sayfaya dön/ })).toHaveAttribute('href', '/home')
     // It must NOT have bounced to home on its own.
@@ -121,7 +121,7 @@ describe('AddonPage', () => {
     renderAt('/addon/tok-broken')
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: "TMDB'de bulunamadı" })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'TMDB’de bulunamadı' })).toBeNull()
   })
 
   it('TestAddonPageRequestsTheTokenVerbatim', async () => {

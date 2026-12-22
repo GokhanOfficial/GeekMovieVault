@@ -94,16 +94,16 @@ describe('formatDateTime', () => {
 
 describe('formatRuntime', () => {
   it('TestFormatRuntimeSplitsHoursAndMinutes', () => {
-    expect(formatRuntime(134)).toBe('2s 14dk')
+    expect(formatRuntime(134)).toBe('2 sa 14 dk')
   })
 
   it('TestFormatRuntimePrintsWholeHoursWithZeroMinutes', () => {
-    expect(formatRuntime(60)).toBe('1s 0dk')
-    expect(formatRuntime(120)).toBe('2s 0dk')
+    expect(formatRuntime(60)).toBe('1 sa 0 dk')
+    expect(formatRuntime(120)).toBe('2 sa 0 dk')
   })
 
   it('TestFormatRuntimeOmitsTheHourPartBelowOneHour', () => {
-    expect(formatRuntime(45)).toBe('45dk')
+    expect(formatRuntime(45)).toBe('45 dk')
   })
 
   const unknownRuntimes: Array<[string, number | null | undefined]> = [

@@ -1,0 +1,18 @@
+export default {
+  defaultTitle: 'Live-TV',
+  opening: 'Sender wird geöffnet',
+  searching: 'Suche nach Stream-Quellen für {title}.',
+  failedTitle: 'Sender konnte nicht geöffnet werden',
+  invalidLink: 'Dieser Link gehört zu keinem gültigen Live-Sender.',
+  unreachable: 'Der Stream dieses Senders ist gerade nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.',
+  noSourcesTitle: 'Kein Stream gefunden',
+  noSourcesHint: 'Für diesen Sender gibt es gerade keine abspielbare Quelle. Streams wechseln häufig — versuche es gleich noch einmal.',
+  broadcast: 'Live-Übertragung',
+  allFailedTitle: 'Keine Quelle konnte abgespielt werden',
+  allFailedHint: 'Dieser Sender lässt sich gerade nicht öffnen. Aktualisiere die Quellenliste und versuche es erneut.',
+  refreshSources: 'Quellen aktualisieren',
+  badge: 'Live',
+  sources: 'Stream-Quellen',
+  sourceFailed: 'Fehler',
+  back: 'Zur Startseite',
+} as const

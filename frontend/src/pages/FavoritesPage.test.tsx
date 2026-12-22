@@ -157,7 +157,7 @@ describe('FavoritesPage removal', () => {
 
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Favorilerden çıkarılsın mı?')).toBeInTheDocument()
-    expect(within(dialog).getByText(/Favori 1 favorilerinden kaldırılacak/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Favori 1 favorilerinden çıkarılacak/)).toBeInTheDocument()
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Kaldır' }))
 
@@ -180,7 +180,7 @@ describe('FavoritesPage removal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Favori 1 — favorilerden çıkar' }))
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kaldır' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Favori silinemedi')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Favorilerden çıkarılamadı')
     expect(screen.getByText('Favori 1')).toBeInTheDocument()
   })
 })

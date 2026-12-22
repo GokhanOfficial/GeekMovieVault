@@ -1,0 +1,101 @@
+import { plural } from '../../message'
+
+export default {
+  auto: 'Автоматически',
+  autoShort: 'Авто',
+  notFound: 'Источники для этого тайтла не найдены.',
+  timedOut: 'Провайдеры не успели ответить. Попробуй ещё раз.',
+  timedOutNamed: 'Провайдеры не успели ответить ({providers}). Попробуй ещё раз.',
+  partial: 'Часть провайдеров не успела ответить. Повторный запрос может найти больше источников.',
+  partialNamed:
+    'Часть провайдеров не успела ответить ({providers}). Повторный запрос может найти больше источников.',
+  stream: {
+    failed: 'Не удалось получить источники. Попробуй ещё раз.',
+    failedLater: 'Не удалось получить источники. Попробуй через пару минут.',
+    signIn: 'Войди в аккаунт, чтобы видеть источники.',
+    rateLimited: 'Слишком много запросов. Попробуй чуть позже.',
+    unexpected: 'Сервер вернул неожиданный ответ.',
+  },
+  tokenFailed: 'Не удалось создать ссылку для плеера: сервер не выдал код доступа. Попробуй ещё раз.',
+  panel: {
+    title: 'Источники',
+    hide: 'Скрыть источники',
+    searching: 'Ищем источники. Это может занять несколько секунд.',
+    filtered: plural({
+      one: 'Показано {count} из {total}',
+      few: 'Показано {count} из {total}',
+      many: 'Показано {count} из {total}',
+      other: 'Показано {count} из {total}',
+    }),
+    found: plural({
+      one: 'Найден {count} источник',
+      few: 'Найдено {count} источника',
+      many: 'Найдено {count} источников',
+      other: 'Найдено {count} источника',
+    }),
+    answered: plural({
+      one: 'Провайдеров ответило: {answered}/{count}',
+      few: 'Провайдеров ответило: {answered}/{count}',
+      many: 'Провайдеров ответило: {answered}/{count}',
+      other: 'Провайдеров ответило: {answered}/{count}',
+    }),
+    filters: 'Фильтр источников',
+    pickEpisode: 'Выбери серию, чтобы посмотреть источники.',
+    signIn: 'Войди, чтобы увидеть источники.',
+    list: 'Список источников',
+    noMatch: 'Нет источников, подходящих под фильтр.',
+    clearFilter: 'Сбросить фильтр',
+    pendingList: 'Провайдеры, от которых ждём ответ',
+    pending: 'Ждём ответа',
+    pendingOne: 'Поиск',
+    morePending: plural({
+      one: 'и ещё {count} провайдер',
+      few: 'и ещё {count} провайдера',
+      many: 'и ещё {count} провайдеров',
+      other: 'и ещё {count} провайдера',
+    }),
+    headerNote:
+      'Прямая ссылка не передаёт служебные данные сессии провайдера. Если внешний плеер не открывает её, попробуй скачать видео.',
+  },
+  filter: {
+    dub: 'Дубляж',
+    sub: 'Субтитры',
+  },
+  // "TR" marks Turkish audio/subtitle tracks, not the UI language.
+  lang: {
+    dub: 'TR Дубляж',
+    sub: 'TR Субтитры',
+    dubSub: 'TR Дубляж / Субтитры',
+  },
+  row: {
+    play: 'Воспроизвести источник: {source}',
+    more: '{source}: скачать и ссылка',
+    downloadMkv: 'Скачать (MKV): {source}',
+    downloadMkvTitle: 'Сохраняются все аудиодорожки и субтитры',
+    downloadMp4: 'Скачать как MP4: {source}',
+    copyAria: 'Скопировать прямую ссылку: {source}',
+    copy: 'Ссылка',
+    playing: 'Играет',
+    direct: 'Напрямую',
+    audioSummary: 'Звук · {summary}',
+    subtitleSummary: 'Субтитры · {summary}',
+    audioCount: plural({
+      one: '{count} дорожка',
+      few: '{count} дорожки',
+      many: '{count} дорожек',
+      other: '{count} дорожки',
+    }),
+    subtitleCount: plural({
+      one: 'Субтитры: {count}',
+      few: 'Субтитры: {count}',
+      many: 'Субтитры: {count}',
+      other: 'Субтитры: {count}',
+    }),
+  },
+  copy: {
+    done: 'Скопировано',
+    failed: 'Не удалось скопировать: {reason}',
+    noLink: 'Не удалось получить ссылку',
+    emptyLink: 'Сервер вернул пустую ссылку.',
+  },
+} as const

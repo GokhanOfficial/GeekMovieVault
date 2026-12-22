@@ -1,5 +1,5 @@
 export default {
-  home: 'Anasayfa',
+  home: 'Ana sayfa',
   search: 'Ara',
   discover: 'Keşfet',
   library: 'Kütüphane',

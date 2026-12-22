@@ -1,26 +1,25 @@
 import { plural } from '../../message'
 
 export default {
-  // Shelf headings on the home page, keyed by the shelf's stable id. Turkish shows the server's own
-  // title (except `korean` and crime); other languages use these.
+  // Shelf headings on the home page, keyed by the shelf's stable id.
   shelf: {
-    top_rated: 'En Yüksek Puanlılar',
-    new_releases: 'Yeni Eklenenler',
-    new_episodes: 'Yeni Bölümler',
+    top_rated: 'En yüksek puanlılar',
+    new_releases: 'Yeni eklenenler',
+    new_episodes: 'Yeni bölümler',
     anime: 'Animeler',
     korean: 'Kore dizileri',
   },
   // Shelf headings used when the server sends no shelf list.
   legacyShelf: {
-    new_releases: 'Son Filmler',
-    new_series: 'Son Diziler',
-    anime: 'Son Animeler',
-    new_episodes: 'Yeni Bölümler',
-    crime_movies: 'Suç Filmleri',
-    mystery_movies: 'Gizem Filmleri',
-    action_movies: 'Aksiyon Filmleri',
-    korean_series: 'Kore Dizileri',
-    animation_movies: 'Animasyon Filmleri',
+    new_releases: 'Son filmler',
+    new_series: 'Son diziler',
+    anime: 'Son animeler',
+    new_episodes: 'Yeni bölümler',
+    crime_movies: 'Suç filmleri',
+    mystery_movies: 'Gizem filmleri',
+    action_movies: 'Aksiyon filmleri',
+    korean_series: 'Kore dizileri',
+    animation_movies: 'Animasyon filmleri',
   },
   // Screen-reader names of a shelf's scroll arrows; {title} is the shelf heading.
   rail: {
@@ -34,16 +33,16 @@ export default {
   // Screen-reader text for a title's score, e.g. 8.4.
   ratingLabel: '{rating} puan',
   // The big banner at the top of the home page: names of its region and of its thumbnail list.
-  hero: { region: 'Öne çıkan', picks: 'Öne çıkan başlıklar' },
+  hero: { region: 'Öne çıkan', picks: 'Öne çıkan yapımlar' },
   // Button on the banner that opens the title's page, by kind of title.
   goTo: { movie: 'Filme git', serie: 'Diziye git', anime: 'Animeye git' },
-  loadFailed: 'Anasayfa yüklenemedi',
+  loadFailed: 'Ana sayfa yüklenemedi',
   checkConnection: 'Bağlantını kontrol edip tekrar dene.',
   // Empty home page: heading and two possible explanations.
   empty: {
     title: 'Perde henüz boş',
     degraded: 'İçerik kaynağına şu anda ulaşılamıyor. Katalog yenilendiğinde burada görünecek.',
-    none: 'Şu anda gösterilecek bir başlık yok. Keşfet sayfasından arşive göz atabilirsin.',
+    none: 'Şu anda gösterilecek bir yapım yok. Keşfet sayfasından arşive göz atabilirsin.',
   },
   // Note under the shelves when some sources failed.
   partial: 'Bazı içerik kaynakları yanıt vermedi; liste kısmen eksik olabilir.',
@@ -61,13 +60,13 @@ export default {
   // One opened catalogue.
   catalog: {
     back: 'Öne çıkanlara dön',
-    moreFailed: 'Katalogun devamı yüklenemedi.',
+    moreFailed: 'Kataloğun devamı yüklenemedi.',
     // Button, loads the next page. Short.
     more: 'Daha fazla',
     loadFailed: 'Katalog yüklenemedi',
     loadFailedHint: 'Bağlantını kontrol edip tekrar dene. Eklenti o anda yanıt vermiyor da olabilir.',
     emptyTitle: 'Bu katalog şu anda boş',
-    emptyHint: 'Eklenti bu katalog için hiç başlık göndermedi. Başka bir katalog seçebilirsin.',
+    emptyHint: 'Eklenti bu katalog için hiç yapım göndermedi. Başka bir katalog seçebilirsin.',
   },
   catalogGroup: { lists: 'Listeler', genres: 'Türler', themes: 'Temalar' },
 } as const

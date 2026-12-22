@@ -14,7 +14,7 @@ export default {
     invalidDescription: 'Bu adres arşivdeki bir yapımı göstermiyor. Adresi kontrol edip tekrar dene ya da aramayı kullan.',
     // Buttons. "Keşfet" is the name of the browsing page.
     back: 'Geri dön',
-    goDiscover: "Keşfet'e git",
+    goDiscover: 'Keşfet’e git',
     // Screen-reader text while the page loads.
     loading: 'İçerik yükleniyor',
   },
@@ -135,7 +135,7 @@ export default {
     seasonActions: 'Sezon {season} işlemleri',
     specialsActions: 'Özel bölümler işlemleri',
     seasonList: 'Sezon {season} bölümleri',
-    specialsList: 'Özel bölümler bölümleri',
+    specialsList: 'Özel bölümler listesi',
     // Buttons: mark / unmark the whole season as watched.
     markSeason: 'Sezonu izlendi işaretle',
     unmarkSeason: 'İzlenmedi yap',
@@ -154,7 +154,7 @@ export default {
     progress: '{name} izleme ilerlemesi',
     // Screen reader only, read before the episode name.
     position: 'Sezon {season}, Bölüm {episode}:',
-    playing: 'Şimdi oynuyor',
+    playing: 'Şimdi oynatılıyor',
     watched: 'İzlendi',
     // Air date in the future: "(not aired yet)".
     upcoming: '{date} (yayınlanacak)',
@@ -165,7 +165,7 @@ export default {
     addFavorite: 'Favorilere ekle',
     removeFavorite: 'Favorilerden kaldır',
     favorite: 'Favori',
-    watchLater: 'Daha sonra izle',
+    watchLater: 'Sonra izle',
     // State toggle: "watched".
     watched: 'İzlendi',
     // Confirmation dialog for a whole series.
@@ -198,8 +198,8 @@ export default {
     downloadMkv: 'İndir (MKV)',
     downloadMp4: 'İndir (MP4)',
     mkvHint: 'Tüm ses ve altyazılar korunur',
-    linkHint: 'VLC/mpv gibi harici oynatıcılarda açmak için bağlantı (hesap erişimi içerir, sayfa linki değildir)',
-    linkLabel: 'Oynatıcı bağlantısı: {title}, harici oynatıcıda açar; sayfa linki değildir',
+    linkHint: 'VLC/mpv gibi harici oynatıcılarda açmak için bağlantı (hesap erişimi içerir; sayfa bağlantısı değildir)',
+    linkLabel: 'Oynatıcı bağlantısı: {title}, harici oynatıcıda açar; sayfa bağlantısı değildir',
     // Copy button; the short one is for narrow screens.
     link: 'Oynatıcı bağlantısı',
     linkShort: 'Bağlantı',
@@ -234,15 +234,15 @@ export default {
     throughMarked: '{code} dahil önceki bölümler izlendi olarak işaretlendi.',
     throughUnmarked: '{code} dahil önceki bölümlerin izlendi işareti kaldırıldı.',
     seasonMarked: 'Sezon {season} izlendi olarak işaretlendi.',
-    seasonUnmarked: 'Sezon {season} izlenmedi olarak işaretlendi.',
+    seasonUnmarked: 'Sezon {season} için izlendi işareti kaldırıldı.',
     // {name}: a collection the user named.
     collectionAdded: '{name} koleksiyonuna eklendi.',
     collectionRemoved: '{name} koleksiyonundan çıkarıldı.',
-    collectionCreated: '{name} koleksiyonu oluşturuldu ve eklendi.',
+    collectionCreated: '{name} koleksiyonu oluşturuldu ve içine eklendi.',
     collectionUpdateFailed: 'Koleksiyon güncellenemedi.',
     collectionCreateFailed: 'Koleksiyon oluşturulamadı.',
     linkCopied: 'Oynatıcı bağlantısı kopyalandı.',
-    linkCopyFailed: 'Bağlantı kopyalanamadı. Adres çubuğundan elle kopyalayabilirsin.',
+    linkCopyFailed: 'Oynatıcı bağlantısı kopyalanamadı. Tarayıcının pano iznini kontrol edip tekrar dene.',
     // Loading the chosen episode from the source used last.
     sameSource: '{code} aynı kaynaktan açılıyor…',
     refreshingSource: 'Kaynak yenileniyor…',

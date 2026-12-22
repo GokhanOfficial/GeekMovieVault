@@ -1,0 +1,93 @@
+import { plural } from '../../message'
+
+export default {
+  auto: 'Auto',
+  autoShort: 'Auto',
+  notFound: 'Aucune source trouvée pour ce titre.',
+  timedOut: 'Les fournisseurs n’ont pas répondu à temps. Réessaie.',
+  timedOutNamed: 'Les fournisseurs n’ont pas répondu à temps ({providers}). Réessaie.',
+  partial: 'Certains fournisseurs n’ont pas répondu à temps. Réessaie pour trouver plus de sources.',
+  partialNamed: 'Certains fournisseurs n’ont pas répondu à temps ({providers}). Réessaie pour trouver plus de sources.',
+  stream: {
+    failed: 'Impossible de récupérer les sources. Réessaie.',
+    failedLater: 'Impossible de récupérer les sources. Réessaie dans quelques minutes.',
+    signIn: 'Connecte-toi pour voir les sources.',
+    rateLimited: 'Trop de requêtes envoyées. Réessaie un peu plus tard.',
+    unexpected: 'Le serveur a renvoyé une réponse inattendue.',
+  },
+  tokenFailed: 'Impossible de créer le lien lecteur\u00a0: le serveur n’a pas délivré d’autorisation. Réessaie.',
+  panel: {
+    title: 'Sources',
+    hide: 'Masquer les sources',
+    searching: 'Recherche des sources en cours. Cela peut prendre quelques secondes.',
+    filtered: plural({
+      one: '{count}\u00a0source affichée sur {total}',
+      many: '{count}\u00a0sources affichées sur {total}',
+      other: '{count}\u00a0sources affichées sur {total}',
+    }),
+    found: plural({
+      one: '{count}\u00a0source trouvée',
+      many: '{count}\u00a0sources trouvées',
+      other: '{count}\u00a0sources trouvées',
+    }),
+    answered: plural({
+      one: '{answered}/{count}\u00a0fournisseur a répondu',
+      many: '{answered}/{count}\u00a0fournisseurs ont répondu',
+      other: '{answered}/{count}\u00a0fournisseurs ont répondu',
+    }),
+    filters: 'Filtrer les sources',
+    pickEpisode: 'Choisis un épisode pour afficher les sources.',
+    signIn: 'Connecte-toi pour accéder aux sources.',
+    list: 'Liste des sources',
+    noMatch: 'Aucune source ne correspond à ce filtre.',
+    clearFilter: 'Effacer le filtre',
+    pendingList: 'Fournisseurs en attente de réponse',
+    pending: 'En attente',
+    pendingOne: 'Recherche en cours',
+    morePending: plural({
+      one: 'et {count}\u00a0autre fournisseur',
+      many: 'et {count}\u00a0autres fournisseurs',
+      other: 'et {count}\u00a0autres fournisseurs',
+    }),
+    headerNote:
+      'Le lien direct ne transmet pas les informations de session propres à certains fournisseurs. S’il ne s’ouvre pas dans un lecteur externe, essaie de télécharger la vidéo.',
+  },
+  filter: {
+    dub: 'Doublage',
+    sub: 'Sous-titres',
+  },
+  lang: {
+    dub: 'Doublage TR',
+    sub: 'Sous-titres TR',
+    dubSub: 'Doublage / Sous-titres TR',
+  },
+  row: {
+    play: 'Lire la source {source}',
+    more: '{source}\u00a0: télécharger et lien',
+    downloadMkv: 'Télécharger la source {source} (MKV)',
+    downloadMkvTitle: 'Conserve toutes les pistes audio et les sous-titres',
+    downloadMp4: 'Télécharger la source {source} en MP4',
+    copyAria: 'Copier le lien direct\u00a0: {source}',
+    copy: 'Lien',
+    playing: 'En cours',
+    direct: 'Direct',
+    audioSummary: 'Audio · {summary}',
+    subtitleSummary: 'Sous-titres · {summary}',
+    audioCount: plural({
+      one: '{count}\u00a0piste audio',
+      many: '{count}\u00a0pistes audio',
+      other: '{count}\u00a0pistes audio',
+    }),
+    subtitleCount: plural({
+      one: '{count}\u00a0sous-titre',
+      many: '{count}\u00a0sous-titres',
+      other: '{count}\u00a0sous-titres',
+    }),
+  },
+  copy: {
+    done: 'Copié',
+    failed: 'Impossible de copier\u00a0: {reason}',
+    noLink: 'Impossible d’obtenir le lien',
+    emptyLink: 'Le serveur n’a renvoyé aucun lien.',
+  },
+} as const

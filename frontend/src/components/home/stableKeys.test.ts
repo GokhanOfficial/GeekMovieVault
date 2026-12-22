@@ -7,8 +7,8 @@ import { buildRows } from './homeRows'
 describe('home rows and catalogue groups use stable ids', () => {
   it('renames the raw shelves by shelf key, not by their Turkish title', () => {
     const items = [makeMediaItem()]
-    const shelf = (key: string, title: string) => ({ key, title, subtitle: '', variant: 'poster', items })
-    const rows = buildRows({ shelves: [shelf('korean', 'whatever'), shelf('crime', 'Crime'), shelf('other', 'Suc')] } as unknown as HomeData)
+    const shelf = (key: string, title: string, genre_key?: string) => ({ key, title, genre_key, subtitle: '', variant: 'poster', items })
+    const rows = buildRows({ shelves: [shelf('korean', 'whatever'), shelf('crime', 'Crime', 'crime'), shelf('other', 'Suc')] } as unknown as HomeData)
     expect(rows.map((row) => row.title)).toEqual(['Kore dizileri', 'Suç', 'Suc'])
   })
 

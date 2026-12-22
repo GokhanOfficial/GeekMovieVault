@@ -106,6 +106,6 @@ describe('media components in another language', () => {
     await switchLanguage()
     expect(screen.getByRole('dialog', { name: '~Ses ve altyazı' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /~Diğer/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '~Filmin kendi altyazısı' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '~Gömülü altyazı' })).toBeInTheDocument()
   })
 })

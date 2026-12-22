@@ -480,7 +480,7 @@ describe('VideoPlayer on-demand subtitles and DUAL multi-audio', () => {
     expect(mockState.hlsInstance?.subtitleTrack).toBe(-1)
     const subtitles = within(panel).getByRole('region', { name: 'Altyazı' })
     // Turkish opens first, and the film's own track leads it.
-    fireEvent.click(within(subtitles).getAllByRole('button', { name: 'Filmin kendi altyazısı' })[0])
+    fireEvent.click(within(subtitles).getAllByRole('button', { name: 'Gömülü altyazı' })[0])
     expect(mockState.hlsInstance?.subtitleTrack).toBe(0)
     expect(mockState.hlsInstance?.subtitleDisplay).toBe(true)
   })
@@ -532,7 +532,7 @@ describe('VideoPlayer strict mobile touch gestures', () => {
     surface.dispatchEvent(makeTouchEvent('touchend', 260, 80))
     expect(moveUp.defaultPrevented).toBe(true)
     expect(art.volume).toBeGreaterThan(0.5)
-    expect(art.notice.show).toMatch(/^Ses: \d+%$/)
+    expect(art.notice.show).toMatch(/^Ses: %\d+$/)
 
     // 5. Horizontal swipe across center -> MUST DO NOTHING (no seek!)
     const timeBeforeHoriz = art.currentTime
@@ -748,15 +748,15 @@ describe('VideoPlayer recovery, resume & progress hooks', () => {
 
     art.currentTime = 5
     act(() => art.emit('video:timeupdate'))
-    expect(screen.queryByRole('button', { name: 'İntroyu Atla' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'İntroyu atla' })).toBeNull()
 
     art.currentTime = 20
     act(() => art.emit('video:timeupdate'))
-    fireEvent.click(screen.getByRole('button', { name: 'İntroyu Atla' }))
+    fireEvent.click(screen.getByRole('button', { name: 'İntroyu atla' }))
     expect(art.currentTime).toBe(90)
 
     act(() => art.emit('video:seeked'))
-    expect(screen.queryByRole('button', { name: 'İntroyu Atla' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'İntroyu atla' })).toBeNull()
   })
 
   it('TestVideoPlayerSkipButtonOpensTheNextEpisodeAtTheEndCredits', async () => {
@@ -768,7 +768,7 @@ describe('VideoPlayer recovery, resume & progress hooks', () => {
     art.duration = 1200
     art.currentTime = 1110
     act(() => art.emit('video:timeupdate'))
-    fireEvent.click(screen.getByRole('button', { name: 'Sonraki Bölüm' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sonraki bölüm' }))
     expect(onNext).toHaveBeenCalledTimes(1)
   })
 
@@ -787,7 +787,7 @@ describe('VideoPlayer recovery, resume & progress hooks', () => {
     art.currentTime = 20
     act(() => art.emit('video:seeked'))
     expect(art.currentTime).toBe(20)
-    expect(screen.getByRole('button', { name: 'İntroyu Atla' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'İntroyu atla' })).toBeTruthy()
     localStorage.clear()
   })
 
@@ -860,7 +860,7 @@ describe('VideoPlayer recovery, resume & progress hooks', () => {
     // 3rd subtitle track (Türkçe, raw media.id=4) must use 0-based array index 2.
     const subs = within(panel).getByRole('region', { name: 'Altyazı' })
     expect(within(subs).getByRole('button', { name: /^Türkçe/ })).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(within(subs).getByRole('button', { name: 'Filmin kendi altyazısı' }))
+    fireEvent.click(within(subs).getByRole('button', { name: 'Gömülü altyazı' }))
     expect(hls.subtitleTrack).toBe(2)
     expect(hls.subtitleDisplay).toBe(true)
   })

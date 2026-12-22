@@ -1,0 +1,93 @@
+import { plural } from '../../message'
+
+export default {
+  auto: 'Auto',
+  autoShort: 'Auto',
+  notFound: 'Nessuna fonte trovata per questo titolo.',
+  timedOut: 'I provider non hanno risposto in tempo. Riprova.',
+  timedOutNamed: 'I provider non hanno risposto in tempo ({providers}). Riprova.',
+  partial: 'Alcuni provider non hanno risposto in tempo. Riprova per trovare più fonti.',
+  partialNamed: 'Alcuni provider non hanno risposto in tempo ({providers}). Riprova per trovare più fonti.',
+  stream: {
+    failed: 'Impossibile caricare le fonti. Riprova.',
+    failedLater: 'Impossibile caricare le fonti. Riprova tra qualche minuto.',
+    signIn: 'Accedi per vedere le fonti.',
+    rateLimited: 'Troppe richieste inviate. Riprova tra poco.',
+    unexpected: 'Il server ha restituito una risposta imprevista.',
+  },
+  tokenFailed: 'Impossibile creare il link del player: autorizzazione non ricevuta dal server. Riprova.',
+  panel: {
+    title: 'Fonti',
+    hide: 'Nascondi fonti',
+    searching: 'Ricerca fonti in corso. Potrebbe richiedere qualche secondo.',
+    filtered: plural({
+      one: '{count} di {total} fonti',
+      many: '{count} di {total} fonti',
+      other: '{count} di {total} fonti',
+    }),
+    found: plural({
+      one: '{count} fonte trovata',
+      many: '{count} fonti trovate',
+      other: '{count} fonti trovate',
+    }),
+    answered: plural({
+      one: '{answered}/{count} provider ha risposto',
+      many: '{answered}/{count} provider hanno risposto',
+      other: '{answered}/{count} provider hanno risposto',
+    }),
+    filters: 'Filtra fonti',
+    pickEpisode: 'Scegli un episodio per vedere le fonti.',
+    signIn: 'Accedi per vedere le fonti.',
+    list: 'Elenco fonti',
+    noMatch: 'Nessuna fonte corrisponde a questo filtro.',
+    clearFilter: 'Rimuovi filtro',
+    pendingList: 'Provider in attesa di risposta',
+    pending: 'In attesa',
+    pendingOne: 'Ricerca in corso',
+    morePending: plural({
+      one: 'e {count} altro provider',
+      many: 'e altri {count} provider',
+      other: 'e altri {count} provider',
+    }),
+    headerNote:
+      'Il link diretto non include i dati di sessione richiesti da alcuni provider. Se non si apre in un player esterno, prova a scaricare il video.',
+  },
+  filter: {
+    dub: 'Doppiaggio',
+    sub: 'Sottotitoli',
+  },
+  lang: {
+    dub: 'Doppiaggio TR',
+    sub: 'Sottotitoli TR',
+    dubSub: 'Doppiaggio / Sottotitoli TR',
+  },
+  row: {
+    play: 'Riproduci la fonte {source}',
+    more: '{source}: scarica e link',
+    downloadMkv: 'Scarica la fonte {source} (MKV)',
+    downloadMkvTitle: 'Mantiene tutte le tracce audio e i sottotitoli',
+    downloadMp4: 'Scarica la fonte {source} in MP4',
+    copyAria: 'Copia il link diretto: {source}',
+    copy: 'Link',
+    playing: 'In riproduzione',
+    direct: 'Diretto',
+    audioSummary: 'Audio · {summary}',
+    subtitleSummary: 'Sottotitoli · {summary}',
+    audioCount: plural({
+      one: '{count} traccia audio',
+      many: '{count} tracce audio',
+      other: '{count} tracce audio',
+    }),
+    subtitleCount: plural({
+      one: '{count} sottotitolo',
+      many: '{count} sottotitoli',
+      other: '{count} sottotitoli',
+    }),
+  },
+  copy: {
+    done: 'Copiato',
+    failed: 'Impossibile copiare: {reason}',
+    noLink: 'Impossibile ottenere il link',
+    emptyLink: 'Il server non ha restituito alcun link.',
+  },
+} as const

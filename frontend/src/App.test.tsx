@@ -53,7 +53,7 @@ describe('App unknown address', () => {
       const main = screen.getByRole('main')
       expect(main).toContainElement(heading)
       expect(screen.getByRole('navigation', { name: 'Ana gezinme' })).toBeInTheDocument()
-      expect(within(main).getByRole('link', { name: 'Anasayfaya dön' })).toHaveAttribute('href', '/home')
+      expect(within(main).getByRole('link', { name: 'Ana sayfaya dön' })).toHaveAttribute('href', '/home')
       await waitFor(() => expect(document.title).toBe('Sayfa bulunamadı | Movie Archive'))
     },
   )
@@ -102,7 +102,7 @@ describe('App sign-in', () => {
 
     expect(await screen.findByRole('heading', { name: 'Yönetici yetkisi gerekiyor' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Ana gezinme' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Anasayfaya dön' })).toHaveAttribute('href', '/home')
+    expect(screen.getByRole('link', { name: 'Ana sayfaya dön' })).toHaveAttribute('href', '/home')
   })
 
   it('renders /admin inside the shared AppLayout shell with the top navigation bar', async () => {
@@ -123,7 +123,7 @@ describe('App detail page failures', () => {
     expect(alert).toHaveTextContent('İçerik bulunamadı')
     expect(alert).not.toHaveTextContent('Bağlantı')
     expect(within(alert).getByRole('button', { name: 'Geri dön' })).toBeInTheDocument()
-    expect(within(alert).getByRole('link', { name: "Keşfet'e git" })).toHaveAttribute('href', '/discover')
+    expect(within(alert).getByRole('link', { name: 'Keşfet’e git' })).toHaveAttribute('href', '/discover')
     expect(within(alert).queryByRole('button', { name: 'Tekrar dene' })).toBeNull()
   })
 

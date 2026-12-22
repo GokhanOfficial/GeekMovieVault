@@ -1,0 +1,15 @@
+export default {
+  home: 'Главная',
+  search: 'Поиск',
+  discover: 'Обзор',
+  library: 'Библиотека',
+  settings: 'Настройки',
+  admin: 'Админка',
+  homeLink: 'Movie Archive — на главную',
+  main: 'Основная навигация',
+  bottom: 'Нижняя навигация',
+  skipToContent: 'Перейти к содержимому',
+  searchButton: 'Фильмы, сериалы, аниме',
+  account: 'Аккаунт',
+  accountMenu: 'Меню аккаунта: {name}',
+} as const

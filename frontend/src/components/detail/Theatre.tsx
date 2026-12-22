@@ -1,6 +1,7 @@
 import { forwardRef, type ReactNode } from 'react'
 import { Copy, Download, ListVideo, SkipBack, SkipForward } from 'lucide-react'
 import type { StreamSource } from '../../api/media'
+import { sourceLangLabel } from '../../lib/sourceLang'
 import { parseSourceQuality } from '../../lib/sourceQuality'
 import { cn } from '../../lib/utils'
 import { useT } from '../../i18n'
@@ -103,7 +104,7 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
             <span className="ml-2.5 font-display text-xl font-bold leading-none">
               {parseSourceQuality(source.quality).tier || source.quality}
             </span>
-            {source.lang && <span className="ml-2.5 text-muted-foreground">{source.lang}</span>}
+            {source.lang && <span className="ml-2.5 text-muted-foreground">{sourceLangLabel(source.lang, t)}</span>}
           </p>
           <button
             type="button"
