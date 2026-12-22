@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { languageHeader } from './languageHeader'
+import { reportApiFailure, reportApiSuccess } from '../auth/sessionNotice'
 
 const api = axios.create({
   baseURL: '/api',
@@ -13,9 +14,13 @@ api.interceptors.request.use((config) => {
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    reportApiSuccess()
+    return response
+  },
   (error) => {
-    // Let AuthContext / AppLayout handle redirects to avoid double redirects
+    // Only a notice: a failed request never moves the viewer off the page.
+    reportApiFailure(error)
     return Promise.reject(error)
   }
 )

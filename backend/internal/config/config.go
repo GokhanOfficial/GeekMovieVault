@@ -18,38 +18,25 @@ import (
 type Config struct {
 	TraktClientID, TraktClientSecret string
 	SimklClientID, SimklClientSecret string
-	OIDC                             OIDCConfig
+	Kratos                           KratosConfig
 
 	// Server
 	Port    int
 	DataDir string
 	DBPath  string
 
-	// JWT
+	// JWTSecret keys everything this server signs itself: playback links, HLS
+	// segments, add-on cards. Browser sessions belong to Kratos. The algorithm is
+	// fixed in internal/auth and deliberately not configurable.
 	JWTSecret string
-	// The signing algorithm is deliberately NOT configurable. It used to be a
-	// JWTAlgorithm field, hardcoded to "HS256" and read by nothing:
-	// auth.CreateToken/CreateStreamToken/CreatePreAuthToken name
-	// jwt.SigningMethodHS256 directly and auth.ParseToken accepts any HMAC
-	// method. An operator who read that field in a config dump and set
-	// JWT_ALGORITHM=HS512 therefore got neither HS512 nor an error — the exact
-	// same silent no-op as leaving it alone, which is the worse of the two because
-	// it reads as if it had been applied. The algorithm now lives in one place
-	// (internal/auth) and cannot be configured away from itself.
-	JWTExpiryDays int
 
 	// CORS
 	CORSOrigins string
 
-	// Cookie hardening
-	CookieSecure bool // send the session cookie only over TLS
-
 	// Performance tuning
-	AuthUserCacheTTL          time.Duration
 	RequestTimingLogThreshold time.Duration
 
 	// Rate limiting (requests per minute, per bucket)
-	RateLimitLoginPerMinute   int
 	RateLimitSearchPerMinute  int
 	RateLimitStreamPerMinute  int
 	RateLimitBurst            int
@@ -155,26 +142,16 @@ type Config struct {
 // Load reads configuration from environment variables.
 func Load() *Config {
 	cfg := &Config{
-		OIDC: OIDCConfig{
-			Issuer:       envStr("OIDC_ISSUER", ""),
-			ClientID:     envStr("OIDC_CLIENT_ID", ""),
-			ClientSecret: envStr("OIDC_CLIENT_SECRET", ""),
-			RedirectURI:  envStr("OIDC_REDIRECT_URI", ""),
-			AdminEmails:  envStr("ADMIN_EMAILS", ""),
-			AdminSubs:    envStr("ADMIN_SUBS", ""),
-		},
+		Kratos:  loadKratosConfig(),
 		Port:    envInt("PORT", 8080),
 		DataDir: envStr("DATA_DIR", "./data"),
 
-		JWTSecret:     envStr("JWT_SECRET", "change-me-in-production"),
-		JWTExpiryDays: envInt("JWT_EXPIRY_DAYS", 14),
+		JWTSecret: envStr("JWT_SECRET", "change-me-in-production"),
 
 		CORSOrigins: envStr("CORS_ORIGINS", ""),
 
-		AuthUserCacheTTL:          time.Duration(envInt("AUTH_USER_CACHE_TTL_SECONDS", 60)) * time.Second,
 		RequestTimingLogThreshold: time.Duration(envInt("REQUEST_TIMING_LOG_THRESHOLD_MS", 500)) * time.Millisecond,
 
-		RateLimitLoginPerMinute:   envInt("RATE_LIMIT_LOGIN_PER_MINUTE", 5),
 		RateLimitSearchPerMinute:  envInt("RATE_LIMIT_SEARCH_PER_MINUTE", 60),
 		RateLimitStreamPerMinute:  envInt("RATE_LIMIT_STREAM_PER_MINUTE", 240),
 		RateLimitBurst:            envInt("RATE_LIMIT_BURST", 10),
@@ -230,34 +207,7 @@ func Load() *Config {
 		cfg.ProxyMaxConcurrentStreams = 1
 	}
 
-	// Session cookie hardening: default to non-secure so plain-HTTP LAN/localhost
-	// deployments keep working, but auto-upgrade to Secure whenever the operator
-	// explicitly restricted CORS to https origins (that combination only makes
-	// sense behind TLS). COOKIE_SECURE=true forces it on unconditionally.
-	cfg.CookieSecure = envBool("COOKIE_SECURE", false) || corsOriginsAreHTTPS(cfg.CORSOrigins)
-
 	return cfg
-}
-
-// corsOriginsAreHTTPS reports whether CORS_ORIGINS was explicitly configured with
-// only https:// origins, which is a reliable signal that the deployment sits
-// behind a TLS-terminating proxy.
-func corsOriginsAreHTTPS(raw string) bool {
-	if strings.TrimSpace(raw) == "" {
-		return false
-	}
-	found := false
-	for _, o := range strings.Split(raw, ",") {
-		o = strings.ToLower(strings.TrimSpace(o))
-		if o == "" {
-			continue
-		}
-		found = true
-		if !strings.HasPrefix(o, "https://") {
-			return false
-		}
-	}
-	return found
 }
 
 // ParseCORSOrigins returns the list of allowed origins, normalised.
@@ -345,8 +295,7 @@ const minJWTSecretLength = 32
 // placeholderJWTSecrets are the example values that ship, or once shipped, in
 // docker-compose.yml, .env.example and the README, plus the usual tutorial ones.
 // They are public knowledge, so an instance that boots with one of them lets
-// anybody mint a valid session token for any account — including an admin — and
-// take over the whole vault.
+// anybody sign playback links for any account and proxy URLs of their choosing.
 //
 // The last entry came from the v1.0 .env.example. It is 37 characters, so the
 // length floor never caught it, and every .env copied from that release still
@@ -450,6 +399,9 @@ func (c *Config) Validate() error {
 	if err := c.ValidateJWTSecret(); err != nil {
 		return err
 	}
+	if err := c.Kratos.Validate(); err != nil {
+		return err
+	}
 	// A scheme-less CORS_ORIGINS entry matches no real Origin header, so the
 	// browser refuses the session cookie and login fails with nothing in the
 	// server log to explain it. Fail at boot instead.
@@ -507,7 +459,6 @@ func (c *Config) Validate() error {
 		name  string
 		value int
 	}{
-		{"RATE_LIMIT_LOGIN_PER_MINUTE", c.RateLimitLoginPerMinute},
 		{"RATE_LIMIT_SEARCH_PER_MINUTE", c.RateLimitSearchPerMinute},
 		{"RATE_LIMIT_STREAM_PER_MINUTE", c.RateLimitStreamPerMinute},
 	} {
@@ -562,13 +513,12 @@ func (c *Config) ValidateTMDB() error {
 		"a vault with no catalogue answers 200 to everything and shows nothing, which reads as a broken app", ErrMissingTMDB)
 }
 
-// jwtSecretRemedy closes every ValidateJWTSecret error. The sign-out note is
-// there because it is the first thing an operator has to weigh: sessions and
-// shared player links are signed with the key and nothing stored is.
+// jwtSecretRemedy closes every ValidateJWTSecret error. It names the effect of a
+// change because that is the first thing an operator has to weigh.
 const jwtSecretRemedy = "generate one with `openssl rand -base64 48`, set it as JWT_SECRET in .env and restart " +
-	"(everyone signs in again; no data is lost)"
+	"(invalidates shared player URLs; sign-ins and data are unaffected)"
 
-// ValidateJWTSecret checks the signing key used for session and pre-auth tokens.
+// ValidateJWTSecret checks the key used for playback links and signed URLs.
 func (c *Config) ValidateJWTSecret() error {
 	secret := strings.TrimSpace(c.JWTSecret)
 	if secret == "" {

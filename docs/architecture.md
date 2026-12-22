@@ -10,7 +10,8 @@ flowchart TB
     Nginx -->|/api/*| API["app (Go 1.26 + ffmpeg + SQLite WAL)"]
     API -->|HTTP internal :8090| Sidecar["provider (Node 24 + cheerio)"]
     API -->|HTTPS| TMDB["TMDB / Trakt / SIMKL / MDBList / Skip APIs"]
-    API -->|HTTPS| OIDC["OIDC Provider"]
+    API -->|/sessions/whoami| Kratos["Ory Kratos (bundled or central)"]
+    Nginx -->|/_auth/ bundled only| Kratos
     Sidecar -->|SSRF-Guarded HTTPS| Extensions["Operator-Configured Manifests & Addons"]
 ```
 
@@ -18,6 +19,7 @@ flowchart TB
 
 - Serves static Vite assets with strict security headers (`frontend/nginx-security-headers.conf`) included in every `location` block.
 - Proxies `/api/*` to `app:8080`, disabling buffering (`proxy_buffering off`) and gzip on `/sources/stream` so progressive NDJSON events reach the browser immediately.
+- With the bundled Kratos, proxies only its sign-in, sign-out and settings flows under `/_auth/`; with a central one it adds that origin to `connect-src` instead (`docker-entrypoint.d/20-kratos.sh`).
 - Enforces optional host guarding via `APP_SERVER_NAMES`.
 - Uses **ArtPlayer** with lazy-loaded `hls.js` and keeps all audio/subtitle/delay controls inside `TrackPanel`.
 
@@ -30,9 +32,21 @@ flowchart TB
 
 ### 3. `provider` (Isolated Node 24 Sidecar)
 
-- Runs unprivileged (`10002:10002`) on Docker's internal network only (no published port), with no access to `geekmovie.db`, `JWT_SECRET`, or OIDC/OAuth tokens.
+- Runs unprivileged (`10002:10002`) on Docker's internal network only (no published port), with no access to `geekmovie.db`, `JWT_SECRET`, session cookies, or OAuth tokens.
 - Starts with an empty registry until the Go API pushes enabled operator-configured manifests via `POST /registry/sync`.
 - Builds each sync into an immutable `/app/registry/gen-<n>` directory, pins bundle SHA-256 digests on first load, and swaps the in-memory registry pointer atomically.
+
+### 4. `kratos` (optional, profile `standalone`)
+
+- `oryd/kratos:v1.3.1` with SQLite in its own volume, for installations without a central identity server.
+- No published port; the admin API listens on `127.0.0.1` inside the container and is reachable only through `docker exec`.
+
+## Identity and sessions
+
+Ory Kratos owns passwords, passkeys, second factors and sessions. The API forwards the visitor's cookies to
+`/sessions/whoami`, caches the answer for 20 seconds under the cookie's SHA-256 hash, and maps the identity to a local
+user through `kratos_identities`. Playback, HLS, subtitle and add-on tokens are separate credentials signed with keys
+derived from `JWT_SECRET`. Setup, account linking and upgrades: [authentication.md](authentication.md).
 
 ## Catalogue language
 
@@ -49,5 +63,5 @@ Tracker updates, add-on matching and stream resolution remain independent of the
 | SSRF via manifest or stream URLs | Go `ValidateMediaURL` + redirect guards AND Node sidecar 3-layer guard (`fetch` redirect loop, `dns.lookup`, `net.Socket.connect`) blocking loopback, RFC1918, link-local, unique-local, CGNAT, and cloud metadata IPs. |
 | Untrusted extension code tampering | SHA-256 hash pinning per bundle; unexpected hash changes refuse to load until explicitly approved in `/admin/manifests`. |
 | Extension compromise / memory leak | Separate container, UID (`10002`), memory/CPU/PID cgroups, zero secrets, and zero database access. |
-| Unauthorized admin mutations | Fail-closed `ADMIN_EMAILS`/`ADMIN_SUBS` gate, dynamic `is_admin` from OIDC session, `Origin` header check against `OIDC_REDIRECT_URI` host, and self-demotion guard. |
-| Weak or leaked secrets | Boot fails fast if `JWT_SECRET` is under 32 characters or matches known example strings; rotate anytime with `make jwt-secret`. |
+| Unauthorized admin mutations | Fail-closed gate on `metadata_public.role` or a verified `ADMIN_EMAILS` address, decided from the live Kratos session; `Origin`/`Sec-Fetch-Site` check on every cookie-authenticated mutation; self-revocation guard. |
+| Weak or leaked secrets | Boot fails fast if `JWT_SECRET` is under 32 characters or matches known example strings; rotate anytime with `make jwt-secret` (invalidates shared playback links, not sign-ins). |

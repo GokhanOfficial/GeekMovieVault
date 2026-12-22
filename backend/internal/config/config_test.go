@@ -223,91 +223,6 @@ func TestParseCORSOriginsDefaultsToSameOriginOnly(t *testing.T) {
 	}
 }
 
-// TestCookieSecureDerivesFromHTTPSOrigins protects the session cookie on the
-// wire. With Secure=false the session token is sent in cleartext, so anyone on
-// the same LAN can replay it and become that user. An operator who restricted
-// CORS to https origins is unambiguously behind TLS, so the cookie has to
-// follow; a plain-HTTP LAN deployment must keep working.
-func TestCookieSecureDerivesFromHTTPSOrigins(t *testing.T) {
-	tests := []struct {
-		name    string
-		env     map[string]string
-		want    bool
-		comment string
-	}{
-		{
-			name:    "https origins force Secure",
-			env:     map[string]string{"CORS_ORIGINS": "https://vault.example.com"},
-			want:    true,
-			comment: "restricted to https means the deployment sits behind TLS",
-		},
-		{
-			name:    "mixed origins do not force Secure",
-			env:     map[string]string{"CORS_ORIGINS": "https://a.test,http://b.test"},
-			want:    false,
-			comment: "one plain-http origin means TLS is not guaranteed end to end",
-		},
-		{
-			name:    "http only does not force Secure",
-			env:     map[string]string{"CORS_ORIGINS": "http://localhost:5173"},
-			want:    false,
-			comment: "local development over http must keep working",
-		},
-		{
-			name:    "unset does not force Secure",
-			env:     map[string]string{},
-			want:    false,
-			comment: "plain-HTTP LAN / localhost default",
-		},
-		{
-			name:    "explicit COOKIE_SECURE=true wins",
-			env:     map[string]string{"COOKIE_SECURE": "true"},
-			want:    true,
-			comment: "operator override",
-		},
-		{
-			name:    "explicit COOKIE_SECURE=false is overridden by https origins",
-			env:     map[string]string{"COOKIE_SECURE": "false", "CORS_ORIGINS": "https://vault.example.com"},
-			want:    true,
-			comment: "the https signal is authoritative; an explicit false cannot undo it",
-		},
-		{
-			name:    "COOKIE_SECURE=0 keeps it off",
-			env:     map[string]string{"COOKIE_SECURE": "0"},
-			want:    false,
-			comment: "opt out for http-only deployments",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			for k, v := range tc.env {
-				t.Setenv(k, v)
-			}
-			cfg := Load()
-			if cfg.CookieSecure != tc.want {
-				t.Fatalf("CookieSecure = %v, want %v (%s)", cfg.CookieSecure, tc.want, tc.comment)
-			}
-		})
-	}
-}
-
-// TestCorsOriginsAreHTTPSIgnoresEmptyEntries keeps a trailing comma
-// ("https://a.test,") from flipping the derivation off.
-func TestCorsOriginsAreHTTPSIgnoresEmptyEntries(t *testing.T) {
-	if !corsOriginsAreHTTPS("https://a.test,") {
-		t.Error("a trailing comma turned off the https derivation")
-	}
-	if !corsOriginsAreHTTPS("https://a.test,https://b.test") {
-		t.Error("two https origins should enable the derivation")
-	}
-	for _, raw := range []string{"", "   ", "http://a.test", "https://a.test,http://b.test", "ftp://a.test"} {
-		if corsOriginsAreHTTPS(raw) {
-			t.Errorf("corsOriginsAreHTTPS(%q) = true", raw)
-		}
-	}
-}
-
 // TestValidateCatchesMisconfigurationThatSilentlyDisablesProtection keeps the
 // other boot-time guards: each of these values silently disables a protection
 // (a non-positive rate limit rejects every request, a tiny chunk size destroys
@@ -317,12 +232,12 @@ func TestValidateCatchesMisconfigurationThatSilentlyDisablesProtection(t *testin
 		return &Config{
 			JWTSecret:                 strongTestSecret,
 			TMDBAPIKey:                "test-tmdb-key",
+			Kratos:                    loadKratosConfig(),
 			ProxyChunkSize:            1024,
 			ProxyMaxConns:             10,
 			ProxyIdleTimeout:          90 * time.Second,
 			ProxyRetryCount:           3,
 			ProxyMaxConcurrentStreams: 1,
-			RateLimitLoginPerMinute:   1,
 			RateLimitSearchPerMinute:  1,
 			RateLimitStreamPerMinute:  1,
 		}
@@ -337,7 +252,7 @@ func TestValidateCatchesMisconfigurationThatSilentlyDisablesProtection(t *testin
 		"v1.0 example JWT secret":    func(c *Config) { c.JWTSecret = "your-super-secret-jwt-key-change-this" },
 		"tiny proxy chunk":           func(c *Config) { c.ProxyChunkSize = 512 },
 		"zero stream limit":          func(c *Config) { c.ProxyMaxConcurrentStreams = 0 },
-		"zero login rate limit":      func(c *Config) { c.RateLimitLoginPerMinute = 0 },
+		"no Kratos address":          func(c *Config) { c.Kratos.InternalURL = "" },
 		"zero search rate limit":     func(c *Config) { c.RateLimitSearchPerMinute = 0 },
 		"negative stream rate limit": func(c *Config) { c.RateLimitStreamPerMinute = -1 },
 	}

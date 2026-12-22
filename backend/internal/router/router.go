@@ -100,15 +100,13 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 	byIP := middleware.ClientKey(cfg.TrustProxy)
 	// Search and stream buckets follow the signed-in user; see UserOrClientKey.
 	byUser := middleware.UserOrClientKey(byIP)
-	loginIP := middleware.NewRateLimit(float64(cfg.RateLimitLoginPerMinute), cfg.RateLimitBurst,
-		time.Duration(cfg.RateLimitBucketTTLMinutes)*time.Minute)
 	searchLimit := middleware.NewRateLimit(float64(cfg.RateLimitSearchPerMinute), cfg.RateLimitBurst,
 		time.Duration(cfg.RateLimitBucketTTLMinutes)*time.Minute)
 	streamLimit := middleware.NewRateLimit(float64(cfg.RateLimitStreamPerMinute), cfg.RateLimitBurst*3,
 		time.Duration(cfg.RateLimitBucketTTLMinutes)*time.Minute)
 
 	// A bucket of its own: the bootstrap runs on every page load, and a viewer who
-	// spent the search, stream or login budget must not read as signed out on the
+	// spent the search or stream budget must not read as signed out on the
 	// next reload. The burst is wider because a restored window opens many tabs at
 	// once.
 	sessionLimit := middleware.NewRateLimit(float64(cfg.RateLimitSearchPerMinute), cfg.RateLimitBurst*3,
@@ -138,9 +136,9 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 
 		// Auth routes (no auth required).
 		api.Route("/auth", func(auth chi.Router) {
-			auth.With(loginIP.Middleware(byIP)).Get("/oidc/start", h.OIDCStart)
-			auth.With(sessionLimit.Middleware(byIP)).Get("/oidc/callback", h.OIDCCallback)
-			auth.Post("/logout", h.Logout)
+			// Signing in happens between the browser and Kratos; see AuthConfig.
+			auth.Get("/config", h.AuthConfig)
+			auth.With(sessionLimit.Middleware(byIP), h.Auth.SameOrigin).Post("/logout", h.Logout)
 			// Who is signed in, if anyone. Outside the Required group on purpose:
 			// "nobody" is a 200 here, see Handler.Session.
 			auth.With(sessionLimit.Middleware(byIP)).Get("/session", h.Session)
@@ -352,10 +350,10 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 
 		api.Route("/admin", func(admin chi.Router) {
 			admin.Group(func(private chi.Router) {
-				private.Use(h.AdminOIDCRequired)
+				private.Use(h.Auth.AdminRequired)
 				private.Get("/overview", h.AdminOverview)
-				private.Get("/accounts", h.ListOIDCAccounts)
-				private.Put("/accounts/{userID}/approval", h.SetOIDCApproval)
+				private.Get("/accounts", h.ListAccounts)
+				private.Put("/accounts/{userID}/approval", h.SetAccountApproval)
 
 				// Panel-managed manifests (migration 007). A sync refreshes the
 				// manifest document and its provider/catalog rows in SQLite; it

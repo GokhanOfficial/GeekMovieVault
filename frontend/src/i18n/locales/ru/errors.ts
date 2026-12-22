@@ -12,8 +12,6 @@ export default {
   account_not_found: 'Аккаунт не найден.',
   accounts_load_failed: 'Не удалось загрузить список аккаунтов. Попробуй ещё раз.',
   addon_unresolved: 'Этот тайтл не найден в каталоге TMDB.',
-  admin_check_failed: 'Сейчас не удаётся проверить права администратора. Попробуй чуть позже.',
-  admin_request_rejected: 'Запрос администратора не прошёл проверку безопасности.',
   admin_required: 'Для этого действия нужны права администратора.',
   already_favorite: 'Этот тайтл уже в избранном.',
   api_key_required: 'Введи API-ключ, чтобы продолжить.',
@@ -45,6 +43,8 @@ export default {
   database_unavailable: 'База данных сейчас недоступна.',
   device_code_required: 'Для проверки подключения нужен код устройства.',
   device_credentials_required: 'Для авторизации устройства нужны Client ID и код устройства.',
+
+  cross_origin_rejected: 'Запрос отклонён, так как он пришёл с другого сайта.',
 
   download_start_failed: 'Не удалось начать загрузку. Попробуй другой источник или формат.',
   episode_pair_required: 'Нужно указать и сезон, и серию.',
@@ -119,7 +119,6 @@ export default {
   movie_episode_forbidden: 'Для фильмов нельзя указывать сезон или серию.',
   negative_progress: 'Прогресс просмотра не может быть отрицательным.',
   not_live_channel: 'Эта карточка не является каналом прямого эфира.',
-  oidc_account_not_found: 'Аккаунт Casdoor не найден.',
   playback_not_configured: 'Сервис воспроизведения сейчас не настроен.',
   playback_request_rejected: 'Запрос на воспроизведение этого тайтла отклонён. Попробуй другой источник.',
   playback_session_not_found: 'Сессия воспроизведения завершена. Запусти поток заново.',
@@ -155,6 +154,7 @@ export default {
   self_revocation_forbidden: 'Нельзя отозвать доступ у собственного аккаунта.',
   server_busy: 'Сервер сейчас перегружен. Попробуй чуть позже.',
   server_shutdown: 'Сервер перезагружается. Попробуй чуть позже.',
+  second_factor_required: 'Пройди второй шаг проверки, чтобы продолжить.',
   session_check_failed: 'Не удалось проверить сессию. Обнови страницу и попробуй ещё раз.',
   simkl_episode_fallback: plural({
     one: '{count} серия сопоставлена по нумерации SIMKL, так как не нашлось соответствия в TMDB.',

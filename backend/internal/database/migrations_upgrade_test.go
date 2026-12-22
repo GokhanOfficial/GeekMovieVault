@@ -175,9 +175,12 @@ func TestMigrationUpgrades(t *testing.T) {
 			(2, 'bob', 'h', 1),
 			(3, 'guest', 'h', 1);`)
 
-		if err := Migrate(db); err != nil {
-			t.Fatalf("Migrate: %v", err)
+		// Stop before 027, which replaces the table.
+		content, err := migrationFS.ReadFile("migrations/016_casdoor_accounts.sql")
+		if err != nil {
+			t.Fatal(err)
 		}
+		db.MustExec(string(content))
 
 		// Legacy is_admin must be cleared on every row.
 		var legacyAdmins int
@@ -416,5 +419,61 @@ func TestMediaCacheLanguageUpgrade(t *testing.T) {
 		if err := db.Get(&n, query); err != nil || n != want {
 			t.Errorf("%s = %d, want %d, err=%v", query, n, want, err)
 		}
+	}
+}
+
+// TestKratosMigrationKeepsEveryAccount: 027 replaces the account table. A row or an
+// approval lost here locks its owner out of their library for good.
+func TestKratosMigrationKeepsEveryAccount(t *testing.T) {
+	db := openTestDB(t)
+	migrateBefore(t, db, "027_kratos_identities.sql")
+	db.MustExec(`INSERT INTO users (id, username, password_hash) VALUES (1,'user-1','hash'),(2,'user-2','oidc'),(3,'user-3',''),(4,'local-only','hash')`)
+	db.MustExec(`INSERT INTO oidc_accounts (user_id, issuer, subject, email, approved) VALUES
+		(1,'https://auth.example.com','sub-1',' User-1@Example.com ',1),
+		(2,'https://auth.example.com',NULL,'user-2@example.com',1),
+		(3,'https://auth.example.com','sub-3','user-3@example.com',0)`)
+	db.MustExec(`INSERT INTO favorites (user_id, media_id, media_type) VALUES (1,'tmdb:movie:1','movie')`)
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	type row struct {
+		UserID   int     `db:"user_id"`
+		Identity *string `db:"identity_id"`
+		Subject  *string `db:"legacy_subject"`
+		Email    string  `db:"email"`
+		Approved bool    `db:"approved"`
+		IsAdmin  bool    `db:"is_admin"`
+	}
+	var rows []row
+	if err := db.Select(&rows, "SELECT user_id, identity_id, legacy_subject, email, approved, is_admin FROM kratos_identities ORDER BY user_id"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("%d accounts after the migration, want 3", len(rows))
+	}
+	if rows[0].Subject == nil || *rows[0].Subject != "sub-1" || rows[0].Email != "user-1@example.com" || !rows[0].Approved {
+		t.Errorf("row 1 = %+v", rows[0])
+	}
+	if rows[1].Subject != nil || !rows[1].Approved || rows[2].Approved {
+		t.Errorf("rows 2 and 3 = %+v %+v", rows[1], rows[2])
+	}
+	for _, r := range rows {
+		if r.Identity != nil || r.IsAdmin {
+			t.Errorf("user %d was linked or promoted by the migration: %+v", r.UserID, r)
+		}
+	}
+	var hashes, favourites, old int
+	for query, dest := range map[string]*int{
+		"SELECT COUNT(*) FROM users WHERE password_hash <> ''":       &hashes,
+		"SELECT COUNT(*) FROM favorites WHERE user_id = 1":           &favourites,
+		"SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'oidc%'": &old,
+	} {
+		if err := db.Get(dest, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hashes != 0 || favourites != 1 || old != 0 {
+		t.Errorf("password hashes %d, favourites %d, old objects %d; want 0, 1, 0", hashes, favourites, old)
 	}
 }

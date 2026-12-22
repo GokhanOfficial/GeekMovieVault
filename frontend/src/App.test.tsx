@@ -58,42 +58,24 @@ describe('App unknown address', () => {
     },
   )
 
-  it('TestAppSendsASignedOutVisitorToTheLoginPage', async () => {
+  it.each(['/yok-boyle-sayfa', '/admin'])('TestAppSendsASignedOutVisitorToTheLoginPageFrom %s', async (path) => {
     replyWith('get', '/auth/session', { user: null })
-    renderRoute(<App />, '/yok-boyle-sayfa')
+    renderRoute(<App />, path)
 
-    expect(await screen.findByRole('link', { name: 'Casdoor ile giriş yap' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Giriş yap' })).toBeInTheDocument()
     await waitFor(() => expect(document.title).toBe('Giriş | Movie Archive'))
     expect(screen.queryByText('Bu makara arşivde yok')).toBeNull()
+    expect(screen.queryByRole('navigation')).toBeNull()
   })
 })
 
 describe('App sign-in', () => {
-  it('sends the originally requested route to OIDC', async () => {
-    replyWith('get', '/auth/session', { user: null })
-    renderRoute(<App />, '/settings')
-
-    expect(await screen.findByRole('link', { name: 'Casdoor ile giriş yap' })).toHaveAttribute(
-      'href', '/api/auth/oidc/start?return_to=%2Fsettings',
-    )
-  })
-
   it('keeps content and navigation hidden while approval is pending', async () => {
     replyWith('get', '/auth/session', { user: ADMIN, pending_approval: true })
     renderRoute(<App />, '/home')
 
     expect(await screen.findByRole('heading', { name: 'Onay bekleniyor' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Ana gezinme' })).toBeNull()
-  })
-
-  it('redirects a signed-out visitor on /admin to Casdoor OIDC login', async () => {
-    replyWith('get', '/auth/session', { user: null })
-    renderRoute(<App />, '/admin')
-
-    expect(await screen.findByRole('link', { name: 'Casdoor ile giriş yap' })).toHaveAttribute(
-      'href', '/api/auth/oidc/start?return_to=%2Fadmin',
-    )
-    expect(screen.queryByLabelText(/token/i)).toBeNull()
   })
 
   it('blocks a signed-in non-admin from /admin with a link back home inside the shared shell', async () => {

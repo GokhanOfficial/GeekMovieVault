@@ -187,9 +187,8 @@ func (h *Handler) LiveSources(w http.ResponseWriter, r *http.Request) {
 
 // LivePlay serves GET /api/stream/live/{token}/play?src=<source id>.
 func (h *Handler) LivePlay(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek için giriş yapmalısınız")
 		return
 	}
 	if h.Streamer == nil {

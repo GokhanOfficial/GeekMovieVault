@@ -71,10 +71,6 @@ export default {
     description: 'Bu bilgileri yöneticin değiştirebilir.',
     displayName: 'Görünen ad',
     username: 'Kullanıcı adı',
-    twoFactor: 'İki adımlı doğrulama',
-    // Value of the two-step verification fact: on (through Telegram) or off.
-    twoFactorTelegram: 'Telegram ile açık',
-    twoFactorOff: 'Kapalı',
     // Label of the date the account was created.
     memberSince: 'Üyelik',
     memberSinceUnknown: 'Bilinmiyor',

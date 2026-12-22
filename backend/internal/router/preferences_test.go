@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"geekmovievault/internal/kratos/kratostest"
 )
 
 func TestLanguagePreferences(t *testing.T) {
@@ -17,7 +19,7 @@ func TestLanguagePreferences(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+			kratostest.AddCookie(req, token)
 		}
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)

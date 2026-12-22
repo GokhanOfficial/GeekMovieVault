@@ -15,6 +15,8 @@ export interface User {
 export interface Session {
   user: User | null
   pending_approval?: boolean
+  /** Signed in with a password, but the account's second step is still open. */
+  second_factor_required?: boolean
 }
 
 /** Who is signed in, if anyone. Unlike `getMe`, nobody is a 200 and not a 401. */
@@ -28,5 +30,3 @@ export const getMe = (signal?: AbortSignal) => api.get<User>('/auth/me', { signa
  * mount can expire before the button is ever pressed.
  */
 export const getStreamToken = (signal?: AbortSignal) => api.get<{token: string}>('/auth/stream-token', { signal })
-
-export const logout = () => api.post<{ redirect_to?: string }>('/auth/logout')

@@ -90,8 +90,16 @@ describe('the shipped Content-Security-Policy', () => {
     expect(media).toContain("'self'")
     expect(media.filter((source) => !source.startsWith("'") && source !== 'blob:')).toEqual([])
     // hls.js fetches playlists and segments with XHR, so `connect-src` is the
-    // directive that actually constrains where it may go.
-    expect(directive(directives, 'connect-src')).toEqual(["'self'"])
+    // directive that actually constrains where it may go. The variable is empty or
+    // the origin of a central Kratos (docker-entrypoint.d/20-kratos.sh).
+    expect(directive(directives, 'connect-src')).toEqual(["'self'$kratos_connect_src"])
+  })
+
+  it('TestPermissionsPolicyAllowsPasskeys', () => {
+    // `()` switches the API off for this page too: the browser then refuses every
+    // passkey with a NotAllowedError that looks like the user cancelled.
+    expect(securityHeaders).toContain('publickey-credentials-get=(self)')
+    expect(securityHeaders).toContain('publickey-credentials-create=(self)')
   })
 
   it('TestCSPStillForbidsInlineScriptAndEval', () => {

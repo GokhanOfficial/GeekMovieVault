@@ -20,7 +20,7 @@
 - **Built-in Web Player & Pure-Remux**: **ArtPlayer** + lazy-loaded `hls.js` with unified audio track, subtitle, and subtitle-delay controls inside the player (`TrackPanel`), plus zero-transcode `ffmpeg -c copy` MKV/DUAL-to-HLS playback and HLS-to-MKV download.
 - **Same-Origin Signed Streaming**: Rewrites HLS playlists into short-lived **HMAC-SHA256** signed URLs derived from `JWT_SECRET` so upstream credentials/headers never leak to browsers and unsigned proxy endpoints never exist.
 - **Watch-Sync & Intro Skipping**: Built-in OAuth PKCE integrations for **Trakt** and **SIMKL**, **MDBList** integration, and automatic intro/outro skip segments via **IntroDB**, **TheIntroDB**, and **AniSkip**.
-- **Security by Default**: Standard **OIDC** (Authorization Code + PKCE `S256`) with admin approval queue, fail-closed `/admin` access (`ADMIN_EMAILS` / `ADMIN_SUBS`), read-only Go container (`uid 10001`), separate internal-only sidecar (`uid 10002`), and **3-layer SSRF protection** in both Go and Node.js.
+- **Security by Default**: **Ory Kratos** sign-in without redirects (passkey, password, TOTP and recovery codes) with admin approval queue, fail-closed `/admin` access (`metadata_public.role` / `ADMIN_EMAILS`), read-only Go container (`uid 10001`), separate internal-only sidecar (`uid 10002`), and **3-layer SSRF protection** in both Go and Node.js.
 
 ---
 
@@ -32,7 +32,8 @@ flowchart LR
     Proxy --> Frontend["frontend (Nginx SPA + Stream Proxy)"]
     Frontend -->|/api/*| App["app (Go API, SQLite WAL, ffmpeg)"]
     App -->|Metadata| TMDB["TMDB API"]
-    App -->|OIDC| IDP["OIDC Provider (Casdoor / Authentik / Keycloak)"]
+    App -->|whoami| Kratos["Ory Kratos (bundled or central)"]
+    Browser -->|Sign-in flows| Kratos
     App -->|Internal :8090| Sidecar["provider (Isolated Node.js Sidecar)"]
     Sidecar -->|SSRF-Guarded| Addons["Operator-Configured Addons / Manifests"]
     App -->|HMAC-Signed HLS / Pure-Remux| Media["Resolved Media Streams"]
@@ -41,8 +42,9 @@ flowchart LR
 | Service | Tech Stack | Role | Security Posture |
 |---|---|---|---|
 | `frontend` | React 18, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA delivery, CSP & security headers, unbuffered NDJSON/stream proxy | Non-privileged host guard, strict CSP, overwrites `X-Forwarded-For` |
-| `app` | Go 1.26, `chi/v5`, SQLite WAL, `ffmpeg` | Auth/OIDC, TMDB catalogue, user library, watch-sync, signed HLS & pure-remux proxy | `uid 10001`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges` |
+| `app` | Go 1.26, `chi/v5`, SQLite WAL, `ffmpeg` | Session check against Kratos, TMDB catalogue, user library, watch-sync, signed HLS & pure-remux proxy | `uid 10001`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges` |
 | `provider` | Node 24 Alpine, `cheerio` | Isolated runtime for operator-added Stremio HTTP addons & extension bundles | `uid 10002`, internal network only, no DB/secrets access, 3-layer SSRF guard |
+| `kratos` (optional) | `oryd/kratos:v1.3.1`, SQLite | Bundled identity server, profile `standalone`; not needed with a central Kratos | No published port, admin API on container loopback only, `read_only: true` |
 
 For deeper technical details, see [docs/architecture.md](docs/architecture.md).
 
@@ -54,7 +56,9 @@ For deeper technical details, see [docs/architecture.md](docs/architecture.md).
 
 - Docker & Docker Compose v2
 - A free [TMDB API](https://www.themoviedb.org/settings/api) Read Access Token (`TMDB_READ_TOKEN`) or v3 API Key (`TMDB_API_KEY`)
-- An OpenID Connect identity provider (e.g., Casdoor, Authentik, Keycloak, Authelia)
+- For any address other than `localhost`: HTTPS (sign-in cookies and passkeys require it)
+
+An identity server is included. If you already run Ory Kratos, you can use that one instead.
 
 ### 2. Configure Environment
 
@@ -74,11 +78,9 @@ Minimum required variables:
 
 ```env
 JWT_SECRET=<generated-random-secret>
-OIDC_ISSUER=https://auth.example.com
-OIDC_CLIENT_ID=<your-oidc-client-id>
-OIDC_CLIENT_SECRET=<your-oidc-client-secret>
-OIDC_REDIRECT_URI=https://movies.example.com/api/auth/oidc/callback
-ADMIN_EMAILS=admin@example.com
+COMPOSE_PROFILES=standalone
+# APP_PUBLIC_URL: http://localhost:5050 to try it locally
+APP_PUBLIC_URL=https://movies.example.com
 TMDB_READ_TOKEN=<your-tmdb-v4-read-token>
 TMDB_API_KEY=<your-tmdb-v3-api-key>
 ```
@@ -95,6 +97,16 @@ docker compose up -d
 
 The web UI listens on `127.0.0.1:5050` by default (place it behind your HTTPS reverse proxy).
 
+Create the first administrator (change the address and the password), then sign in at `/login`:
+
+```bash
+docker exec -i geekmovievault-kratos kratos import identities -e http://127.0.0.1:4434 <<'JSON'
+{"schema_id":"default","traits":{"email":"admin@example.com","username":"admin"},"metadata_public":{"role":"admin"},"credentials":{"password":{"config":{"password":"CHANGE-ME"}}},"verifiable_addresses":[{"value":"admin@example.com","verified":true,"via":"email","status":"completed"}]}
+JSON
+```
+
+Using your own central Kratos, adding users and upgrading from the OIDC version: [docs/authentication.md](docs/authentication.md).
+
 ### 4. Using Prebuilt GHCR Images
 
 Prebuilt `linux/amd64` images are published on every push to `main`:
@@ -107,7 +119,7 @@ See [docs/deployment.md](docs/deployment.md) for a production `docker-compose.ov
 
 ### 5. Adding Extensions (Admin Panel)
 
-GeekMovieVault starts with an empty extension registry. After signing in with an admin account listed in `ADMIN_EMAILS` or `ADMIN_SUBS`:
+GeekMovieVault starts with an empty extension registry. After signing in as an administrator:
 
 1. Open **`/admin/manifests`**.
 2. Add a Stremio-compatible manifest URL.
@@ -118,6 +130,7 @@ GeekMovieVault starts with an empty extension registry. After signing in with an
 ## Documentation
 
 - [Architecture & Security Model](docs/architecture.md)
+- [Sign-in with Ory Kratos](docs/authentication.md)
 - [Production Deployment & Reverse Proxy](docs/deployment.md)
 - [Sidecar & Addon Contract](docs/addons-contract.md)
 - [Local Development & Testing](docs/development.md)

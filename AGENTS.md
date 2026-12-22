@@ -23,10 +23,11 @@ and PR description MUST follow these non-negotiable rules:
 
 ## Repository Map
 
-- `backend/` — Go 1.26 (`chi/v5`, `sqlx`, CGO SQLite, `ffmpeg`) API, OIDC auth, signed HLS proxy, pure-remux (`cmd/`, `internal/`).
+- `backend/` — Go 1.26 (`chi/v5`, `sqlx`, CGO SQLite, `ffmpeg`) API, Kratos session check, signed HLS proxy, pure-remux (`cmd/`, `internal/`).
 - `sidecar/` — Isolated Node 24 (`cheerio`) internal extension runner `:8090` (`src/`, `CONTRACT.md`, offline `*-check.mjs`).
 - `frontend/` — React 18 + Vite + TS + Tailwind + ArtPlayer + lazy `hls.js`, behind Nginx (`nginx*.conf`).
-- `docs/` — Architecture, deployment, addon contract, and local development guides.
+- `kratos/` — Configuration of the bundled `oryd/kratos:v1.3.1` (compose profile `standalone`; `start.sh` derives addresses and secrets).
+- `docs/` — Architecture, authentication, deployment, addon contract, and local development guides.
 - `scripts/` & `.github/workflows/` — `go.sh`, `check-reproducible.sh`, `rotate-jwt-secret.sh`; `ci.yml`, `image.yml`.
 
 ## Containers & Deployment
@@ -41,13 +42,21 @@ and PR description MUST follow these non-negotiable rules:
 
 ## Auth & Security
 
-- **Users**: Standard OIDC (`OIDC_ISSUER`, Auth Code + PKCE S256, `RS256`/`ES256`, lazy discovery); new accounts wait
-  in `oidc_accounts` (`approved=0`). Legacy password/2FA routes exist only under `legacyFixture` in tests.
-- **Admin**: Decoupled from `users.is_admin` (migration `016` demotes legacy admins). Uses the OIDC user session gated
-  by `ADMIN_EMAILS` (case-insensitive comma list) and optional `ADMIN_SUBS` (exact comma list); fails closed when both
-  are empty. Dynamic `is_admin` is returned by `/api/auth/session` and `/api/auth/me`, with `Origin` check against
-  `OIDC_REDIRECT_URI` host on admin mutations and self-guard against revoking own approval.
-- **Config & SSRF**: `config.Validate()` fails fast on weak `JWT_SECRET` (<32 chars), invalid `OIDC_*`, or missing TMDB
+- **Ory Kratos is the only identity and session system** (`docs/authentication.md`). Never add a local password, an app
+  session cookie or a redirect login. `internal/kratos` asks `/sessions/whoami` with the request's cookies (20 s cache
+  keyed by the cookie's SHA-256, dropped on logout); `internal/accounts` maps `identity.id` to `users` through
+  `kratos_identities` and claims a pre-Kratos row once, by `metadata_public.legacy_casdoor_id` or verified email. New
+  accounts wait with `approved=0`.
+- **Settings**: `KRATOS_PUBLIC_URL`, `KRATOS_INTERNAL_URL`, `PORTAL_SETTINGS_URL`, `ADMIN_ROLE_NAME`, `ADMIN_EMAILS`.
+  `COMPOSE_PROFILES` and `APP_PUBLIC_URL` belong to compose only.
+- **Admin**: `metadata_public.role == ADMIN_ROLE_NAME` or a verified address in `ADMIN_EMAILS`, decided from the live
+  session (`users.is_admin` is not consulted); fails closed. `Origin`/`Sec-Fetch-Site` is checked on every
+  cookie-authenticated mutation, and admins cannot revoke their own approval.
+- **Kratos admin API** (`:4434`) stays on `127.0.0.1` in its container: never publish or proxy it. Under `/_auth/` nginx
+  exposes only the browser flows listed in `frontend/docker-entrypoint.d/20-kratos.sh`.
+- **`JWT_SECRET`** signs only non-browser credentials (playback, HLS, subtitle and add-on tokens); their key purposes are
+  pinned strings, do not rename them.
+- **Config & SSRF**: `config.Validate()` fails fast on weak `JWT_SECRET` (<32 chars), malformed `KRATOS_*`, or missing TMDB
   creds. SSRF is gated in Go (`internal/config/mediaurl.go`) and sidecar 3-layer `fetch-guard.js` (`fetch` redirect loop
   + `dns.lookup` + `net.Socket.connect`); LAN addons need `MANIFEST_HOST_ALLOWLIST`.
 
@@ -70,7 +79,7 @@ and PR description MUST follow these non-negotiable rules:
 ## Database & CI
 
 - **SQLite**: WAL, `_foreign_keys=ON`, 6-conn pool (`geekmovie.db` default, overridable via `DATABASE_URL`), embedded
-  migrations `001`–`018` auto-run on boot (`legacy:` IDs are intentional).
+  migrations `001`–`027` auto-run on boot (`legacy:` IDs are intentional).
 - **CI gates** (`ci.yml`, SHA-pinned actions, `persist-credentials: false`, `ubuntu-latest`): Go 1.26 `CGO_ENABLED=1`
   (`gofmt -l`, `go vet`, `go build`, `go test -race -coverpkg=./...` >=75%, `golangci-lint`); Sidecar Node 24 offline
   checks; Frontend Node 20 (`eslint --max-warnings 0`, `tsc --noEmit`, Vitest, `npm run build`); Docker builds for all

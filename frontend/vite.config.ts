@@ -9,6 +9,8 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': 'http://localhost:8080',
+      // KRATOS_PUBLIC_URL=/_auth, as nginx serves it in the standalone setup.
+      '/_auth': { target: 'http://localhost:4433', rewrite: (path) => path.replace(/^\/_auth/, '') },
     },
   },
   build: {

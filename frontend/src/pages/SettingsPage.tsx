@@ -25,6 +25,7 @@ import {
   shareUnchanged,
   type ProviderFormState,
 } from '../components/settings/integrations'
+import { SecuritySection } from '../components/settings/SecuritySection'
 import { SettingsSection } from '../components/settings/SettingsSection'
 import { Switch } from '../components/settings/Switch'
 import { useSyncRunner, type SyncOutcome } from '../components/settings/useSyncRunner'
@@ -676,13 +677,12 @@ export default function SettingsPage() {
           <dl className="grid gap-x-12 gap-y-6 sm:grid-cols-2">
             <Fact term={t('settings.account.displayName')}>{user.display_name || user.username}</Fact>
             <Fact term={t('settings.account.username')}>@{user.username}</Fact>
-            <Fact term={t('settings.account.twoFactor')}>
-              {user.telegram_chat_id ? t('settings.account.twoFactorTelegram') : t('settings.account.twoFactorOff')}
-            </Fact>
             <Fact term={t('settings.account.memberSince')}>{memberSince(user.created_at, t)}</Fact>
           </dl>
         </SettingsSection>
       )}
+
+      <SecuritySection />
 
       <div className="hidden md:block">
         <SettingsSection id="settings-shortcuts" title={t('settings.shortcuts.title')}>

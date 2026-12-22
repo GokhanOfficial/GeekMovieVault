@@ -3,8 +3,8 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,539 +12,208 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 
 	"geekmovievault/internal/auth"
+	"geekmovievault/internal/config"
 	"geekmovievault/internal/database"
+	"geekmovievault/internal/kratos"
+	"geekmovievault/internal/kratos/kratostest"
 )
 
 const authSecret = "middleware-test-secret-value-long-enough-0123456789"
 
-// newAuthTestMiddleware builds a middleware over a migrated, file-backed SQLite
-// database. A file (not ":memory:") is required because the pool has more than
-// one connection: an in-memory database is per-connection, so the second
-// connection would see an empty schema and every lookup would miss.
-func newAuthTestMiddleware(t *testing.T, cacheTTL time.Duration) (*AuthMiddleware, *sqlx.DB) {
+func newAuthTest(t *testing.T) (*AuthMiddleware, *sqlx.DB, *kratostest.Server) {
 	t.Helper()
-
-	// The directory lives outside t.TempDir() and is removed with a retry loop, so
-	// a connection that is still being opened by a background goroutine cannot
-	// fail the test during cleanup.
-	dir, err := os.MkdirTemp("", "gmv-auth-test-")
+	db, err := sqlx.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "auth.db")+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=ON")
 	if err != nil {
-		t.Fatalf("temp dir: %v", err)
-	}
-	dsn := "file:" + filepath.Join(dir, "auth.db") +
-		"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=ON"
-	db, err := sqlx.Open("sqlite3", dsn)
-	if err != nil {
-		_ = os.RemoveAll(dir)
-		t.Fatalf("open: %v", err)
-	}
-	db.SetMaxOpenConns(4)
-	if err := database.Migrate(db); err != nil {
-		_ = db.Close()
-		_ = os.RemoveAll(dir)
-		t.Fatalf("migrate: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = db.Close()
-		for i := 0; i < 50; i++ {
-			if err := os.RemoveAll(dir); err == nil {
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	})
-	return NewAuthMiddleware(db, authSecret, cacheTTL), db
-}
-
-func insertUser(t *testing.T, db *sqlx.DB, username string, isAdmin bool) int {
-	t.Helper()
-	res, err := db.Exec(
-		"INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?)",
-		username, "test-hash", isAdmin)
-	if err != nil {
-		t.Fatalf("insert user: %v", err)
-	}
-	id, _ := res.LastInsertId()
-	return int(id)
-}
-
-// TestTokenExtractionPrecedence pins the order Bearer -> cookie -> ?token=.
-//
-// The three sources are not equivalent: the header is what the API client sends,
-// the cookie is what the browser has, and the query parameter is what a <video
-// src> can use. Precedence matters because a stale cookie must not shadow a
-// freshly issued Authorization header (the user would appear logged in as the
-// old account after re-authenticating).
-func TestTokenExtractionPrecedence(t *testing.T) {
-	bearerToken := "bearer-token"
-	cookieToken := "cookie-token"
-	queryToken := "query-token"
-
-	r := httptest.NewRequest(http.MethodGet, "/?token="+queryToken, nil)
-	r.Header.Set("Authorization", "Bearer "+bearerToken)
-	r.AddCookie(&http.Cookie{Name: "access_token", Value: cookieToken})
-	if got := extractToken(r); got != bearerToken {
-		t.Errorf("extractToken = %q, want the Bearer header to win", got)
-	}
-
-	r = httptest.NewRequest(http.MethodGet, "/?token="+queryToken, nil)
-	r.AddCookie(&http.Cookie{Name: "access_token", Value: cookieToken})
-	if got := extractToken(r); got != cookieToken {
-		t.Errorf("extractToken = %q, want the cookie to win over the query parameter", got)
-	}
-
-	// The query parameter is NOT a general-purpose credential. A token in a URL
-	// is written to browser history, proxy access logs and Referer headers, so
-	// it belongs to the streaming route and nowhere else. The stream middleware
-	// uses extractTokenAllowQuery, which is tested separately below.
-	r = httptest.NewRequest(http.MethodGet, "/?token="+queryToken, nil)
-	if got := extractToken(r); got != "" {
-		t.Errorf("extractToken = %q, want \"\" for a query parameter outside the stream route", got)
-	}
-
-	// Header matching is case-insensitive on the scheme.
-	r = httptest.NewRequest(http.MethodGet, "/", nil)
-	r.Header.Set("Authorization", "bEaReR "+bearerToken)
-	if got := extractToken(r); got != bearerToken {
-		t.Errorf("extractToken = %q, want a case-insensitive Bearer scheme", got)
-	}
-
-	// No credentials at all, and an empty cookie must fall through.
-	if got := extractToken(httptest.NewRequest(http.MethodGet, "/", nil)); got != "" {
-		t.Errorf("extractToken(no credentials) = %q", got)
-	}
-	r = httptest.NewRequest(http.MethodGet, "/?token=x", nil)
-	r.AddCookie(&http.Cookie{Name: "access_token", Value: ""})
-	if got := extractToken(r); got != "" {
-		t.Errorf("extractToken = %q, want \"\" when the cookie is empty and only ?token= is set", got)
-	}
-	// A non-Bearer Authorization header must not be mistaken for a token.
-	r = httptest.NewRequest(http.MethodGet, "/", nil)
-	r.Header.Set("Authorization", "Basic dXNlcjpwYXNz")
-	if got := extractToken(r); got != "" {
-		t.Errorf("extractToken(Basic auth) = %q, want \"\"", got)
-	}
-}
-
-// TestQueryTokenIsAcceptedOnlyByTheStreamMiddleware pins the boundary. The
-// streaming proxy needs ?token= because VLC cannot send a header, and that is
-// the whole of the justification: every other route reads the Bearer header or
-// the cookie only.
-func TestQueryTokenIsAcceptedOnlyByTheStreamMiddleware(t *testing.T) {
-	r := httptest.NewRequest(http.MethodGet, "/api/stream/proxy?token=abc", nil)
-	if got := extractToken(r); got != "" {
-		t.Errorf("extractToken = %q, want the query parameter to be ignored here", got)
-	}
-	if got := extractTokenAllowQuery(r); got != "abc" {
-		t.Errorf("extractTokenAllowQuery = %q, want it to accept ?token= for playback links", got)
-	}
-
-	// The header and cookie still take precedence, so a browser session is not
-	// shadowed by a token left over in the URL.
-	r = httptest.NewRequest(http.MethodGet, "/api/stream/proxy?token=fromquery", nil)
-	r.Header.Set("Authorization", "Bearer fromheader")
-	if got := extractTokenAllowQuery(r); got != "fromheader" {
-		t.Errorf("extractTokenAllowQuery = %q, want the Bearer header to win", got)
-	}
-
-	r = httptest.NewRequest(http.MethodGet, "/api/stream/proxy?token=fromquery", nil)
-	r.AddCookie(&http.Cookie{Name: "access_token", Value: "fromcookie"})
-	if got := extractTokenAllowQuery(r); got != "fromcookie" {
-		t.Errorf("extractTokenAllowQuery = %q, want the cookie to win over the query parameter", got)
-	}
-}
-
-// TestStreamTokenIsNotASession is the security regression test for the finding
-// that a "player link" was a full 24-hour admin credential.
-//
-// /api/auth/stream-token used to mint a token with no type marker, so it
-// verified as a session everywhere: paste that link into a chat app and the
-// recipient could call /api/admin/users. The token is now stream-scoped, and
-// every non-stream middleware rejects it.
-func TestStreamTokenIsNotASession(t *testing.T) {
-	m, _ := newAuthTestMiddleware(t, time.Minute)
-	insertUser(t, m.db, "admin", true)
-	streamToken := mustStreamToken(t, "admin", authSecret)
-
-	// It must not authenticate a session-protected route.
-	t.Run("Required rejects it", func(t *testing.T) {
-		h := m.Required(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		}))
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/media/home?token="+streamToken, nil))
-		if rec.Code == http.StatusOK {
-			t.Errorf("status = %d, want 401: a stream token authenticated a protected route", rec.Code)
-		}
-	})
-
-	// But it must still play, both in the query and as a header, because the
-	// proxy accepts both.
-	t.Run("stream middleware accepts it", func(t *testing.T) {
-		var seen string
-		h := m.StreamOptional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if u := UserFromContext(r.Context()); u != nil {
-				seen = u.Username
-			}
-			w.WriteHeader(http.StatusOK)
-		}))
-
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/stream/proxy?token="+streamToken, nil))
-		if seen != "admin" {
-			t.Errorf("context user = %q, want the stream token to identify the user", seen)
-		}
-
-		rec = httptest.NewRecorder()
-		h.ServeHTTP(rec, withToken(httptest.NewRequest(http.MethodGet, "/api/stream/proxy", nil), streamToken))
-		if seen != "admin" {
-			t.Errorf("context user = %q, want the stream token to work as a Bearer header too", seen)
-		}
-	})
-}
-
-// TestStreamTokenStillGrantsAdminInsideTheStreamRoute documents the one
-// privilege the stream token does carry, so the scope is explicit rather than
-// accidental: playback requires a real account, and is_admin is the same value
-// that account has everywhere else. What it must not do is reach /api/admin.
-func TestStreamTokenCarriesTheAccountsOwnPrivileges(t *testing.T) {
-	m, _ := newAuthTestMiddleware(t, 0)
-	insertUser(t, m.db, "viewer", false)
-	token := mustStreamToken(t, "viewer", authSecret)
-
-	var isAdmin bool
-	seen := false
-	h := m.StreamOptional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = true
-		if u := UserFromContext(r.Context()); u != nil {
-			isAdmin = u.IsAdmin
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/stream/proxy?token="+token, nil))
-
-	if !seen {
-		t.Fatal("the stream middleware did not run the handler")
-	}
-	if isAdmin {
-		t.Error("a non-admin user came back as an admin through the stream route")
-	}
-}
-
-// TestRequiredRejectsMissingAndInvalidCredentials is the front door: an
-// unauthenticated request must never reach a handler.
-func TestRequiredRejectsMissingAndInvalidCredentials(t *testing.T) {
-	m, _ := newAuthTestMiddleware(t, time.Minute)
-	insertUser(t, m.db, "alice", false)
-
-	reached := false
-	h := m.Required(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reached = true
-	}))
-
-	cases := map[string]*http.Request{
-		"no credentials":    httptest.NewRequest(http.MethodGet, "/", nil),
-		"garbage token":     withToken(httptest.NewRequest(http.MethodGet, "/", nil), "not-a-jwt"),
-		"wrong secret":      withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustToken(t, "alice", "another-secret-value-0123456789")),
-		"unknown user":      withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustToken(t, "ghost", authSecret)),
-		"expired token":     withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustTokenWithDuration(t, "alice", authSecret, -time.Hour)),
-		"unsigned alg=none": withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustNoneToken(t, "alice")),
-		"empty cookie":      withCookie(httptest.NewRequest(http.MethodGet, "/", nil), "x"),
-	}
-	for name, req := range cases {
-		reached = false
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s: status = %d, want 401", name, rec.Code)
-		}
-		if reached {
-			t.Errorf("%s: the handler was reached without valid credentials", name)
-		}
-	}
-}
-
-func withToken(r *http.Request, token string) *http.Request {
-	r.Header.Set("Authorization", "Bearer "+token)
-	return r
-}
-
-func withCookie(r *http.Request, token string) *http.Request {
-	r.AddCookie(&http.Cookie{Name: "access_token", Value: token})
-	return r
-}
-
-func mustToken(t *testing.T, username, secret string) string {
-	t.Helper()
-	tok, err := auth.CreateToken(username, secret, 1)
-	if err != nil {
-		t.Fatalf("CreateToken: %v", err)
-	}
-	return tok
-}
-
-func mustTokenWithDuration(t *testing.T, username, secret string, d time.Duration) string {
-	t.Helper()
-	tok, err := auth.CreateStreamToken(username, secret, d)
-	if err != nil {
-		t.Fatalf("CreateStreamToken: %v", err)
-	}
-	return tok
-}
-
-func mustStreamToken(t *testing.T, username, secret string) string {
-	t.Helper()
-	tok, err := auth.CreateStreamToken(username, secret, time.Hour)
-	if err != nil {
-		t.Fatalf("CreateStreamToken: %v", err)
-	}
-	return tok
-}
-
-func mustNoneToken(t *testing.T, username string) string {
-	t.Helper()
-	return buildNoneToken(t, username)
-}
-
-// TestValidCredentialsReachTheHandler keeps the happy path working for all three
-// token sources and checks that the user really lands in the context.
-func TestValidCredentialsReachTheHandler(t *testing.T) {
-	m, _ := newAuthTestMiddleware(t, time.Minute)
-	insertUser(t, m.db, "alice", true)
-
-	var seen string
-	var admin bool
-	h := m.Required(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u := UserFromContext(r.Context())
-		if u != nil {
-			seen, admin = u.Username, u.IsAdmin
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	// Only the header and the cookie: a session must be presented as one.
-	// Accepting ?token= here is what turned a shareable player link into a
-	// replayable admin credential.
-	reqs := []*http.Request{
-		withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustToken(t, "alice", authSecret)),
-		withCookie(httptest.NewRequest(http.MethodGet, "/", nil), mustToken(t, "alice", authSecret)),
-	}
-	for i, req := range reqs {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("source %d: status = %d, want 200", i, rec.Code)
-		}
-		if seen != "alice" || !admin {
-			t.Fatalf("source %d: context user = %q (admin=%v)", i, seen, admin)
-		}
-	}
-
-	// A session token in the query string is refused outside the stream route.
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?token="+mustToken(t, "alice", authSecret), nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("?token= on a session route: status = %d, want 401", rec.Code)
-	}
-}
-
-// TestDeletedUserStopsWorkingAfterCacheInvalidation is the session-revocation
-// guard.
-//
-// The middleware caches the user row for AUTH_USER_CACHE_TTL_SECONDS (60s by
-// default) to keep a bcrypt-free lookup off the hot path. If deleting or
-// banning a user does not invalidate that entry, a revoked account keeps working
-// for up to a full minute — and every account-management action must therefore
-// remember to call InvalidateCache.
-func TestDeletedUserStopsWorkingAfterCacheInvalidation(t *testing.T) {
-	m, db := newAuthTestMiddleware(t, time.Minute)
-	insertUser(t, db, "alice", false)
-
-	h := m.Required(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustToken(t, "alice", authSecret)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("first request: status = %d, want 200", rec.Code)
-	}
-
-	// The row is now cached; a plain DB delete alone is NOT enough.
-	if _, err := db.Exec("DELETE FROM users WHERE username = ?", "alice"); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustToken(t, "alice", authSecret)))
-	if rec.Code != http.StatusOK {
-		t.Skipf("the cache was not populated (status %d); the invalidation path cannot be observed", rec.Code)
-	}
-	t.Log("the cached entry is still honoured until it is invalidated — every revocation path must call InvalidateCache")
-
-	// With explicit invalidation the session dies immediately.
-	m.InvalidateCache("alice")
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, withToken(httptest.NewRequest(http.MethodGet, "/", nil), mustToken(t, "alice", authSecret)))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("after InvalidateCache: status = %d, want 401; a deleted user kept access", rec.Code)
-	}
-}
-
-// TestInvalidateAllCacheRevokesEveryone verifies InvalidateAllCache clears
-// every cached user so deleted accounts are rejected immediately.
-func TestInvalidateAllCacheRevokesEveryone(t *testing.T) {
-	m, db := newAuthTestMiddleware(t, time.Minute)
-	insertUser(t, db, "alice", false)
-	insertUser(t, db, "bob", false)
-
-	tokens := map[string]string{
-		"alice": mustToken(t, "alice", authSecret),
-		"bob":   mustToken(t, "bob", authSecret),
-	}
-	for name, tok := range tokens {
-		if m.authenticate(withToken(httptest.NewRequest(http.MethodGet, "/", nil), tok)) == nil {
-			t.Fatalf("%s failed to authenticate before invalidation", name)
-		}
-	}
-	if _, err := db.Exec("DELETE FROM users WHERE username IN ('alice', 'bob')"); err != nil {
-		t.Fatalf("delete users: %v", err)
-	}
-	m.InvalidateAllCache()
-
-	for name, tok := range tokens {
-		if u := m.authenticate(withToken(httptest.NewRequest(http.MethodGet, "/", nil), tok)); u != nil {
-			t.Errorf("%s survived InvalidateAllCache after DB deletion", name)
-		}
-	}
-}
-
-// TestCacheTTLZeroDisablesCaching keeps the escape hatch working: an operator who
-// wants immediate revocation sets AUTH_USER_CACHE_TTL_SECONDS=0.
-func TestCacheTTLZeroDisablesCaching(t *testing.T) {
-	m, db := newAuthTestMiddleware(t, 0)
-	insertUser(t, db, "alice", false)
-	token := mustToken(t, "alice", authSecret)
-
-	if u := m.authenticate(withToken(httptest.NewRequest(http.MethodGet, "/", nil), token)); u == nil {
-		t.Fatal("valid credentials rejected with caching disabled")
-	}
-	if m.getCached("alice") != nil {
-		t.Error("an entry was cached despite cacheTTL=0")
-	}
-	if _, err := db.Exec("DELETE FROM users WHERE username = ?", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if u := m.authenticate(withToken(httptest.NewRequest(http.MethodGet, "/", nil), token)); u != nil {
-		t.Error("a deleted user is still authenticated with caching disabled")
+	t.Cleanup(func() { _ = db.Close() })
+	if err := database.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	fake := kratostest.New(t)
+	cfg := &config.Config{JWTSecret: authSecret, Kratos: config.KratosConfig{AdminRole: "admin", AdminEmails: "listed@example.com"}}
+	return NewAuthMiddleware(db, kratos.NewClient(fake.URL), cfg), db, fake
+}
+
+// signIn creates an account and a session whose cookie value is username.
+func signIn(db *sqlx.DB, fake *kratostest.Server, username string, approved bool, role string) {
+	db.MustExec("INSERT INTO users (username, password_hash) VALUES (?, '')", username)
+	db.MustExec(`INSERT INTO kratos_identities (user_id, identity_id, email, approved)
+		SELECT id, 'id-' || username, username || '@example.com', ? FROM users WHERE username = ?`, approved, username)
+	fake.Set(username, kratostest.Session{IdentityID: "id-" + username, Email: username + "@example.com", Metadata: map[string]any{"role": role}})
+}
+
+// serve runs the request through wrap and reports the user the handler saw.
+func serve(wrap func(http.Handler) http.Handler, r *http.Request) (rec *httptest.ResponseRecorder, username string, admin bool) {
+	rec = httptest.NewRecorder()
+	wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u := UserFromContext(r.Context()); u != nil {
+			username, admin = u.Username, u.IsAdmin
+		}
+	})).ServeHTTP(rec, r)
+	return rec, username, admin
+}
+
+func requestAs(method, token string) *http.Request {
+	r := httptest.NewRequest(method, "/api/x", nil)
+	if token != "" {
+		kratostest.AddCookie(r, token)
+	}
+	return r
+}
+
+func TestAccessLevels(t *testing.T) {
+	m, db, fake := newAuthTest(t)
+	signIn(db, fake, "viewer", true, "user")
+	signIn(db, fake, "waiting", false, "user")
+	signIn(db, fake, "root", true, "admin")
+	signIn(db, fake, "listed", true, "")
+	fake.Set("halfway", kratostest.Session{IdentityID: "id-root", NeedsAAL2: true})
+	// A users.is_admin left over from an older version grants nothing.
+	signIn(db, fake, "legacy", true, "")
+	db.MustExec("UPDATE users SET is_admin = 1 WHERE username = 'legacy'")
+
+	for _, tc := range []struct {
+		token           string
+		required, admin int
+		code            string
+	}{
+		{"viewer", 200, 403, "admin_required"},
+		{"legacy", 200, 403, "admin_required"},
+		{"waiting", 403, 403, "approval_required"},
+		{"root", 200, 200, ""},
+		{"listed", 200, 200, ""},
+		{"halfway", 401, 401, "second_factor_required"},
+		{"unknown", 401, 401, "authentication_required"},
+		{"", 401, 401, "authentication_required"},
+	} {
+		if rec, _, _ := serve(m.Required, requestAs("GET", tc.token)); rec.Code != tc.required {
+			t.Errorf("%q: Required = %d, want %d", tc.token, rec.Code, tc.required)
+		}
+		rec, username, isAdmin := serve(m.AdminRequired, requestAs("GET", tc.token))
+		if rec.Code != tc.admin || !strings.Contains(rec.Body.String(), tc.code) {
+			t.Errorf("%q: AdminRequired = %d %s, want %d %s", tc.token, rec.Code, rec.Body, tc.admin, tc.code)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%q: an admin answer can be stored", tc.token)
+		}
+		if tc.admin == 200 && (username != tc.token || !isAdmin) {
+			t.Errorf("%q: handler saw %q admin=%v", tc.token, username, isAdmin)
+		}
 	}
 }
 
-// TestExpiredCacheEntriesAreNotReused covers the TTL boundary without sleeping:
-// an entry whose expiry has passed must be dropped, not served.
-func TestExpiredCacheEntriesAreNotReused(t *testing.T) {
-	m, db := newAuthTestMiddleware(t, time.Nanosecond)
-	insertUser(t, db, "alice", false)
-	token := mustToken(t, "alice", authSecret)
-
-	if u := m.authenticate(withToken(httptest.NewRequest(http.MethodGet, "/", nil), token)); u == nil {
-		t.Fatal("valid credentials rejected")
+// TestRevocationIgnoresTheWhoamiCache: the identity may come from the cache, the
+// approval may not.
+func TestRevocationIgnoresTheWhoamiCache(t *testing.T) {
+	m, db, fake := newAuthTest(t)
+	signIn(db, fake, "viewer", true, "")
+	if rec, _, _ := serve(m.Required, requestAs("GET", "viewer")); rec.Code != 200 {
+		t.Fatalf("status = %d", rec.Code)
 	}
-	time.Sleep(2 * time.Millisecond)
-	if got := m.getCached("alice"); got != nil {
-		t.Fatalf("an expired cache entry was returned: %+v", got)
+	db.MustExec("UPDATE kratos_identities SET approved = 0")
+	if rec, _, _ := serve(m.Required, requestAs("GET", "viewer")); rec.Code != 403 {
+		t.Errorf("status = %d right after the revocation, want 403", rec.Code)
 	}
 }
 
-// TestAuthMiddlewareIsSafeUnderConcurrentUse is the -race guard: the cache is
-// shared by every request goroutine, so its locking has to be correct. Run with
-// -race, this is what proves it.
-func TestAuthMiddlewareIsSafeUnderConcurrentUse(t *testing.T) {
-	m, db := newAuthTestMiddleware(t, time.Minute)
-	for i := 0; i < 5; i++ {
-		insertUser(t, db, "user"+string(rune('a'+i)), false)
-	}
-	tokens := make([]string, 5)
-	for i := range tokens {
-		tokens[i] = mustToken(t, "user"+string(rune('a'+i)), authSecret)
-	}
-
-	done := make(chan struct{})
-	for w := 0; w < 8; w++ {
-		go func(w int) {
-			defer func() { done <- struct{}{} }()
-			for i := 0; i < 25; i++ {
-				m.authenticate(withToken(httptest.NewRequest(http.MethodGet, "/", nil), tokens[(w+i)%len(tokens)]))
-				if i%5 == 0 {
-					m.InvalidateCache("user" + string(rune('a'+(i%5))))
-					m.getCached("user" + string(rune('a'+(i%5))))
+func TestMutationsNeedOurOrigin(t *testing.T) {
+	m, db, fake := newAuthTest(t)
+	signIn(db, fake, "root", true, "admin")
+	for _, wrap := range []func(http.Handler) http.Handler{m.Required, m.AdminRequired} {
+		for origin, want := range map[string]int{"https://attacker.example": 403, "http://example.com": 200, "": 200} {
+			for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+				r := requestAs(method, "root")
+				if origin != "" {
+					r.Header.Set("Origin", origin)
+				}
+				if rec, _, _ := serve(wrap, r); rec.Code != want {
+					t.Errorf("%s from %q = %d, want %d", method, origin, rec.Code, want)
 				}
 			}
-		}(w)
-	}
-	for w := 0; w < 8; w++ {
-		<-done
-	}
-	m.InvalidateAllCache()
-}
-
-// TestTheSessionCookieIsFoundUnderBothNames is the regression test for a bug
-// that made login impossible on a correctly configured HTTPS deployment.
-//
-// The handler issued the cookie as __Host-access_token whenever COOKIE_SECURE
-// was set — which is what a TLS-terminating proxy should run with — while
-// extractToken looked for "access_token". The result was a total, silent
-// failure: step1 returned 200 with a valid Set-Cookie, the browser stored it,
-// and every subsequent request came back 401 because the name never matched.
-// The Authorization header kept working, which is what sent the investigation
-// towards CORS and the reverse proxy instead of the cookie name.
-//
-// Reproduced end to end against the real nginx + backend stack before the fix:
-// Cookie: __Host-access_token=<valid token> -> 401, while
-// Authorization: Bearer <the same token>     -> 200.
-func TestTheSessionCookieIsFoundUnderBothNames(t *testing.T) {
-	m, _ := newAuthTestMiddleware(t, time.Minute)
-	insertUser(t, m.db, "alice", true)
-	token := mustToken(t, "alice", authSecret)
-
-	for _, name := range []string{"access_token", "__Host-access_token"} {
-		t.Run(name, func(t *testing.T) {
-			var seen string
-			h := m.Required(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if u := UserFromContext(r.Context()); u != nil {
-					seen = u.Username
-				}
-				w.WriteHeader(http.StatusOK)
-			}))
-
-			req := httptest.NewRequest(http.MethodGet, "/api/media/home", nil)
-			req.AddCookie(&http.Cookie{Name: name, Value: token})
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-
-			if rec.Code != http.StatusOK {
-				t.Errorf("status = %d, want 200: the session cookie was not found under %q", rec.Code, name)
+			r := requestAs("GET", "root")
+			r.Header.Set("Origin", origin)
+			if rec, _, _ := serve(wrap, r); rec.Code != 200 {
+				t.Errorf("GET from %q = %d, want 200", origin, rec.Code)
 			}
-			if seen != "alice" {
-				t.Errorf("context user = %q, want alice", seen)
-			}
-		})
+		}
 	}
 }
 
-// TestPrefixedCookieWinsWhenBothArePresent covers a deployment that flipped
-// COOKIE_SECURE while a plain cookie was still in flight. Reading the prefixed
-// one first means the new, more strongly scoped cookie decides, rather than a
-// leftover that a subdomain may have been able to set.
-func TestPrefixedCookieWinsWhenBothArePresent(t *testing.T) {
-	m, _ := newAuthTestMiddleware(t, time.Minute)
-	insertUser(t, m.db, "alice", true)
-	token := mustToken(t, "alice", authSecret)
+func TestStreamToken(t *testing.T) {
+	m, db, fake := newAuthTest(t)
+	signIn(db, fake, "root", true, "admin")
+	signIn(db, fake, "waiting", false, "")
+	mint := func(username, secret string, d time.Duration) string {
+		token, err := auth.CreateStreamToken(username, secret, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	valid := mint("root", authSecret, time.Hour)
+	inQuery := func(token string) *http.Request {
+		return httptest.NewRequest("GET", "/api/stream/play?token="+token, nil)
+	}
+	inHeader := httptest.NewRequest("GET", "/api/stream/play", nil)
+	inHeader.Header.Set("Authorization", "bearer "+valid)
 
-	r := httptest.NewRequest(http.MethodGet, "/api/media/home", nil)
-	r.AddCookie(&http.Cookie{Name: "__Host-access_token", Value: token})
-	r.AddCookie(&http.Cookie{Name: "access_token", Value: "a-stale-or-forged-value"})
+	for _, r := range []*http.Request{inQuery(valid), inHeader} {
+		if rec, username, admin := serve(m.StreamOptional, r); rec.Code != 200 || username != "root" || admin {
+			t.Errorf("stream route: %d user %q admin %v, want root without admin rights", rec.Code, username, admin)
+		}
+		for _, wrap := range []func(http.Handler) http.Handler{m.Required, m.AdminRequired} {
+			if rec, _, _ := serve(wrap, r); rec.Code != 401 {
+				t.Errorf("a stream token opened an account route: %d", rec.Code)
+			}
+		}
+	}
+	if rec, _, _ := serve(m.StreamOptional, inQuery(mint("waiting", authSecret, time.Hour))); rec.Code != 403 {
+		t.Errorf("unapproved account = %d, want 403", rec.Code)
+	}
+	for name, token := range map[string]string{
+		"expired": mint("root", authSecret, -time.Minute), "foreign key": mint("root", "x"+authSecret, time.Hour),
+		"deleted account": mint("nobody", authSecret, time.Hour), "garbage": "not-a-token", "none": "",
+	} {
+		if rec, username, _ := serve(m.StreamOptional, inQuery(token)); rec.Code != 200 || username != "" {
+			t.Errorf("%s: %d user %q, want an anonymous pass", name, rec.Code, username)
+		}
+	}
 
-	if got := extractToken(r); got != token {
-		t.Errorf("extractToken = %q, want the __Host- cookie to be preferred", got)
+	// A shared link and its signed segments keep working while Kratos is down.
+	fake.FailWith(http.StatusBadGateway)
+	withBoth := inQuery(valid)
+	kratostest.AddCookie(withBoth, "root")
+	if _, username, _ := serve(m.StreamOptional, withBoth); username != "root" {
+		t.Error("an outage broke a valid stream link")
+	}
+}
+
+func TestRequireUserExplainsWhyNobodyIsSignedIn(t *testing.T) {
+	m, db, fake := newAuthTest(t)
+	signIn(db, fake, "viewer", true, "")
+	gate := m.StreamOptional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if RequireUser(w, r) != nil {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	status := func(token string) int {
+		rec := httptest.NewRecorder()
+		gate.ServeHTTP(rec, requestAs("GET", token))
+		return rec.Code
+	}
+	if got := status("viewer"); got != 204 {
+		t.Errorf("signed in = %d, want 204", got)
+	}
+	if got := status(""); got != 401 {
+		t.Errorf("anonymous = %d, want 401", got)
+	}
+	fake.FailWith(http.StatusBadGateway)
+	if got := status("unseen"); got != 503 {
+		t.Errorf("outage = %d, want 503", got)
+	}
+	rec := httptest.NewRecorder()
+	if RequireUser(rec, requestAs("GET", "")) != nil || rec.Code != 401 {
+		t.Errorf("no middleware = %d, want 401", rec.Code)
 	}
 }

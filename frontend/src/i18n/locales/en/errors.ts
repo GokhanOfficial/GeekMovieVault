@@ -14,8 +14,6 @@ export default {
   account_not_found: 'Account not found.',
   accounts_load_failed: 'Couldn’t load accounts. Try again.',
   addon_unresolved: 'This title wasn’t found in the TMDB catalog.',
-  admin_check_failed: 'Couldn’t verify admin access right now. Try again in a moment.',
-  admin_request_rejected: 'Admin request failed the security check.',
   admin_required: 'Admin access is required for this action.',
   already_favorite: 'This title is already in your favorites.',
   api_key_required: 'Enter your API key to continue.',
@@ -51,6 +49,9 @@ export default {
   database_unavailable: 'The database isn’t available right now.',
   device_code_required: 'A device code is required to verify the connection.',
   device_credentials_required: 'Both Client ID and a device code are required for device authorization.',
+
+  // A page of another site sent the request.
+  cross_origin_rejected: 'Request rejected because it came from another site.',
 
   // Downloads, episodes, favorites and genres.
   download_start_failed: 'Couldn’t start the download. Try another source or format.',
@@ -131,7 +132,6 @@ export default {
   movie_episode_forbidden: 'Movies don’t have seasons or episodes.',
   negative_progress: 'Watch progress can’t be negative.',
   not_live_channel: 'This card isn’t a live TV channel.',
-  oidc_account_not_found: 'Casdoor account not found.',
   playback_not_configured: 'Playback service isn’t configured right now.',
   playback_request_rejected: 'Playback request was rejected for this title. Try another source.',
   playback_session_not_found: 'Your playback session ended. Start playback again.',
@@ -171,6 +171,7 @@ export default {
   self_revocation_forbidden: 'You can’t revoke approval on your own account.',
   server_busy: 'The server is busy right now. Try again shortly.',
   server_shutdown: 'The server is restarting. Try again in a moment.',
+  second_factor_required: 'Complete the second verification step to continue.',
   session_check_failed: 'Couldn’t verify your session. Refresh the page and try again.',
   simkl_episode_fallback: plural({
     one: '{count} episode was matched using SIMKL numbering because no TMDB mapping was found.',

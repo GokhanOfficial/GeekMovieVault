@@ -17,7 +17,7 @@ const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const LivePage = lazy(() => import('./pages/LivePage'))
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'))
 const AdminOverviewPage = lazy(() => import('./pages/admin/AdminOverviewPage'))
-const AdminUsersPage = lazy(() => import('./pages/admin/OIDCAccountsPage'))
+const AdminUsersPage = lazy(() => import('./pages/admin/AccountsPage'))
 const ManifestsPage = lazy(() => import('./pages/admin/ManifestsPage'))
 
 function App() {

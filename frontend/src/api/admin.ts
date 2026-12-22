@@ -289,7 +289,7 @@ export async function syncManifest(id: string): Promise<ManifestSyncResult> {
   }
 }
 
-export interface OIDCAccount {
+export interface Account {
   id: number
   username: string
   email: string | null
@@ -297,6 +297,6 @@ export interface OIDCAccount {
   is_admin?: boolean
 }
 
-export const listOIDCAccounts = (signal?: AbortSignal) => api.get<OIDCAccount[]>('/admin/accounts', { signal })
-export const setOIDCApproval = (id: number, approved: boolean) =>
+export const listAccounts = (signal?: AbortSignal) => api.get<Account[]>('/admin/accounts', { signal })
+export const setAccountApproval = (id: number, approved: boolean) =>
   api.put('/admin/accounts/' + id + '/approval', { approved })

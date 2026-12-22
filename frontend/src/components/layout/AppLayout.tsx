@@ -4,6 +4,7 @@ import { Search } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { useTouchIntegrations } from '../../hooks/useTouchIntegrations'
 import AuthOutageNotice from '../../auth/AuthOutageNotice'
+import SessionNoticeBar from '../../auth/SessionNoticeBar'
 import { cn } from '../../lib/utils'
 import { PRIMARY_NAV, isActivePath } from '../../lib/nav'
 import AccountMenu from './AccountMenu'
@@ -141,7 +142,7 @@ export default function AppLayout() {
               /
             </kbd>
           </button>
-          <AccountMenu user={user} onLogout={logout} />
+          <AccountMenu user={user} onLogout={() => void logout()} />
         </div>
       </header>
 
@@ -156,6 +157,7 @@ export default function AppLayout() {
         </Suspense>
       </main>
 
+      <SessionNoticeBar />
       <BottomNav />
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>

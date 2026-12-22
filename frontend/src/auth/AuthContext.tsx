@@ -2,7 +2,9 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useLocation, useNavigate } from 'react-router-dom'
 import axios, { type AxiosResponse } from 'axios'
 import { applyPreferredLanguage, useT } from '../i18n'
-import { getMe, getSession, logout as logoutRequest, User } from '../api/auth'
+import { getMe, getSession, type Session, type User } from '../api/auth'
+import { logout as kratosLogout } from '../api/kratos'
+import { setSessionNotice } from './sessionNotice'
 
 export interface AuthBootstrapError {
   status: number | null
@@ -19,7 +21,10 @@ interface AuthContextType {
   setUser: React.Dispatch<React.SetStateAction<User | null>>
   /** Re-runs the session bootstrap after a transient server failure. */
   retryBootstrap: () => void
-  logout: () => void
+  /** Asks again who is signed in, after a sign-in, and returns the answer. */
+  refresh: () => Promise<Session>
+  /** Leaves the user signed in, with a notice, when Kratos cannot end the session. */
+  logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -28,19 +33,21 @@ const AuthContext = createContext<AuthContextType>({
   bootstrapError: null,
   setUser: () => {},
   retryBootstrap: () => {},
-  logout: () => {},
+  refresh: () => Promise.reject(new Error('no AuthProvider')),
+  logout: () => Promise.resolve(),
 })
 
 /**
- * The signed-in user, or null. A server from before /auth/session answers 404,
+ * The current session. A server from before /auth/session answers 404,
  * and during a rolling deploy this frontend can be in front of one.
  */
-async function loadUser(signal: AbortSignal): Promise<User | null> {
+async function loadSession(signal?: AbortSignal): Promise<Session> {
   try {
     const { data } = await getSession(signal)
-    return data?.user && data.pending_approval ? { ...data.user, pending_approval: true } : data?.user ?? null
+    const user = data?.user ?? null
+    return { ...data, user: user && data.pending_approval ? { ...user, pending_approval: true } : user }
   } catch (err) {
-    if (axios.isAxiosError(err) && err.response?.status === 404) return (await getMe(signal)).data
+    if (axios.isAxiosError(err) && err.response?.status === 404) return { user: (await getMe(signal)).data }
     throw err
   }
 }
@@ -89,8 +96,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // no retry: a two-second outage while the app booted left the user on a
     // page that would never recover on its own, and the only escape was a
     // manual reload.
-    loadUser(controller.signal)
-      .then(async (loaded) => {
+    loadSession(controller.signal)
+      .then(async ({ user: loaded }) => {
         if (controller.signal.aborted) return
         // Before anything signed-in is painted, so it does not flash in another language.
         const switching = applyPreferredLanguage(loaded?.ui_language)
@@ -128,20 +135,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => controller.abort()
   }, [attempt])
 
-  const logout = useCallback(() => {
-    logoutRequest()
-      .then(({ data }) => {
-        setUser(null)
-        if (data?.redirect_to) {
-          window.location.assign(data.redirect_to)
-        } else {
-          navigateRef.current('/login', { replace: true })
-        }
-      })
-      .catch(() => {
-        setUser(null)
-        navigateRef.current('/login', { replace: true })
-      })
+  const refresh = useCallback(async () => {
+    const session = await loadSession()
+    await applyPreferredLanguage(session.user?.ui_language)
+    setUser(session.user)
+    return session
+  }, [])
+
+  const logout = useCallback(async () => {
+    try {
+      await kratosLogout()
+    } catch {
+      // Saying "signed out" here would leave an open session on a shared computer.
+      setSessionNotice('logoutFailed')
+      return
+    }
+    setSessionNotice(null)
+    setUser(null)
+    navigateRef.current('/login', { replace: true })
   }, [])
 
   const bootstrapError: AuthBootstrapError | null = useMemo(() => {
@@ -155,7 +166,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [outage, t])
 
   return (
-    <AuthContext.Provider value={{ user, loading, bootstrapError, setUser, retryBootstrap, logout }}>
+    <AuthContext.Provider value={{ user, loading, bootstrapError, setUser, retryBootstrap, refresh, logout }}>
       {children}
     </AuthContext.Provider>
   )

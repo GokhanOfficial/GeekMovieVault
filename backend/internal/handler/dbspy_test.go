@@ -18,6 +18,7 @@ import (
 
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/database"
+	"geekmovievault/internal/kratos"
 	"geekmovievault/internal/middleware"
 )
 
@@ -305,16 +306,14 @@ func newSpyHandler(t *testing.T, hold func(ctx context.Context, stmt string) err
 	t.Helper()
 	db, spy := newSpyDB(t, hold)
 	cfg := &config.Config{
-		JWTSecret:     "handler-test-secret-value-long-enough-0123456789",
-		JWTExpiryDays: 14,
-		CookieSecure:  false,
+		JWTSecret: "handler-test-secret-value-long-enough-0123456789",
 	}
 	h := &Handler{
 		DB:        db,
 		Config:    cfg,
 		Catalog:   newFakeCatalog(),
 		Providers: newFakeSources(),
-		Auth:      middleware.NewAuthMiddleware(db, cfg.JWTSecret, 0),
+		Auth:      middleware.NewAuthMiddleware(db, kratos.NewClient("http://kratos.invalid"), cfg),
 	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

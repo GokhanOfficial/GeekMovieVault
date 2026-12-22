@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listOIDCAccounts, setOIDCApproval, type OIDCAccount } from '../../api/admin'
+import { listAccounts, setAccountApproval, type Account } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
@@ -7,9 +7,9 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { describeError } from '../../lib/apiError'
 import { useT } from '../../i18n'
 
-export default function OIDCAccountsPage() {
+export default function AccountsPage() {
   const { user } = useAuth()
-  const [accounts, setAccounts] = useState<OIDCAccount[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState<number | null>(null)
   // What went wrong, as facts: the sentence is written at render.
@@ -24,7 +24,7 @@ export default function OIDCAccountsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    listOIDCAccounts(controller.signal)
+    listAccounts(controller.signal)
       .then(({ data }) => { if (!controller.signal.aborted) setAccounts(data) })
       .catch(() => { if (!controller.signal.aborted) setError({ key: 'loadFailed' }) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
@@ -35,7 +35,7 @@ export default function OIDCAccountsPage() {
     setUpdating(id)
     setError(null)
     try {
-      await setOIDCApproval(id, approved)
+      await setAccountApproval(id, approved)
       setAccounts((current) => current.map((account) => account.id === id ? { ...account, approved } : account))
     } catch (err) {
       setError({ key: 'updateFailed', cause: err })
@@ -45,8 +45,8 @@ export default function OIDCAccountsPage() {
   }
 
   return (
-    <section aria-labelledby="oidc-accounts-title">
-      <h2 id="oidc-accounts-title" className="text-xl font-semibold">{t('admin.users.title')}</h2>
+    <section aria-labelledby="accounts-title">
+      <h2 id="accounts-title" className="text-xl font-semibold">{t('admin.users.title')}</h2>
       {loading && <p role="status" className="mt-4">{t('admin.users.loading')}</p>}
       {error && <p role="alert" className="mt-4">{errorText}</p>}
       {!loading && !error && accounts.length === 0 && <p className="mt-4">{t('admin.users.empty')}</p>}

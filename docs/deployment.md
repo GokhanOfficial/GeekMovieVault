@@ -5,11 +5,14 @@ This guide covers running GeekMovieVault in production using prebuilt container 
 ## 1. Prepare Directory & Permissions
 
 ```bash
-mkdir -p geekmovievault/data
+mkdir -p geekmovievault/data geekmovievault/kratos
 cd geekmovievault
 curl -fsSLO https://raw.githubusercontent.com/GokhanOfficial/GeekMovieVault/main/docker-compose.yml
 curl -fsSLO https://raw.githubusercontent.com/GokhanOfficial/GeekMovieVault/main/.env.example
 cp .env.example .env
+for f in kratos.yml identity.schema.json start.sh; do  # bundled identity server
+  curl -fsSL -o kratos/$f https://raw.githubusercontent.com/GokhanOfficial/GeekMovieVault/main/kratos/$f
+done
 sudo chown -R 10001:10001 ./data
 ```
 
@@ -53,26 +56,17 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-## 3. OIDC Setup
+## 3. Sign-in
 
-Configure a confidential OAuth 2.0 / OIDC client in your identity provider (Casdoor, Authentik, Keycloak, etc.):
+Sign-in is handled by Ory Kratos. Choose one in `.env`:
 
-- **Grant type**: Authorization Code with **PKCE (`S256`)**
-- **Token endpoint auth**: `client_secret_basic`
-- **Redirect URI**: `https://movies.example.com/api/auth/oidc/callback`
-- **Scopes**: `openid profile email`
+- **Bundled**: `COMPOSE_PROFILES=standalone` and `APP_PUBLIC_URL=https://movies.example.com`, then create the first
+  administrator with the command in [authentication.md](authentication.md).
+- **Central**: `COMPOSE_PROFILES=` (empty), `KRATOS_PUBLIC_URL=https://id.example.com` and
+  `KRATOS_INTERNAL_URL=http://ory-kratos:4433`. [authentication.md](authentication.md) lists what the central Kratos
+  has to allow and how to join its Docker network.
 
-Set these variables in `.env`:
-
-```env
-OIDC_ISSUER=https://auth.example.com
-OIDC_CLIENT_ID=...
-OIDC_CLIENT_SECRET=...
-OIDC_REDIRECT_URI=https://movies.example.com/api/auth/oidc/callback
-ADMIN_EMAILS=admin@example.com
-```
-
-New OIDC users are created in a pending state (`approved = 0`) until an admin approves them under `/admin/users`.
+New users wait (`approved = 0`) until an administrator approves them under `/admin/users`.
 
 ## 4. Reverse Proxy Notes
 
@@ -81,12 +75,18 @@ New OIDC users are created in a pending state (`approved = 0`) until an admin ap
 - Keep `TRUST_PROXY=true` when behind the bundled `frontend` Nginx container.
 - Ensure your outer proxy does not buffer `application/x-ndjson` responses on `/api/media/media/*/sources/stream` and allows at least a 180-second read timeout on that route.
 
+- With the bundled Kratos, pass the original `Host` header on; its cookies and passkeys depend on it.
+
 ## 5. Backups & Upgrades
 
-The entire application state lives in `./data/geekmovie.db` (SQLite WAL). To back up safely without stopping the container:
+The application state lives in `./data/geekmovie.db` (SQLite WAL). To back up safely without stopping the container:
 
 ```bash
 sqlite3 ./data/geekmovie.db ".backup './data/geekmovie-backup-$(date +%F).db'"
 ```
 
-Database migrations (`001`–`018`) run automatically at startup. Always allow the full 40-second stop grace period when restarting `app` so the WAL flushes cleanly.
+The bundled Kratos keeps accounts and secrets in the `kratos_data` volume; back it up as well.
+
+Upgrading from the OIDC version needs a few extra steps: see [authentication.md](authentication.md#upgrading-from-the-oidc-version).
+
+Database migrations (`001`–`027`) run automatically at startup. Always allow the full 40-second stop grace period when restarting `app` so the WAL flushes cleanly.

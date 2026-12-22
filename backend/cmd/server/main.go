@@ -17,12 +17,11 @@ import (
 
 	"github.com/jmoiron/sqlx"
 
-	"geekmovievault/internal/auth"
 	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/database"
 	"geekmovievault/internal/handler"
-
+	"geekmovievault/internal/kratos"
 	"geekmovievault/internal/manifests"
 	"geekmovievault/internal/middleware"
 	"geekmovievault/internal/provider"
@@ -54,15 +53,6 @@ func main() {
 	if err := cfg.Validate(); err != nil {
 		failFastConfig(err)
 	}
-	if err := cfg.OIDC.Validate(); err != nil {
-		log.Fatal(err)
-	}
-	if !cfg.OIDC.HasAdmins() {
-		log.Printf("WARNING: ADMIN_EMAILS and ADMIN_SUBS are both empty; /admin access is disabled (fail-closed).")
-	}
-	cfg.CookieSecure = true
-	oidcLogin := auth.NewOIDCLogin(cfg.OIDC.EffectiveIssuer(),
-		cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, cfg.OIDC.RedirectURI)
 	log.Printf("GeekMovieVault starting on port %d", cfg.Port)
 
 	// --- Data directory ---
@@ -102,7 +92,7 @@ func main() {
 		failFastConfig(err)
 	}
 	providerClient := provider.NewClient(cfg)
-	authMiddleware := middleware.NewOIDCAuthMiddleware(db, cfg.JWTSecret)
+	authMiddleware := middleware.NewAuthMiddleware(db, kratos.NewClient(cfg.Kratos.InternalURL), cfg)
 	streamer := proxy.NewStreamer(cfg, db)
 
 	// Manifest store, syncer and scheduler. All three are built from the SAME cfg
@@ -122,7 +112,6 @@ func main() {
 		Catalog:        catalogClient,
 		Providers:      providerClient,
 		Streamer:       streamer,
-		OIDC:           oidcLogin,
 		Auth:           authMiddleware,
 		Manifests:      manifestStore,
 		ManifestSyncer: manifestSyncer,
@@ -374,17 +363,16 @@ func runHealthcheck() int {
 }
 
 // failFastConfig aborts startup for configuration that must never reach the
-// network. JWT_SECRET is the HMAC key for every session token: booting with
-// the placeholder value that ships in docker-compose.yml/.env means anyone who
-// has seen the repo can sign their own token. Refusing to start is the only
-// safe outcome.
+// network. JWT_SECRET is the HMAC key for every playback link and signed URL:
+// booting with a published placeholder means anyone who has seen the repo can
+// sign their own. Refusing to start is the only safe outcome.
 func failFastConfig(err error) {
 	if errors.Is(err, config.ErrInsecureJWTSecret) {
 		log.Printf("FATAL: güvenli olmayan yapılandırma: %v", err)
 		log.Println("")
 		log.Println("  JWT_SECRET boş, örnek değer, kolay tahmin edilir ya da 32 karakterden kısa.")
-		log.Println("  Bu anahtar tüm oturum jetonlarını imzalar; değeri bilinirse")
-		log.Println("  bir kişi kendine geçerli bir oturum jetonu üretebilir.")
+		log.Println("  Bu anahtar oynatma bağlantılarını imzalar; değeri bilinirse")
+		log.Println("  bir kişi başkası adına geçerli bağlantı üretebilir.")
 		log.Println("")
 		log.Println("  Nasıl düzeltilir:")
 		log.Println("    openssl rand -base64 48   # ya da: head -c 48 /dev/urandom | base64")

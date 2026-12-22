@@ -14,8 +14,6 @@ export default {
   account_not_found: 'Compte introuvable.',
   accounts_load_failed: 'Impossible de charger la liste des comptes. Réessaie.',
   addon_unresolved: 'Ce titre est introuvable dans le catalogue TMDB.',
-  admin_check_failed: 'Impossible de vérifier les droits administrateur pour le moment. Réessaie un peu plus tard.',
-  admin_request_rejected: 'La requête d’administration n’a pas passé le contrôle de sécurité.',
   admin_required: 'Des droits administrateur sont requis pour cette action.',
   already_favorite: 'Ce titre est déjà dans tes favoris.',
   api_key_required: 'Saisis ta clé API pour continuer.',
@@ -52,6 +50,9 @@ export default {
   database_unavailable: 'La base de données est inaccessible pour le moment.',
   device_code_required: 'Un code d’appareil est nécessaire pour vérifier la connexion.',
   device_credentials_required: 'Le Client ID et le code d’appareil sont nécessaires pour la vérification.',
+
+  // A page of another site sent the request.
+  cross_origin_rejected: 'Requête refusée car elle provient d’un autre site.',
 
   // Downloads, episodes, favourites and genres.
   download_start_failed: 'Impossible de lancer le téléchargement. Essaie une autre source ou un autre format.',
@@ -132,7 +133,6 @@ export default {
   movie_episode_forbidden: 'Impossible d’indiquer une saison ou un épisode pour un film.',
   negative_progress: 'La position de lecture ne peut pas être négative.',
   not_live_channel: 'Cette carte ne correspond pas à une chaîne TV en direct.',
-  oidc_account_not_found: 'Compte Casdoor introuvable.',
   playback_not_configured: 'Le service de lecture n’est pas configuré pour le moment.',
   playback_request_rejected: 'La demande de lecture a été refusée pour ce titre. Essaie une autre source.',
   playback_session_not_found: 'La session de lecture a expiré. Relance la lecture.',
@@ -172,6 +172,7 @@ export default {
   self_revocation_forbidden: 'Tu ne peux pas révoquer l’approbation de ton propre compte.',
   server_busy: 'Le serveur est occupé pour le moment. Réessaie dans un instant.',
   server_shutdown: 'Le serveur redémarre. Réessaie un peu plus tard.',
+  second_factor_required: 'Termine la seconde étape de vérification pour continuer.',
   session_check_failed: 'Impossible de vérifier ta session. Actualise la page et réessaie.',
   simkl_episode_fallback: plural({
     one: '{count}\u00a0épisode associé selon la numérotation SIMKL faute de correspondance TMDB.',

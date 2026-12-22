@@ -21,8 +21,6 @@ export default {
   account_not_found: 'Hesap bulunamadı.',
   accounts_load_failed: 'Hesap listesi yüklenemedi. Tekrar dene.',
   addon_unresolved: 'Bu yapım TMDB kataloğunda bulunamadı.',
-  admin_check_failed: 'Yönetici yetkisi şu anda doğrulanamıyor. Biraz sonra tekrar dene.',
-  admin_request_rejected: 'Yönetim isteği güvenlik denetiminden geçemedi.',
   admin_required: 'Bu işlem için yönetici yetkisi gerekiyor.',
   already_favorite: 'Bu yapım zaten favorilerinde.',
   api_key_required: 'Devam etmek için API anahtarını gir.',
@@ -58,6 +56,9 @@ export default {
   database_unavailable: 'Veritabanına şu anda ulaşılamıyor.',
   device_code_required: 'Bağlantıyı doğrulamak için cihaz kodu gerekli.',
   device_credentials_required: 'Cihaz doğrulaması için Client ID ve cihaz kodu gerekli.',
+
+  // A page of another site sent the request.
+  cross_origin_rejected: 'İstek başka bir siteden geldiği için reddedildi.',
 
   // Downloads, episodes, favourites and genres.
   download_start_failed: 'İndirme başlatılamadı. Başka bir kaynak ya da biçimle tekrar dene.',
@@ -141,7 +142,6 @@ export default {
   movie_episode_forbidden: 'Filmler için sezon veya bölüm belirtilemez.',
   negative_progress: 'İzleme süresi sıfırdan küçük olamaz.',
   not_live_channel: 'Bu kart canlı bir TV kanalı değil.',
-  oidc_account_not_found: 'Casdoor hesabı bulunamadı.',
   playback_not_configured: 'Oynatma servisi şu anda yapılandırılmamış.',
   playback_request_rejected: 'Bu yapım için oynatma isteği reddedildi. Başka bir kaynak dene.',
   playback_session_not_found: 'Oynatma oturumu sona erdi. Yayını yeniden başlat.',
@@ -183,6 +183,7 @@ export default {
   self_revocation_forbidden: 'Kendi hesabının onayını kaldıramazsın.',
   server_busy: 'Sunucu şu anda yoğun. Kısa süre sonra tekrar dene.',
   server_shutdown: 'Sunucu şu anda yeniden başlatılıyor. Biraz sonra tekrar dene.',
+  second_factor_required: 'Devam etmek için ikinci doğrulama adımını tamamla.',
   session_check_failed: 'Oturumun doğrulanamadı. Sayfayı yenileyip tekrar dene.',
   // Sync warning: episodes matched by SIMKL's numbering because TMDB had no mapping.
   simkl_episode_fallback: plural({

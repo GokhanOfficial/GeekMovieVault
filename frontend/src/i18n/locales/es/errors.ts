@@ -17,8 +17,6 @@ export default {
   account_not_found: 'No se encontró la cuenta.',
   accounts_load_failed: 'No se pudo cargar la lista de cuentas. Inténtalo de nuevo.',
   addon_unresolved: 'Este título no se encontró en el catálogo de TMDB.',
-  admin_check_failed: 'No se pueden verificar los permisos de administrador ahora mismo. Inténtalo más tarde.',
-  admin_request_rejected: 'La solicitud de administración no pasó la comprobación de seguridad.',
   admin_required: 'Se requieren permisos de administrador para esta acción.',
   already_favorite: 'Este título ya está en tus favoritos.',
   api_key_required: 'Introduce tu clave API para continuar.',
@@ -54,6 +52,9 @@ export default {
   database_unavailable: 'La base de datos no está disponible ahora mismo.',
   device_code_required: 'Se requiere el código de dispositivo para verificar la conexión.',
   device_credentials_required: 'Se requieren Client ID y código de dispositivo para la verificación.',
+
+  // A page of another site sent the request.
+  cross_origin_rejected: 'Se rechazó la solicitud porque proviene de otro sitio.',
 
   // Downloads, episodes, favourites and genres.
   download_start_failed: 'No se pudo iniciar la descarga. Prueba con otra fuente o formato.',
@@ -135,7 +136,6 @@ export default {
   movie_episode_forbidden: 'No se puede especificar temporada ni episodio para una película.',
   negative_progress: 'El tiempo de reproducción no puede ser negativo.',
   not_live_channel: 'Esta tarjeta no corresponde a un canal de TV en vivo.',
-  oidc_account_not_found: 'No se encontró la cuenta de Casdoor.',
   playback_not_configured: 'El servicio de reproducción no está configurado actualmente.',
   playback_request_rejected: 'Se rechazó la solicitud de reproducción para este título. Prueba con otra fuente.',
   playback_session_not_found: 'La sesión de reproducción terminó. Reinicia la reproducción.',
@@ -176,6 +176,7 @@ export default {
   self_revocation_forbidden: 'No puedes revocar la aprobación de tu propia cuenta.',
   server_busy: 'El servidor está ocupado ahora mismo. Inténtalo de nuevo en breve.',
   server_shutdown: 'El servidor se está reiniciando. Inténtalo más tarde.',
+  second_factor_required: 'Completa el segundo paso de verificación para continuar.',
   session_check_failed: 'No se pudo verificar tu sesión. Recarga la página e inténtalo de nuevo.',
   simkl_episode_fallback: plural({
     one: '{count} episodio se asoció con la numeración de SIMKL porque no se encontró correspondencia en TMDB.',

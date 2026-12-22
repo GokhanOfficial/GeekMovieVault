@@ -49,7 +49,10 @@ func (h *Handler) AdminOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var users []userRow
-	if err := h.DB.Select(&users, "SELECT id, username, display_name, is_admin, telegram_chat_id, created_at FROM users ORDER BY created_at DESC"); err != nil {
+	// is_admin as of the last sign-in; see accountOut.
+	if err := h.DB.Select(&users, `SELECT users.id, username, display_name, telegram_chat_id, created_at,
+		COALESCE(k.is_admin AND k.approved, 0) AS is_admin
+		FROM users LEFT JOIN kratos_identities k ON k.user_id = users.id ORDER BY created_at DESC`); err != nil {
 		slog.Error("admin overview: list users failed", "err", err)
 		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
@@ -116,46 +119,11 @@ func (h *Handler) AdminOverview(w http.ResponseWriter, r *http.Request) {
 		byUser[c.UserID] = c
 	}
 
-	oidcAdminByUser := make(map[int]bool)
-	if h.OIDC != nil && h.Config != nil && h.Config.OIDC.HasAdmins() {
-		type oidcRow struct {
-			UserID   int     `db:"user_id"`
-			Issuer   string  `db:"issuer"`
-			Subject  *string `db:"subject"`
-			Email    string  `db:"email"`
-			Approved bool    `db:"approved"`
-		}
-		var oidcRows []oidcRow
-		if err := h.DB.SelectContext(r.Context(), &oidcRows,
-			"SELECT user_id, issuer, subject, email, approved FROM oidc_accounts"); err != nil {
-			slog.Error("admin overview: list oidc_accounts failed", "err", err)
-			httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
-			return
-		}
-		issuer := h.oidcIssuer()
-		for _, row := range oidcRows {
-			if issuer == "" || row.Issuer != issuer || !row.Approved {
-				continue
-			}
-			sub := ""
-			if row.Subject != nil {
-				sub = *row.Subject
-			}
-			if h.Config.OIDC.IsAdmin(row.Email, sub) {
-				oidcAdminByUser[row.UserID] = true
-			}
-		}
-	}
-
 	metrics := make([]adminUserMetric, 0, len(users))
 	adminCount := 0
 
 	for _, u := range users {
-		isAdmin := u.IsAdmin
-		if h.OIDC != nil {
-			isAdmin = oidcAdminByUser[u.ID]
-		}
-		if isAdmin {
+		if u.IsAdmin {
 			adminCount++
 		}
 
@@ -164,7 +132,7 @@ func (h *Handler) AdminOverview(w http.ResponseWriter, r *http.Request) {
 			ID:              u.ID,
 			Username:        u.Username,
 			DisplayName:     u.DisplayName,
-			IsAdmin:         isAdmin,
+			IsAdmin:         u.IsAdmin,
 			TotalDownloadGB: roundGB(c.TotalBytes),
 			DownloadCount:   c.DownloadCnt,
 			PageVisitCount:  c.PageVisits,

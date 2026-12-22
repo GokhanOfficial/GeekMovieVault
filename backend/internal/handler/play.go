@@ -68,9 +68,8 @@ const (
 
 // Play serves GET /api/stream/play.
 func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek veya indirmek için giriş yapmalısınız")
 		return
 	}
 
@@ -278,9 +277,8 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 // expiring CDN URL and hand it to somebody else later. `no-store` says the same
 // thing to the caches that read headers.
 func (h *Handler) Direct(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek veya indirmek için giriş yapmalısınız")
 		return
 	}
 
