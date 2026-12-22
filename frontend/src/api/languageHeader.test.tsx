@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { useEffect } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -25,6 +25,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // Unmount first: the reset changes the language, and a mounted page would fetch again.
+  cleanup()
   api.defaults.adapter = realAdapter
   resetI18n()
 })
