@@ -17,7 +17,7 @@ export default {
     loading: 'Yönetim oturumu yükleniyor…',
     forbiddenTitle: 'Yönetici yetkisi gerekiyor',
     forbiddenDescription: 'Bu alana yalnızca yetkili yöneticiler erişebilir.',
-    home: 'Anasayfaya dön',
+    home: 'Ana sayfaya dön',
     tabsLabel: 'Yönetim sekmeleri',
     tabs: {
       overview: 'Genel bakış',
@@ -60,7 +60,7 @@ export default {
     noLink: 'Casdoor bağlantısı yok',
     approved: 'Onaylı',
     pending: 'Onay bekliyor',
-    selfRevoke: 'Kendi hesabınızın onayını kaldıramazsınız',
+    selfRevoke: 'Kendi hesabının onayını kaldıramazsın',
     // Buttons.
     revoke: 'Erişimi kaldır',
     approve: 'Onayla',
@@ -125,7 +125,7 @@ export default {
     }),
     // "In N manifests", the opening of `description`.
     inManifests: plural({ other: '{count} manifestte' }),
-    approving: 'Onaylanıyor ve yükleniyor...',
+    approving: 'Onaylanıyor ve yükleniyor…',
     // Button per manifest; {name} is the manifest, {count} the number of changed hashes.
     approve: plural({ other: '{name}: {count} özeti onayla' }),
   },
@@ -148,7 +148,7 @@ export default {
     urlLabel: 'Manifest adresi',
     nameLabel: 'Etiket (isteğe bağlı)',
     submit: 'Ekle',
-    submitting: 'Ekleniyor...',
+    submitting: 'Ekleniyor…',
     // MANIFEST_HOST_ALLOWLIST is a server setting name.
     urlHint:
       'Bir Stremio manifest adresi. Yalnızca https kabul edilir; http için host’un MANIFEST_HOST_ALLOWLIST listesinde olması gerekir.',
@@ -187,17 +187,17 @@ export default {
     autoUpdateDescription:
       'Yeni paket özetlerini sormadan onaylar. Yalnızca kaynağına güvendiğin, sık güncellenen manifestler için.',
     autoUpdateSwitch: '{name} otomatik güncelle',
-    approvingHashes: 'Özetler onaylanıyor ve yükleniyor...',
+    approvingHashes: 'Özetler onaylanıyor ve yükleniyor…',
     approveHashes: 'Özetleri onayla ve yükle',
-    syncNow: 'Şimdi senkronize et',
+    syncNow: 'Şimdi eşitle',
     delete: 'Sil',
   },
   // A manifest's homepage catalogs.
   catalogs: {
     sectionLabel: '{name} katalog listesi',
     title: 'Kataloglar',
-    showOnHome: 'Anasayfada göster',
-    homeSwitch: '{name} anasayfa katalogları',
+    showOnHome: 'Ana sayfada göster',
+    homeSwitch: '{name} ana sayfa katalogları',
     // Accessible names of the catalog lists, one per media kind.
     movieList: '{name} film katalogları',
     seriesList: '{name} dizi katalogları',

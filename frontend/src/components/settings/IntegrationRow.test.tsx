@@ -97,18 +97,18 @@ describe('IntegrationRow status card', () => {
         }),
       }),
     )
-    const card = screen.getByRole('region', { name: 'Senkronizasyon durumu' })
+    const card = screen.getByRole('region', { name: 'Eşitleme durumu' })
 
     // Relative time with the absolute time in the tooltip.
     expect(within(card).getByText('5 dakika önce')).toHaveAttribute('title', formatDateTime(FIVE_MIN_AGO))
     expect(within(card).getByText('2 saat önce')).toHaveAttribute('title', formatDateTime(TWO_HOURS_AGO))
     expect(card).toHaveTextContent('Son kontrol:')
-    expect(card).toHaveTextContent('Son tam senkron:')
+    expect(card).toHaveTextContent('Son tam eşitleme:')
 
     expect(within(card).getByTestId('sync-result-simkl')).toHaveTextContent(
-      '412 bölüm, 3 film içe aktarıldı · 37 gönderildi · 2 eşlenemedi',
+      '412 bölüm, 3 film içe aktarıldı · 37 gönderildi · 2 eşleştirilemedi',
     )
-    expect(within(card).getByRole('list', { name: 'Senkronizasyon uyarıları' })).toHaveTextContent(
+    expect(within(card).getByRole('list', { name: 'Eşitleme uyarıları' })).toHaveTextContent(
       'Bazı bölümler atlandı',
     )
     expect(within(card).getByText('Son hata: SIMKL 503')).toHaveClass('text-destructive')
@@ -122,22 +122,22 @@ describe('IntegrationRow status card', () => {
 
   it('renders without a sync object and with every value null', () => {
     renderRow(makeStatus('trakt', { sync: null }))
-    const card = screen.getByRole('region', { name: 'Senkronizasyon durumu' })
+    const card = screen.getByRole('region', { name: 'Eşitleme durumu' })
     expect(card).toHaveTextContent('Son kontrol: henüz yapılmadı')
-    expect(card).toHaveTextContent('Son tam senkron: henüz yapılmadı')
+    expect(card).toHaveTextContent('Son tam eşitleme: henüz yapılmadı')
     expect(within(card).queryByTestId('sync-result-trakt')).toBeNull()
     expect(within(card).queryByRole('list', { name: 'Kota' })).toBeNull()
     expect(card).not.toHaveTextContent('Bekleyen')
-    expect(card).not.toHaveTextContent('Eşlenemeyen')
+    expect(card).not.toHaveTextContent('Eşleştirilemeyen')
     expect(within(card).queryByRole('note')).toBeNull()
     expect(within(card).queryByRole('button')).toBeNull()
-    expect(screen.queryByText('Senkronize ediliyor…')).toBeNull()
+    expect(screen.queryByText('Eşitleniyor…')).toBeNull()
     expect(within(card).getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('does not draw a card for a service that is not connected', () => {
     renderRow(makeStatus('trakt', { connected: false, configured: true, sync: makeSync() }))
-    expect(screen.queryByRole('region', { name: 'Senkronizasyon durumu' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Eşitleme durumu' })).toBeNull()
   })
 
   it('tolerates a result with only some keys and a null quota/limits', () => {
@@ -181,8 +181,8 @@ describe('IntegrationRow status card', () => {
     renderRow(makeStatus('trakt', { sync: makeSync({ running: true }) }), { syncing: true })
     const live = screen.getByRole('status')
     expect(live).toHaveAttribute('aria-live', 'polite')
-    expect(live).toHaveTextContent('Senkronize ediliyor…')
-    expect(screen.getByRole('button', { name: 'Şimdi senkronize et' })).toHaveAttribute(
+    expect(live).toHaveTextContent('Eşitleniyor…')
+    expect(screen.getByRole('button', { name: 'Şimdi eşitle' })).toHaveAttribute(
       'aria-disabled',
       'true',
     )
@@ -208,22 +208,22 @@ describe('IntegrationRow status card', () => {
 describe('IntegrationRow outbox', () => {
   it('offers a retry for dead entries and calls it', async () => {
     const props = renderRow(makeStatus('trakt', { sync: makeSync({ pending_outbox: 1, dead_outbox: 2 }) }))
-    const card = screen.getByRole('region', { name: 'Senkronizasyon durumu' })
+    const card = screen.getByRole('region', { name: 'Eşitleme durumu' })
     expect(card).toHaveTextContent('Bekleyen 1 işlem')
     expect(card).toHaveTextContent('2 işlem gönderilemedi')
-    await userEvent.click(within(card).getByRole('button', { name: 'Yeniden dene' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Tekrar dene' }))
     expect(props.onRetryDead).toHaveBeenCalledTimes(1)
   })
 
   it('has no retry button when nothing is dead', () => {
     renderRow(makeStatus('trakt', { sync: makeSync({ pending_outbox: 3, dead_outbox: 0 }) }))
-    expect(screen.queryByRole('button', { name: 'Yeniden dene' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Tekrar dene' })).toBeNull()
     expect(screen.queryByText(/gönderilemedi/)).toBeNull()
   })
 
   it('blocks the retry while it runs without dropping focus or clicks', async () => {
     const props = renderRow(makeStatus('trakt', { sync: makeSync({ dead_outbox: 1 }) }), { busy: 'retry' })
-    const button = screen.getByRole('button', { name: 'Yeniden dene' })
+    const button = screen.getByRole('button', { name: 'Tekrar dene' })
     expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button).not.toBeDisabled()
     await userEvent.click(button)
@@ -241,13 +241,13 @@ describe('IntegrationRow unmatched list', () => {
     replyWith('get', '/user/integrations/trakt/unmatched', ITEMS)
     renderRow(makeStatus('trakt', { sync: makeSync({ unmatched_count: 5 }) }))
 
-    const toggle = screen.getByRole('button', { name: /Eşlenemeyen 5 öğe/ })
+    const toggle = screen.getByRole('button', { name: /Eşleştirilemeyen 5 öğe/ })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     expect(callsTo('/user/integrations/trakt/unmatched')).toHaveLength(0)
 
     await userEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const list = await screen.findByRole('list', { name: 'Eşlenemeyen öğeler' })
+    const list = await screen.findByRole('list', { name: 'Eşleştirilemeyen öğeler' })
     expect(within(list).getByText('Gizemli Dizi')).toBeInTheDocument()
     expect(list).toHaveTextContent('tmdb_yok')
     expect(list).toHaveTextContent(formatDateTime('2026-12-18T10:00:00Z'))
@@ -263,7 +263,7 @@ describe('IntegrationRow unmatched list', () => {
   })
 
   it('hints about SIMKL watchlist entries only when such an entry is on the list', async () => {
-    const HINT = /SIMKL'deki 'İzlenecek' kaydı bir sonraki tam senkronda listene geri eklenebilir/
+    const HINT = /SIMKL’deki “İzlenecek” kaydı bir sonraki tam eşitlemede listene geri eklenebilir/
     replyWith('get', '/user/integrations/simkl/unmatched', [
       ...ITEMS,
       {
@@ -274,14 +274,14 @@ describe('IntegrationRow unmatched list', () => {
       },
     ])
     renderRow(makeStatus('simkl', { sync: makeSync({ unmatched_count: 3 }) }))
-    await userEvent.click(screen.getByRole('button', { name: /Eşlenemeyen 3 öğe/ }))
-    expect(await screen.findByText(HINT)).toHaveTextContent("kaldırmak için SIMKL'de listeden çıkar.")
+    await userEvent.click(screen.getByRole('button', { name: /Eşleştirilemeyen 3 öğe/ }))
+    expect(await screen.findByText(HINT)).toHaveTextContent('kalıcı olarak kaldırmak için SIMKL’de listeden çıkar.')
   })
 
   it('shows no SIMKL hint for other reasons', async () => {
     replyWith('get', '/user/integrations/simkl/unmatched', ITEMS)
     renderRow(makeStatus('simkl', { sync: makeSync({ unmatched_count: 2 }) }))
-    await userEvent.click(screen.getByRole('button', { name: /Eşlenemeyen 2 öğe/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Eşleştirilemeyen 2 öğe/ }))
     await screen.findByText('Gizemli Dizi')
     expect(screen.queryByText(/geri eklenebilir/)).toBeNull()
   })
@@ -294,7 +294,7 @@ describe('IntegrationRow unmatched list', () => {
     })
     renderRow(makeStatus('simkl', { sync: makeSync({ unmatched_count: 2 }) }))
 
-    await userEvent.click(screen.getByRole('button', { name: /Eşlenemeyen 2 öğe/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Eşleştirilemeyen 2 öğe/ }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Liste yüklenemedi.')
 
     fail = false
@@ -304,18 +304,18 @@ describe('IntegrationRow unmatched list', () => {
 
   it('has no toggle when nothing is unmatched', () => {
     renderRow(makeStatus('trakt', { sync: makeSync({ unmatched_count: 0 }) }))
-    expect(screen.queryByRole('button', { name: /Eşlenemeyen/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Eşleştirilemeyen/ })).toBeNull()
   })
 
   it('fetches again when a newer sync changed the count while it is open', async () => {
     replyWith('get', '/user/integrations/trakt/unmatched', ITEMS)
     const view = renderRow(makeStatus('trakt', { sync: makeSync({ unmatched_count: 2 }) }))
-    await userEvent.click(screen.getByRole('button', { name: /Eşlenemeyen 2 öğe/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Eşleştirilemeyen 2 öğe/ }))
     await screen.findByText('Gizemli Dizi')
     expect(callsTo('/user/integrations/trakt/unmatched')).toHaveLength(1)
 
     view.update(makeStatus('trakt', { sync: makeSync({ unmatched_count: 3 }) }))
-    expect(screen.getByRole('button', { name: /Eşlenemeyen 3 öğe/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /Eşleştirilemeyen 3 öğe/ })).toHaveAttribute('aria-expanded', 'true')
     await waitFor(() => expect(callsTo('/user/integrations/trakt/unmatched')).toHaveLength(2))
   })
 })
@@ -323,7 +323,7 @@ describe('IntegrationRow unmatched list', () => {
 describe('IntegrationRow manual sync', () => {
   it('counts down and disables the button after a 429', () => {
     renderRow(makeStatus('trakt'), { cooldown: 87 })
-    const button = screen.getByRole('button', { name: 'Şimdi senkronize et' })
+    const button = screen.getByRole('button', { name: 'Şimdi eşitle' })
     expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('87 sn sonra tekrar deneyebilirsin')).toBeInTheDocument()
     expect(button).toHaveAccessibleDescription('87 sn sonra tekrar deneyebilirsin')
@@ -331,14 +331,14 @@ describe('IntegrationRow manual sync', () => {
 
   it('calls onSync when idle', async () => {
     const props = renderRow(makeStatus('trakt'))
-    await userEvent.click(screen.getByRole('button', { name: 'Şimdi senkronize et' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Şimdi eşitle' }))
     expect(props.onSync).toHaveBeenCalledTimes(1)
     expect(screen.queryByText(/sn sonra tekrar/)).toBeNull()
   })
 
   it('stays focusable and ignores clicks while blocked', async () => {
     const props = renderRow(makeStatus('trakt'), { syncing: true })
-    const button = screen.getByRole('button', { name: 'Şimdi senkronize et' })
+    const button = screen.getByRole('button', { name: 'Şimdi eşitle' })
     expect(button).not.toBeDisabled()
     expect(button).toHaveAttribute('aria-disabled', 'true')
     button.focus()
@@ -349,7 +349,7 @@ describe('IntegrationRow manual sync', () => {
 
   it('stays focusable and ignores clicks during the countdown', async () => {
     const props = renderRow(makeStatus('trakt'), { cooldown: 5 })
-    const button = screen.getByRole('button', { name: 'Şimdi senkronize et' })
+    const button = screen.getByRole('button', { name: 'Şimdi eşitle' })
     expect(button).not.toBeDisabled()
     await userEvent.click(button)
     expect(props.onSync).not.toHaveBeenCalled()
@@ -358,7 +358,7 @@ describe('IntegrationRow manual sync', () => {
   it('waits for the POST with the spinner and a blocked button', async () => {
     renderRow(makeStatus('trakt'), { busy: 'sync' })
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Şimdi senkronize et' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Şimdi eşitle' })).toHaveAttribute(
         'aria-disabled',
         'true',
       ),
@@ -368,7 +368,7 @@ describe('IntegrationRow manual sync', () => {
 
 describe('IntegrationRow own app', () => {
   const NO_APP_HINT =
-    'Bağlanmak için kendi uygulamanı ekle ya da yöneticiden ortak uygulamayı yapılandırmasını iste'
+    'Bağlanmak için kendi uygulamanı ekle ya da yöneticiden ortak uygulamayı yapılandırmasını iste.'
   const typed = { api_key: 'my-id', api_secret: 'my-secret', access_token: '', enabled: true }
   const toggle = () => screen.getByRole('button', { name: 'Kendi uygulamanı kullan' })
 
@@ -454,7 +454,7 @@ describe('IntegrationRow own app', () => {
       'href',
       'https://simkl.com/settings/developer/',
     )
-    await userEvent.click(screen.getByRole('button', { name: 'SIMKL Callback URI kopyala' }))
+    await userEvent.click(screen.getByRole('button', { name: 'SIMKL Callback URI’sini kopyala' }))
     expect(props.onCopyCallback).toHaveBeenCalledWith(uri)
   })
 

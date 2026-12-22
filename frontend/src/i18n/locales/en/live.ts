@@ -1,0 +1,18 @@
+export default {
+  defaultTitle: 'Live TV',
+  opening: 'Opening channel',
+  searching: 'Finding streams for {title}.',
+  failedTitle: 'Couldn’t open channel',
+  invalidLink: 'This link doesn’t point to a valid live channel.',
+  unreachable: 'This channel stream can’t be reached right now. Check your connection and try again.',
+  noSourcesTitle: 'No stream found',
+  noSourcesHint: 'There’s no playable source for this channel right now. Streams change often, so try again later.',
+  broadcast: 'Live broadcast',
+  allFailedTitle: 'Couldn’t play any source',
+  allFailedHint: 'This channel isn’t loading right now. Try refreshing the source list.',
+  refreshSources: 'Refresh sources',
+  badge: 'Live',
+  sources: 'Stream sources',
+  sourceFailed: 'failed',
+  back: 'Back to home',
+} as const

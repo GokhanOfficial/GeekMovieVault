@@ -20,7 +20,7 @@ const standIn = {
 const list: UserList = {
   id: 1,
   slug: 'watchlist',
-  name: 'Daha Sonra İzle',
+  name: 'Daha sonra izle',
   kind: 'watchlist',
   source: 'local',
   item_count: 0,
@@ -48,7 +48,7 @@ describe('library language', () => {
       </MemoryRouter>
     )
     const { rerender } = render(view(list))
-    expect(screen.getByRole('heading', { name: 'Daha Sonra İzle' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Daha sonra izle' })).toBeInTheDocument()
 
     await act(async () => {
       await setLanguage('en')

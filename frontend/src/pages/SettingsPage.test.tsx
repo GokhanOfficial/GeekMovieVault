@@ -62,7 +62,7 @@ describe('SettingsPage', () => {
       integrations: [makeStatus('trakt'), makeStatus('simkl'), makeStatus('mdblist')],
     })
     renderSettings()
-    const intro = await screen.findByRole('switch', { name: 'Otomatik intro atlama' })
+    const intro = await screen.findByRole('switch', { name: 'İntroyu otomatik atla' })
     expect(intro).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(intro)
     expect(intro).toHaveAttribute('aria-checked', 'true')
@@ -201,7 +201,7 @@ describe('SettingsPage', () => {
     expect(screen.getByTestId('trakt-callback-uri')).toHaveTextContent(expectedTraktUri)
     expect(screen.getByTestId('simkl-callback-uri')).toHaveTextContent(expectedSimklUri)
 
-    await userEvent.click(screen.getByRole('button', { name: 'SIMKL Callback URI kopyala' }))
+    await userEvent.click(screen.getByRole('button', { name: 'SIMKL Callback URI’sini kopyala' }))
     expect(writeText).toHaveBeenCalledWith(expectedSimklUri)
     expect(await screen.findByText('Kopyalandı')).toBeInTheDocument()
   })
@@ -377,8 +377,8 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('@mdb_tester')).toBeInTheDocument()
 
     // Trigger MDBList sync: the server answers 202 at once, the page shows it running.
-    await userEvent.click(within(mdbCard).getByRole('button', { name: 'Şimdi senkronize et' }))
-    expect(await within(mdbCard).findByText('Senkronize ediliyor…')).toBeInTheDocument()
+    await userEvent.click(within(mdbCard).getByRole('button', { name: 'Şimdi eşitle' }))
+    expect(await within(mdbCard).findByText('Eşitleniyor…')).toBeInTheDocument()
     expect(callsTo('/user/integrations/mdblist/sync')).toHaveLength(1)
 
     // Disconnect MDBList.
@@ -486,7 +486,7 @@ describe('SettingsPage', () => {
     // SIMKL device-code flow inside collapsible <details>.
     const simklCard = await openSetup('simkl')
     await userEvent.click(within(simklCard).getByText('Başka bir yolla bağlan'))
-    await userEvent.click(within(simklCard).getByRole('button', { name: 'Kodla bağlan' }))
+    await userEvent.click(within(simklCard).getByRole('button', { name: 'Cihaz kodu ile bağlan' }))
 
     expect(await screen.findByText('SMKL99')).toBeInTheDocument()
     await userEvent.click(within(simklCard).getByRole('button', { name: 'Bağlantıyı doğrula' }))
@@ -563,7 +563,7 @@ describe('SettingsPage', () => {
     expect(actions(simkl)).toEqual(['Bağlantıyı tamamla', 'Bağlantıyı kaldır'])
 
     const mdblist = screen.getByTestId('integration-card-mdblist')
-    expect(within(mdblist).getByRole('button', { name: 'Şimdi senkronize et' })).toBeInTheDocument()
+    expect(within(mdblist).getByRole('button', { name: 'Şimdi eşitle' })).toBeInTheDocument()
   })
 
   it('keeps the rest of the page when the integrations cannot be loaded, and retries', async () => {
@@ -659,7 +659,7 @@ describe('SettingsPage manual sync', () => {
 
   const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   const card = () => screen.getByTestId('integration-card-trakt')
-  const syncButton = () => within(card()).getByRole('button', { name: 'Şimdi senkronize et' })
+  const syncButton = () => within(card()).getByRole('button', { name: 'Şimdi eşitle' })
 
   it('shares each poll when Trakt and SIMKL are already running on mount', async () => {
     let running = true
@@ -673,13 +673,13 @@ describe('SettingsPage manual sync', () => {
       },
     }))
     renderSettings()
-    expect(await screen.findAllByText('Senkronize ediliyor…')).toHaveLength(2)
+    expect(await screen.findAllByText('Eşitleniyor…')).toHaveLength(2)
     const initial = callsTo('/user/integrations').length
     await act(() => vi.advanceTimersByTimeAsync(3100))
     expect(callsTo('/user/integrations')).toHaveLength(initial + 1)
     running = false
     await act(() => vi.advanceTimersByTimeAsync(3100))
-    expect(screen.getAllByText('Senkronizasyon tamamlandı.')).toHaveLength(2)
+    expect(screen.getAllByText('Eşitleme tamamlandı.')).toHaveLength(2)
     await act(() => vi.advanceTimersByTimeAsync(30000))
     expect(callsTo('/user/integrations')).toHaveLength(initial + 2)
   })
@@ -714,7 +714,7 @@ describe('SettingsPage manual sync', () => {
     expect(callsTo('/user/integrations')).toHaveLength(1)
 
     await u.click(syncButton())
-    expect(await within(card()).findByText('Senkronize ediliyor…')).toBeInTheDocument()
+    expect(await within(card()).findByText('Eşitleniyor…')).toBeInTheDocument()
     expect(callsTo('/user/integrations/trakt/sync')).toHaveLength(1)
     expect(syncButton()).toHaveAttribute('aria-disabled', 'true')
     expect(within(card()).getByRole('status')).toHaveAttribute('aria-live', 'polite')
@@ -725,13 +725,13 @@ describe('SettingsPage manual sync', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(callsTo('/user/integrations')).toHaveLength(2)
-    expect(within(card()).getByText('Senkronize ediliyor…')).toBeInTheDocument()
+    expect(within(card()).getByText('Eşitleniyor…')).toBeInTheDocument()
 
     phase = 'done'
     await act(() => vi.advanceTimersByTimeAsync(3000))
     expect(callsTo('/user/integrations')).toHaveLength(3)
-    expect(within(card()).queryByText('Senkronize ediliyor…')).toBeNull()
-    expect(within(card()).getByText('Senkronizasyon tamamlandı.')).toBeInTheDocument()
+    expect(within(card()).queryByText('Eşitleniyor…')).toBeNull()
+    expect(within(card()).getByText('Eşitleme tamamlandı.')).toBeInTheDocument()
     expect(within(card()).getByTestId('sync-result-trakt')).toHaveTextContent(
       '12 bölüm içe aktarıldı · 1 gönderildi',
     )
@@ -753,15 +753,15 @@ describe('SettingsPage manual sync', () => {
     renderSettings()
     // The server already reports it running, so it is followed without a click.
     expect(
-      await within(await screen.findByTestId('integration-card-trakt')).findByText('Senkronize ediliyor…'),
+      await within(await screen.findByTestId('integration-card-trakt')).findByText('Eşitleniyor…'),
     ).toBeInTheDocument()
 
     await act(() => vi.advanceTimersByTimeAsync(3 * 60 * 1000 - 100))
     expect(within(card()).queryByText(/hâlâ sürüyor/)).toBeNull()
     await act(() => vi.advanceTimersByTimeAsync(6000))
-    expect(within(card()).getByRole('alert')).toHaveTextContent('Senkronizasyon hâlâ sürüyor')
+    expect(within(card()).getByRole('alert')).toHaveTextContent('Eşitleme hâlâ sürüyor')
     // The server still says running: the indicator and the blocked button must not be stuck for good.
-    expect(within(card()).getByText('Senkronize ediliyor…')).toBeInTheDocument()
+    expect(within(card()).getByText('Eşitleniyor…')).toBeInTheDocument()
     expect(syncButton()).toHaveAttribute('aria-disabled', 'true')
 
     // From here on every 30 s, not every 3 s.
@@ -772,13 +772,13 @@ describe('SettingsPage manual sync', () => {
     expect(callsTo('/user/integrations')).toHaveLength(fast)
     await act(() => vi.advanceTimersByTimeAsync(12_000))
     expect(callsTo('/user/integrations')).toHaveLength(fast + 1)
-    expect(within(card()).getByText('Senkronize ediliyor…')).toBeInTheDocument()
+    expect(within(card()).getByText('Eşitleniyor…')).toBeInTheDocument()
 
     running = false
     await act(() => vi.advanceTimersByTimeAsync(30_000))
     expect(callsTo('/user/integrations')).toHaveLength(fast + 2)
-    expect(within(card()).queryByText('Senkronize ediliyor…')).toBeNull()
-    expect(within(card()).getByText('Senkronizasyon tamamlandı.')).toBeInTheDocument()
+    expect(within(card()).queryByText('Eşitleniyor…')).toBeNull()
+    expect(within(card()).getByText('Eşitleme tamamlandı.')).toBeInTheDocument()
     expect(syncButton()).not.toHaveAttribute('aria-disabled')
 
     // Nothing left to poll.
@@ -797,7 +797,7 @@ describe('SettingsPage manual sync', () => {
 
     const button = syncButton()
     await user().click(button)
-    await within(card()).findByText('Senkronize ediliyor…')
+    await within(card()).findByText('Eşitleniyor…')
     expect(syncButton()).toBe(button)
     expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button).toHaveFocus()
@@ -816,7 +816,7 @@ describe('SettingsPage manual sync', () => {
       ],
     })
     const { unmount } = renderSettings()
-    await within(await screen.findByTestId('integration-card-trakt')).findByText('Senkronize ediliyor…')
+    await within(await screen.findByTestId('integration-card-trakt')).findByText('Eşitleniyor…')
     await act(() => vi.advanceTimersByTimeAsync(3100))
     const before = callsTo('/user/integrations').length
     expect(before).toBe(2)
@@ -843,17 +843,17 @@ describe('SettingsPage manual sync', () => {
       }
     })
     renderSettings()
-    await within(await screen.findByTestId('integration-card-trakt')).findByText('Senkronize ediliyor…')
+    await within(await screen.findByTestId('integration-card-trakt')).findByText('Eşitleniyor…')
 
     fail = true
     await act(() => vi.advanceTimersByTimeAsync(3100))
-    expect(within(card()).getByText('Senkronize ediliyor…')).toBeInTheDocument()
+    expect(within(card()).getByText('Eşitleniyor…')).toBeInTheDocument()
 
     fail = false
     running = false
     await act(() => vi.advanceTimersByTimeAsync(3000))
-    expect(within(card()).queryByText('Senkronize ediliyor…')).toBeNull()
-    expect(within(card()).getByText('Senkronizasyon tamamlandı.')).toBeInTheDocument()
+    expect(within(card()).queryByText('Eşitleniyor…')).toBeNull()
+    expect(within(card()).getByText('Eşitleme tamamlandı.')).toBeInTheDocument()
   })
 
   it('answers a 429 with a countdown and a disabled button, then allows another try', async () => {
@@ -871,7 +871,7 @@ describe('SettingsPage manual sync', () => {
     expect(syncButton()).toHaveAttribute('aria-disabled', 'true')
     // Not an error banner: the countdown is the message.
     expect(within(card()).queryByRole('alert')).toBeNull()
-    expect(within(card()).queryByText('Senkronize ediliyor…')).toBeNull()
+    expect(within(card()).queryByText('Eşitleniyor…')).toBeNull()
 
     await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(within(card()).getByText('2 sn sonra tekrar deneyebilirsin')).toBeInTheDocument()
@@ -896,7 +896,7 @@ describe('SettingsPage manual sync', () => {
     renderSettings()
     await user().click(
       await within(await screen.findByTestId('integration-card-trakt')).findByRole('button', {
-        name: 'Şimdi senkronize et',
+        name: 'Şimdi eşitle',
       }),
     )
     expect(await within(card()).findByRole('alert')).toHaveTextContent(
@@ -927,9 +927,9 @@ describe('SettingsPage dead outbox', () => {
     const trakt = await screen.findByTestId('integration-card-trakt')
     expect(trakt).toHaveTextContent('2 işlem gönderilemedi')
 
-    await userEvent.click(within(trakt).getByRole('button', { name: 'Yeniden dene' }))
+    await userEvent.click(within(trakt).getByRole('button', { name: 'Tekrar dene' }))
 
-    await waitFor(() => expect(within(trakt).queryByRole('button', { name: 'Yeniden dene' })).toBeNull())
+    await waitFor(() => expect(within(trakt).queryByRole('button', { name: 'Tekrar dene' })).toBeNull())
     expect(callsTo('/user/integrations/trakt/outbox/retry')).toHaveLength(1)
     expect(callsTo('/user/integrations')).toHaveLength(2)
     expect(trakt).not.toHaveTextContent('gönderilemedi')
@@ -948,7 +948,7 @@ describe('SettingsPage dead outbox', () => {
     onRoute('post', '/user/integrations/trakt/outbox/retry', () => gate.promise)
     renderSettings()
     const trakt = await screen.findByTestId('integration-card-trakt')
-    const button = within(trakt).getByRole('button', { name: 'Yeniden dene' })
+    const button = within(trakt).getByRole('button', { name: 'Tekrar dene' })
 
     await userEvent.click(button)
     await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
@@ -975,9 +975,9 @@ describe('SettingsPage dead outbox', () => {
     })
     renderSettings()
     const trakt = await screen.findByTestId('integration-card-trakt')
-    await userEvent.click(within(trakt).getByRole('button', { name: 'Yeniden dene' }))
-    expect(await within(trakt).findByRole('alert')).toHaveTextContent('İşlemler yeniden denenemedi.')
-    expect(within(trakt).getByRole('button', { name: 'Yeniden dene' })).not.toHaveAttribute('aria-disabled')
+    await userEvent.click(within(trakt).getByRole('button', { name: 'Tekrar dene' }))
+    expect(await within(trakt).findByRole('alert')).toHaveTextContent('İşlemler tekrar denenemedi.')
+    expect(within(trakt).getByRole('button', { name: 'Tekrar dene' })).not.toHaveAttribute('aria-disabled')
   })
 })
 
@@ -1083,8 +1083,8 @@ describe('SettingsPage server credentials', () => {
       await within(trakt).findByText(/Bağlantı kesildi; “Bağla” ile yeniden giriş yap\./),
     ).toBeInTheDocument()
     // No longer connected: the status card and the sync button are gone, Bağla is back.
-    expect(within(trakt).queryByRole('region', { name: 'Senkronizasyon durumu' })).toBeNull()
-    expect(within(trakt).queryByRole('button', { name: 'Şimdi senkronize et' })).toBeNull()
+    expect(within(trakt).queryByRole('region', { name: 'Eşitleme durumu' })).toBeNull()
+    expect(within(trakt).queryByRole('button', { name: 'Şimdi eşitle' })).toBeNull()
     expect(within(trakt).getByRole('button', { name: 'Bağlantıyı tamamla' })).toBeEnabled()
   })
 
@@ -1142,7 +1142,7 @@ describe('SettingsPage server credentials', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Bağlantıyı kaldır' }))
 
     await waitFor(() =>
-      expect(within(trakt).queryByRole('region', { name: 'Senkronizasyon durumu' })).toBeNull(),
+      expect(within(trakt).queryByRole('region', { name: 'Eşitleme durumu' })).toBeNull(),
     )
     expect(within(trakt).getByText('Bağlantı kaldırıldı.')).toBeInTheDocument()
     expect(callsTo('/user/integrations')).toHaveLength(2)

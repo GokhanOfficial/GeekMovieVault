@@ -14,7 +14,7 @@ describe('formatSyncResult', () => {
         pushed: 37,
         duration_ms: 3200,
       }),
-    ).toBe('412 bölüm, 3 film içe aktarıldı · 37 gönderildi · 2 eşlenemedi')
+    ).toBe('412 bölüm, 3 film içe aktarıldı · 37 gönderildi · 2 eşleştirilemedi')
   })
 
   it('names the watchlist changes only when there are some', () => {

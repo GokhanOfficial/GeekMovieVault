@@ -82,7 +82,7 @@ describe('OIDC admin layout', () => {
 
     expect(await screen.findByRole('heading', { name: 'Yönetici yetkisi gerekiyor' })).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('yetkili yöneticiler')
-    expect(screen.getByRole('link', { name: 'Anasayfaya dön' })).toHaveAttribute('href', '/home')
+    expect(screen.getByRole('link', { name: 'Ana sayfaya dön' })).toHaveAttribute('href', '/home')
     expect(screen.queryByText('admin paneli içeriği')).toBeNull()
   })
 

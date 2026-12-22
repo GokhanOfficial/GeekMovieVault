@@ -50,7 +50,7 @@ describe('detailCopy', () => {
     expect(formatClock(1390)).toBe('23:10')
     expect(formatClock(3723)).toBe('1:02:03')
     expect(remainingLabel(0, 0)).toBe('')
-    expect(remainingLabel(600, 4920)).toBe('1s 12dk kaldı')
+    expect(remainingLabel(600, 4920)).toBe('1 sa 12 dk kaldı')
   })
 
   it('TestEpisodeTitleDropsTmdbsFillerName', () => {

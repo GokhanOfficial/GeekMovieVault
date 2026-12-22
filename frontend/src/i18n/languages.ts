@@ -3,6 +3,18 @@ export const LANGUAGES = ['tr', 'en', 'de', 'fr', 'es', 'pt-BR', 'it', 'ru'] as 
 
 export type Language = (typeof LANGUAGES)[number]
 
+/** Each language's name for itself, so it can be found from any interface language. Never translated. */
+export const LANGUAGE_NAMES: Record<Language, string> = {
+  tr: 'Türkçe',
+  en: 'English',
+  de: 'Deutsch',
+  fr: 'Français',
+  es: 'Español',
+  'pt-BR': 'Português (Brasil)',
+  it: 'Italiano',
+  ru: 'Русский',
+}
+
 /** The Intl locale each language formats with. */
 export const LOCALES: Record<Language, string> = {
   tr: 'tr-TR',

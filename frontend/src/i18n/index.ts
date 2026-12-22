@@ -4,6 +4,7 @@ export {
   getLanguage,
   getLocale,
   registerLocale,
+  rememberLanguage,
   resetI18n,
   resolveLanguage,
   setLanguage,
@@ -14,7 +15,7 @@ export {
   type MessageKey,
   type Translate,
 } from './core'
-export { LANGUAGES, LOCALES, isLanguage, type Language } from './languages'
+export { LANGUAGES, LANGUAGE_NAMES, LOCALES, isLanguage, type Language } from './languages'
 export { plural } from './message'
 export { bodyText, serverText } from './errors'
 export * from './format'

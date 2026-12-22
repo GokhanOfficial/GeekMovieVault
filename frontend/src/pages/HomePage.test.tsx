@@ -128,7 +128,7 @@ describe('HomePage hero', () => {
     const hero = within(container.querySelector('section') as HTMLElement)
     expect(hero.getByText('Film')).toBeInTheDocument()
     expect(hero.getByText('2026')).toBeInTheDocument()
-    expect(hero.getByText('2s 14dk')).toBeInTheDocument()
+    expect(hero.getByText('2 sa 14 dk')).toBeInTheDocument()
     expect(hero.getByText('8.4')).toBeInTheDocument()
     expect(hero.getByText(HERO_ITEM.overview)).toBeInTheDocument()
     expect(hero.getByText('Dram')).toBeInTheDocument()
@@ -156,7 +156,7 @@ describe('HomePage render stability', () => {
     )
 
     renderWithRouter(<HomePage />, '/home')
-    await screen.findByRole('heading', { name: 'Son Filmler' })
+    await screen.findByRole('heading', { name: 'Yeni eklenenler' })
 
     // One row of one card: a handful of renders is normal (initial, data
     // arrival, breakpoint effect), thousands is the loop.
@@ -186,7 +186,7 @@ describe('HomePage render stability', () => {
 
     renderWithRouter(<HomePage />, '/home')
 
-    expect(await screen.findByRole('heading', { name: 'Son Filmler' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Son filmler' })).toBeInTheDocument()
     expect(screen.getByText('Eski Film')).toBeInTheDocument()
   })
 
@@ -210,7 +210,7 @@ describe('HomePage error handling', () => {
     renderWithRouter(<HomePage />, '/home')
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/Anasayfa yüklenemedi/)
+    expect(alert).toHaveTextContent(/Ana sayfa yüklenemedi/)
     const retry = screen.getByRole('button', { name: 'Tekrar dene' })
     expect(retry).toBeInTheDocument()
 
@@ -259,8 +259,8 @@ describe('HomePage paging', () => {
     onRoute('get', '/media/search', search)
 
     renderWithRouter(<HomePage />, '/home')
-    const next = await screen.findByRole('button', { name: 'Son Filmler, sonraki öğeler' })
-    const row = within(screen.getByRole('region', { name: 'Son Filmler' }))
+    const next = await screen.findByRole('button', { name: 'Yeni eklenenler, sonraki öğeler' })
+    const row = within(screen.getByRole('region', { name: 'Yeni eklenenler' }))
 
     await userEvent.click(next)
 
@@ -284,7 +284,7 @@ describe('HomePage paging', () => {
     onRoute('get', '/media/search', search)
 
     renderWithRouter(<HomePage />, '/home')
-    const next = await screen.findByRole('button', { name: 'Son Filmler, sonraki öğeler' })
+    const next = await screen.findByRole('button', { name: 'Yeni eklenenler, sonraki öğeler' })
     await userEvent.click(next)
 
     await waitFor(() => {
@@ -309,7 +309,7 @@ describe('HomePage paging', () => {
     onRoute('get', '/media/search', search)
 
     renderWithRouter(<HomePage />, '/home')
-    const row = within(await screen.findByRole('region', { name: 'Son Filmler' })).getByRole('list')
+    const row = within(await screen.findByRole('region', { name: 'Yeni eklenenler' })).getByRole('list')
     fireEvent.scroll(row)
     fireEvent.scroll(row)
     fireEvent.scroll(row)
@@ -331,7 +331,7 @@ describe('HomePage paging', () => {
     )
     renderWithRouter(<HomePage />, '/home')
 
-    const list = within(await screen.findByRole('region', { name: 'En Yüksek Puanlılar' })).getByRole('list')
+    const list = within(await screen.findByRole('region', { name: 'En yüksek puanlılar' })).getByRole('list')
     expect(list.tagName).toBe('OL')
     expect(within(list).getAllByRole('listitem')).toHaveLength(10)
   })
@@ -381,7 +381,7 @@ describe('HomePage addon shelves', () => {
     replyWith('get', '/media/home', homeWith())
 
     renderWithRouter(<HomePage />, '/home')
-    await screen.findByRole('heading', { level: 2, name: 'Son Filmler' })
+    await screen.findByRole('heading', { level: 2, name: 'Yeni eklenenler' })
 
     expect(screen.queryByRole('link', { name: /addon/i })).toBeNull()
     expect(document.querySelectorAll('a[href*="/addon/"]')).toHaveLength(0)
@@ -397,7 +397,7 @@ describe('HomePage addon shelves', () => {
     )
 
     renderWithRouter(<HomePage />, '/home')
-    await screen.findByRole('heading', { level: 2, name: 'Son Filmler' })
+    await screen.findByRole('heading', { level: 2, name: 'Yeni eklenenler' })
 
     expect(screen.queryByRole('heading', { level: 2, name: 'Boş Raf' })).toBeNull()
   })
@@ -458,7 +458,7 @@ describe('HomePage addon shelves', () => {
 
     // In addon mode, featured addon shelves show and TMDB default rows stay hidden.
     expect(await screen.findByRole('heading', { level: 2, name: 'Şu An Popüler' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { level: 2, name: 'Son Filmler' })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Yeni eklenenler' })).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Aksiyon' }))
 

@@ -75,17 +75,17 @@ describe('readBrowse', () => {
     // are real but are not the ones the heading promised.
     const reading = readBrowse(makeBrowseOut({ applied_filters: { type: 'tv' } }), undefined, 'movie')
 
-    expect(reading.typeMismatch).toBe('Sunucu "movie" yerine "tv" türünü uyguladı.')
+    expect(reading.typeMismatch).toBe('Sunucu “Film” yerine “tv” türünü uyguladı.')
   })
 
   it('TestReadBrowseReadsAnEmptyAppliedTypeAsAllTypes', () => {
     // "tüm türler" is what the empty string means, on both sides of the
     // comparison, so the notice must not print a pair of blank quotes.
     expect(readBrowse(makeBrowseOut({ applied_filters: { type: '' } }), undefined, 'movie').typeMismatch).toBe(
-      'Sunucu "movie" yerine "tüm türler" türünü uyguladı.',
+      'Sunucu “Film” yerine “tüm türler” türünü uyguladı.',
     )
     expect(readBrowse(makeBrowseOut({ applied_filters: { type: 'movie' } }), undefined, '').typeMismatch).toBe(
-      'Sunucu "tüm türler" yerine "movie" türünü uyguladı.',
+      'Sunucu “tüm türler” yerine “Film” türünü uyguladı.',
     )
   })
 
@@ -197,7 +197,7 @@ describe('mergePagedBrowse', () => {
 
     const merged = mergePagedBrowse(mismatched, clean)
 
-    expect(merged.typeMismatch).toContain('"tv"')
+    expect(merged.typeMismatch).toContain('“tv”')
   })
 
   it('TestMergedReadingReportsAMismatchIntroducedByTheNewPage', () => {
@@ -206,7 +206,7 @@ describe('mergePagedBrowse', () => {
     const clean = readBrowse(makeBrowseOut({ applied_filters: { type: 'movie' } }), undefined, 'movie')
     const mismatched = readBrowse(makeBrowseOut({ applied_filters: { type: 'tv' } }), undefined, 'movie')
 
-    expect(mergePagedBrowse(clean, mismatched).typeMismatch).toContain('"tv"')
+    expect(mergePagedBrowse(clean, mismatched).typeMismatch).toContain('“tv”')
   })
 })
 
@@ -244,7 +244,7 @@ describe('appliedFilterNotice', () => {
   it('TestAppliedFilterNoticeReportsASubstitutedType', () => {
     const data = makeBrowseOut({ applied_filters: { type: 'movie', limit: 24 } })
 
-    expect(appliedFilterNotice(data, { limit: 24, type: 'serie' })).toContain('"serie" yerine "movie"')
+    expect(appliedFilterNotice(data, { limit: 24, type: 'serie' })).toContain('“Dizi” yerine “Film”')
   })
 
   it('TestAppliedFilterNoticePrefersTheLimitWhenBothDiffer', () => {

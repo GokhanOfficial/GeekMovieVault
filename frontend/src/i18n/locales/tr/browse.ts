@@ -2,13 +2,13 @@ import { plural } from '../../message'
 
 export default {
   allTypes: 'tüm türler',
-  typeSubstituted: 'Sunucu "{requested}" yerine "{applied}" türünü uyguladı.',
+  typeSubstituted: 'Sunucu “{requested}” yerine “{applied}” türünü uyguladı.',
   limitChanged: 'Sunucu sayfa boyutunu {requested} yerine {applied} olarak uyguladı.',
   results: plural({ other: '{count} sonuç' }),
   resultsOver: plural({ other: '{count}+ sonuç' }),
   resultsLoaded: plural({ other: '{count} sonuç yüklendi' }),
   // Content type tabs.
-  tabs: { movie: 'Filmler', serie: 'Diziler', anime: 'Anime' },
+  tabs: { movie: 'Filmler', serie: 'Diziler', anime: 'Animeler' },
   typeFilter: 'Türe göre filtrele',
   // Filter buttons ("Tür" = genre) and their screen-reader names when a value is set.
   genre: 'Tür',
@@ -59,7 +59,7 @@ export default {
   today: 'Bugün',
   byDecade: 'On yıla göre',
   // Decade shortcut buttons, by first year.
-  decade: { d2020: "2020'ler", d2010: "2010'lar", d2000: "2000'ler", d1990: "90'lar", d1980: "80'ler", d1970: "70'ler" },
+  decade: { d2020: '2020’ler', d2010: '2010’lar', d2000: '2000’ler', d1990: '90’lar', d1980: '80’ler', d1970: '70’ler' },
   // Sentence under the year fields.
   yearEcho: {
     only: 'Yalnızca {year}',
@@ -84,12 +84,12 @@ export default {
   loadFailed: 'Sonuçlar yüklenemedi. Bağlantını kontrol edip tekrar dene.',
   emptyWithGenres: 'Seçtiğin filtrelere uyan içerik bulunamadı.',
   empty: 'Bu filtrelere uyan içerik bulunamadı.',
-  emptyHint: 'Bir filtreyi kaldırmak ya da yıl aralığını genişletmek genelde yeter.',
+  emptyHint: 'Bir filtreyi kaldırmak ya da yıl aralığını genişletmek genelde işe yarar.',
   removeAll: 'Tüm filtreleri kaldır',
   loadingMore: 'Daha fazla sonuç yükleniyor',
   moreFailed: 'Daha fazla sonuç yüklenemedi. Yukarıdakiler hâlâ geçerli.',
   // Button after a failed "load more".
-  retryMore: 'Yeniden dene',
+  retryMore: 'Tekrar dene',
   // Button, loads the next page.
   showMore: 'Daha fazla göster',
 } as const

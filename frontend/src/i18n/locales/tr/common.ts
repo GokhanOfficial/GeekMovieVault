@@ -5,13 +5,13 @@ export default {
   cancel: 'Vazgeç',
   neverTried: 'hiç denenmedi',
   duration: {
-    hoursMinutes: '{hours}s {minutes}dk',
-    minutes: '{minutes}dk',
+    hoursMinutes: '{hours} sa {minutes} dk',
+    minutes: '{minutes} dk',
   },
   notFound: {
     documentTitle: 'Sayfa bulunamadı',
     title: 'Bu makara arşivde yok',
     description: 'Aradığın sayfa taşınmış ya da hiç var olmamış olabilir.',
-    home: 'Anasayfaya dön',
+    home: 'Ana sayfaya dön',
   },
 } as const

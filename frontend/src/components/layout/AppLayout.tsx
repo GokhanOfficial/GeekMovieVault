@@ -135,7 +135,7 @@ export default function AppLayout() {
             aria-keyshortcuts="/ Control+K"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="hidden lg:inline">{t('nav.searchButton')}</span>
+            <span className="hidden min-w-0 truncate lg:inline">{t('nav.searchButton')}</span>
             <kbd className="ml-auto hidden rounded-sm bg-foreground/10 px-1.5 font-sans text-xs lg:inline" aria-hidden="true">
               /
             </kbd>

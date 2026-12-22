@@ -37,9 +37,9 @@ describe('findActiveSegment', () => {
 
 describe('resolveSkipAction', () => {
   it('seeks past intro, recap and preview', () => {
-    expect(resolveSkipAction(seg('intro', 0, 60), [], 1400, false)).toEqual({ label: 'İntroyu Atla', action: 'seek', target: 60 })
-    expect(resolveSkipAction(seg('recap', 0, 30), [], 1400, false)).toEqual({ label: 'Özeti Atla', action: 'seek', target: 30 })
-    expect(resolveSkipAction(seg('preview', 0, 20), [], 1400, false)).toEqual({ label: 'Önizlemeyi Atla', action: 'seek', target: 20 })
+    expect(resolveSkipAction(seg('intro', 0, 60), [], 1400, false)).toEqual({ label: 'İntroyu atla', action: 'seek', target: 60 })
+    expect(resolveSkipAction(seg('recap', 0, 30), [], 1400, false)).toEqual({ label: 'Özeti atla', action: 'seek', target: 30 })
+    expect(resolveSkipAction(seg('preview', 0, 20), [], 1400, false)).toEqual({ label: 'Önizlemeyi atla', action: 'seek', target: 20 })
   })
   it('uses the duration for an open-ended intro', () => {
     expect(resolveSkipAction(seg('intro', 0, null), [], 500, false).target).toBe(500)
@@ -48,27 +48,27 @@ describe('resolveSkipAction', () => {
     const outro = seg('outro', 1200, 1300)
     const post = seg('post_credits', 1350, null)
     expect(resolveSkipAction(outro, [outro, post], 1400, true)).toEqual({
-      label: 'Jenerik Sonrasına Geç',
+      label: 'Jenerik sonrasına geç',
       action: 'seek',
       target: 1350,
     })
   })
   it('seeks to outro end when a scene follows the credits', () => {
     const outro = seg('outro', 1200, 1300)
-    expect(resolveSkipAction(outro, [outro], 1400, true)).toEqual({ label: 'Jeneriği Atla', action: 'seek', target: 1300 })
+    expect(resolveSkipAction(outro, [outro], 1400, true)).toEqual({ label: 'Jeneriği atla', action: 'seek', target: 1300 })
   })
   it('offers the next episode at an outro that ends with the video', () => {
     const outro = seg('outro', 1200, 1395)
-    expect(resolveSkipAction(outro, [outro], 1400, true)).toEqual({ label: 'Sonraki Bölüm', action: 'next' })
+    expect(resolveSkipAction(outro, [outro], 1400, true)).toEqual({ label: 'Sonraki bölüm', action: 'next' })
   })
   it('falls back to seeking to the end without a next episode', () => {
     const outro = seg('outro', 1200, null)
-    expect(resolveSkipAction(outro, [outro], 1400, false)).toEqual({ label: 'Jeneriği Atla', action: 'seek', target: 1400 })
+    expect(resolveSkipAction(outro, [outro], 1400, false)).toEqual({ label: 'Jeneriği atla', action: 'seek', target: 1400 })
   })
   it('handles post_credits', () => {
     const post = seg('post_credits', 1350, 1390)
-    expect(resolveSkipAction(post, [post], 1400, true)).toEqual({ label: 'Sonraki Bölüm', action: 'next' })
-    expect(resolveSkipAction(post, [post], 1400, false)).toEqual({ label: 'Jenerik Sonrasını Atla', action: 'seek', target: 1390 })
+    expect(resolveSkipAction(post, [post], 1400, true)).toEqual({ label: 'Sonraki bölüm', action: 'next' })
+    expect(resolveSkipAction(post, [post], 1400, false)).toEqual({ label: 'Jenerik sonrasını atla', action: 'seek', target: 1390 })
   })
 })
 

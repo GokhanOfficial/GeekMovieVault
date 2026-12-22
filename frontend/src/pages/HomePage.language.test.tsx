@@ -32,7 +32,7 @@ it('re-titles the shelves by key in another language and keeps unknown titles', 
     default: { home: { shelf: { top_rated: 'Top rated' }, rail: { next: '{title}: next' } } },
   }))
   renderWithRouter(<HomePage />)
-  await screen.findByRole('heading', { name: 'En Yüksek Puanlılar' })
+  await screen.findByRole('heading', { name: 'En yüksek puanlılar' })
 
   await act(async () => {
     await setLanguage('en')

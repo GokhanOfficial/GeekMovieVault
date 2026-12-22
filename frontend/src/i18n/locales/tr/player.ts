@@ -5,7 +5,7 @@ export default {
   // Group name for subtitle tracks that declare neither a language nor a label.
   otherLanguage: 'Diğer',
   // Row label for a subtitle that is inside the video file itself, not from an addon (films and episodes alike).
-  ownSubtitle: 'Filmin kendi altyazısı',
+  ownSubtitle: 'Gömülü altyazı',
   // Name of a track that has no name or language; {number} counts from 1.
   audioTrackNumber: 'Ses {number}',
   subtitleTrackNumber: 'Altyazı {number}',
@@ -15,7 +15,7 @@ export default {
   // Text of the underlying video player: tooltips, context menu, settings and notices. Keep it short.
   art: {
     // Context menu item that opens a panel of technical details.
-    videoInfo: 'Video Bilgisi',
+    videoInfo: 'Video bilgisi',
     // Verb, context menu item: closes the menu.
     close: 'Kapat',
     videoLoadFailed: 'Video yüklenemedi',
@@ -33,24 +33,24 @@ export default {
     reconnect: 'Yeniden bağlan',
     showSetting: 'Ayarlar',
     hideSetting: 'Ayarları kapat',
-    screenshot: 'Ekran Görüntüsü',
+    screenshot: 'Ekran görüntüsü',
     playSpeed: 'Oynatma hızı',
     aspectRatio: 'En boy oranı',
     // Aspect ratio option: the video's own ratio.
     default: 'Varsayılan',
     // Normal playback speed, or a picture that is not mirrored.
     normal: 'Normal',
-    openSubtitle: 'Altyazıyı Aç',
-    closeSubtitle: 'Altyazıyı Kapat',
+    openSubtitle: 'Altyazıyı aç',
+    closeSubtitle: 'Altyazıyı kapat',
     // Noun, used as "Subtitle: <name>" when the track changes.
     switchSubtitle: 'Altyazı',
-    subtitleOffset: 'Altyazı Gecikmesi',
+    subtitleOffset: 'Altyazı gecikmesi',
     fullscreen: 'Tam ekran',
     exitFullscreen: 'Tam ekrandan çık',
     // Fills the browser window without going fullscreen.
     webFullscreen: 'Geniş görünüm',
     exitWebFullscreen: 'Geniş görünümden çık',
-    miniPlayer: 'Mini Oynatıcı',
+    miniPlayer: 'Mini oynatıcı',
     // Picture-in-picture.
     pipMode: 'Ayrı pencere',
     exitPipMode: 'Ayrı pencereyi kapat',
@@ -83,10 +83,10 @@ export default {
     subtitleOffset: 'Altyazı gecikmesi: {value} sn',
     // {time} is a clock position such as 1:02:03.
     resumed: 'Kaldığın yerden devam: {time}',
-    reconnecting: 'Bağlantı yenileniyor...',
-    recovering: 'Oynatma kurtarılıyor...',
+    reconnecting: 'Bağlantı yenileniyor…',
+    recovering: 'Oynatma kurtarılıyor…',
     // Swiping to change loudness; {percent} is 0-100.
-    volume: 'Ses: {percent}%',
+    volume: 'Ses: %{percent}',
     // Double tap on the left or right side.
     seekBack: '-10 sn',
     seekForward: '+10 sn',
@@ -95,7 +95,7 @@ export default {
   error: {
     hlsUnsupported: 'Bu tarayıcı HLS oynatmayı desteklemiyor. Bağlantıyı harici bir oynatıcıda açmayı dene.',
     loadFailed: 'Oynatıcı yüklenemedi. Sayfayı yenileyip tekrar dene.',
-    playbackFailed: 'Yayın oynatılamadı. Kaynağı yeniden seçmeyi dene.',
+    playbackFailed: 'Yayın oynatılamadı. Başka bir kaynak seçmeyi dene.',
   },
 
   // Buttons and menus in the control bar and title bar.
@@ -123,13 +123,13 @@ export default {
 
   // Button shown over the video during an intro, recap or credits. "Jenerik" is the credits sequence.
   skip: {
-    intro: 'İntroyu Atla',
-    recap: 'Özeti Atla',
-    preview: 'Önizlemeyi Atla',
-    toPostCredits: 'Jenerik Sonrasına Geç',
-    credits: 'Jeneriği Atla',
-    nextEpisode: 'Sonraki Bölüm',
-    postCredits: 'Jenerik Sonrasını Atla',
+    intro: 'İntroyu atla',
+    recap: 'Özeti atla',
+    preview: 'Önizlemeyi atla',
+    toPostCredits: 'Jenerik sonrasına geç',
+    credits: 'Jeneriği atla',
+    nextEpisode: 'Sonraki bölüm',
+    postCredits: 'Jenerik sonrasını atla',
   },
 
   // The panel for choosing audio and subtitles.

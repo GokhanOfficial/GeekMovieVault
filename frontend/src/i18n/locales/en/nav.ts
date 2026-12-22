@@ -1,0 +1,15 @@
+export default {
+  home: 'Home',
+  search: 'Search',
+  discover: 'Discover',
+  library: 'Library',
+  settings: 'Settings',
+  admin: 'Admin',
+  homeLink: 'Movie Archive home',
+  main: 'Main navigation',
+  bottom: 'Bottom navigation',
+  skipToContent: 'Skip to content',
+  searchButton: 'Search movies, series, anime',
+  account: 'Account',
+  accountMenu: 'Account menu: {name}',
+} as const

@@ -351,7 +351,7 @@ describe('MediaDetailPage metadata rendering', () => {
     await screen.findByRole('heading', { level: 1, name: 'Yedi' })
     expect(screen.getByText('Seven')).toBeInTheDocument()
     expect(screen.getByText(/Yedi gün yeter\./)).toBeInTheDocument()
-    expect(screen.getByText('2s 14dk')).toBeInTheDocument()
+    expect(screen.getByText('2 sa 14 dk')).toBeInTheDocument()
     expect(screen.getByText('8.2')).toBeInTheDocument()
     expect(screen.getByText('Oyuncu')).toBeInTheDocument()
     expect(screen.getByText('Dedektif')).toBeInTheDocument()
@@ -632,7 +632,7 @@ describe('MediaDetailPage sources', () => {
     // to retry against a provider that is simply not carrying the title.
     stream.push(doneEvent())
 
-    expect(await screen.findByText('Bu başlık için kaynak bulunamadı.')).toBeInTheDocument()
+    expect(await screen.findByText('Bu yapım için kaynak bulunamadı.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument()
   })
 
@@ -674,7 +674,7 @@ describe('MediaDetailPage sources', () => {
     // anything this page could invent. The generic fallback is for a body that
     // carries no message (a proxy page, a bare status line).
     expect(alert).toHaveTextContent('boom')
-    expect(screen.queryByText('Bu başlık için kaynak bulunamadı.')).toBeNull()
+    expect(screen.queryByText('Bu yapım için kaynak bulunamadı.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument()
   })
 
@@ -870,7 +870,7 @@ describe('MediaDetailPage player link', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Oynatıcı bağlantısı/ }))
 
     expect(
-      await screen.findByText('Bağlantı kopyalanamadı. Adres çubuğundan elle kopyalayabilirsin.'),
+      await screen.findByText('Oynatıcı bağlantısı kopyalanamadı. Tarayıcının pano iznini kontrol edip tekrar dene.'),
     ).toBeInTheDocument()
     expect(writeText).toHaveBeenCalled()
   })
@@ -955,7 +955,7 @@ describe('MediaDetailPage accessibility of the theatre', () => {
     stream.push(sourceEvent({ id: 'provider-b:1080p:e1', provider: 'provider-b', display: 'Provider B' }))
     await userEvent.click(await screen.findByRole('button', { name: /Provider B · 1080p kaynağını oynat/ }))
 
-    expect(await screen.findByText('Şimdi oynuyor')).toBeInTheDocument()
+    expect(await screen.findByText('Şimdi oynatılıyor')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Video oynatıcı' })).toHaveFocus()
     expect(await axe(container)).toHaveNoViolations()
   })
@@ -1130,7 +1130,7 @@ describe('MediaDetailPage theater UX, collapsible sources & library tracking', (
     expect(screen.getByRole('progressbar', { name: /Devam izleme ilerlemesi/ })).toHaveAttribute('aria-valuenow', '26')
 
     // Toggle watchlist
-    const watchlistBtn = screen.getByRole('button', { name: 'Daha sonra izle' })
+    const watchlistBtn = screen.getByRole('button', { name: 'Sonra izle' })
     await userEvent.click(watchlistBtn)
     await waitFor(() => expect(watchlistBtn).toHaveAttribute('aria-pressed', 'true'))
     expect(callsTo('/user/lists/watchlist/items')).toHaveLength(1)

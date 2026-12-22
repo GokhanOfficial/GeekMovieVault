@@ -21,6 +21,10 @@ import './axe'
 installMatchMediaStub()
 installIntersectionObserverStub()
 
+// The suite asserts Turkish text, so its visitor reads Turkish; jsdom's own
+// default is en-US, which would start every page in English.
+Object.defineProperty(navigator, 'languages', { configurable: true, value: ['tr-TR'] })
+
 // `globals: false` also means testing-library's automatic cleanup never
 // registers itself, so the container of one test would leak into the next.
 afterEach(cleanup)

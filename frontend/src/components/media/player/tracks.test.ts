@@ -19,7 +19,7 @@ describe('groupSubtitles', () => {
     expect(groups.map((group) => group.name)).toEqual(['Türkçe', 'İngilizce', 'Almanca', 'Sesotho'])
     // The reported bug: the film's own Turkish track sat behind every addon row.
     expect(groups[0].choices.map((choice) => choice.key)).toEqual(['hls:2', 'c'])
-    expect(groups[0].choices[0]).toEqual({ key: 'hls:2', label: 'Filmin kendi altyazısı', detail: undefined })
+    expect(groups[0].choices[0]).toEqual({ key: 'hls:2', label: 'Gömülü altyazı', detail: undefined })
     expect(groups[1].choices[0]).toMatchObject({ key: 'hls:0', detail: 'English' })
   })
 

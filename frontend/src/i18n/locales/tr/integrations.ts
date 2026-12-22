@@ -14,11 +14,11 @@ export default {
     tagline: 'Film, dizi ve anime geçmişin ile izleyeceklerin eşitlenir.',
     consoleLabel: 'SIMKL geliştirici sayfasını aç',
     oauthButton: 'SIMKL ile bağlan',
-    deviceButton: 'Kodla bağlan',
+    deviceButton: 'Cihaz kodu ile bağlan',
     deviceCodeHeading: 'SIMKL cihaz kodu',
   },
   mdblist: {
-    tagline: 'Watchlist’in ve özel listelerin Kütüphane’deki koleksiyonlara aktarılır.',
+    tagline: 'İzleme listen ve özel listelerin Kütüphane’deki koleksiyonlara aktarılır.',
     consoleLabel: 'MDBList tercihlerini aç',
   },
   row: {
@@ -31,14 +31,14 @@ export default {
     configured: 'Anahtarların kayıtlı, hesabın henüz bağlı değil',
     notConnected: 'Bağlı değil',
     // {time} is a relative time such as "5 minutes ago".
-    lastSync: 'Son senkronizasyon: {time}.',
-    lastSyncNever: 'Son senkronizasyon: henüz yapılmadı.',
+    lastSync: 'Son eşitleme: {time}.',
+    lastSyncNever: 'Son eşitleme: henüz yapılmadı.',
     // {time} is a relative time in the future: when the login token is renewed next.
     nextRefresh: 'Oturum otomatik yenileniyor, sonraki yenileme {time}.',
     manualToken: 'Elle girilmiş bir token kullanılıyor. Otomatik yenilenmesi için {service} ile yeniden bağlan.',
     // {error} is the message of the last failure.
     lastError: 'Son hata: {error}',
-    syncNow: 'Şimdi senkronize et',
+    syncNow: 'Şimdi eşitle',
     // Shown next to the sync button while a new manual sync is not yet allowed; {count} is seconds.
     cooldown: plural({ other: '{count} sn sonra tekrar deneyebilirsin' }),
     // Button opening the connection panel: already connected / keys saved but not connected / nothing yet.
@@ -46,7 +46,7 @@ export default {
     finish: 'Bağlantıyı tamamla',
     connect: 'Bağla',
     remove: 'Bağlantıyı kaldır',
-    noApp: 'Bağlanmak için kendi uygulamanı ekle ya da yöneticiden ortak uygulamayı yapılandırmasını iste',
+    noApp: 'Bağlanmak için kendi uygulamanı ekle ya da yöneticiden ortak uygulamayı yapılandırmasını iste.',
     // Confirmation dialog of the remove button.
     removeTitle: '{service} bağlantısı kaldırılsın mı?',
     removeKeyDescription:
@@ -73,11 +73,11 @@ export default {
     accountHint: '{service} sayfasında izin verdikten sonra buraya geri dönersin.',
     // Folded section with the two other ways to connect.
     otherWays: 'Başka bir yolla bağlan',
-    deviceHint: 'Geri dönüş adresi olmadan bağlanır. Bir kod alır, {service} sitesinde onaylarsın.',
+    deviceHint: 'Geri dönüş adresi gerekmeden bağlanır. Bir kod alır, {service} sitesinde onaylarsın.',
     deviceConfirm: 'Sayfada kodu onayla, sonra bağlantıyı doğrula.',
     deviceVerify: 'Bağlantıyı doğrula',
     // Heading: connecting with an access token the user already has.
-    tokenHeading: 'Hazır access token',
+    tokenHeading: 'Access token ile bağlan',
     tokenLabel: '{service} access token',
     tokenHint: 'Elle girilen token otomatik yenilenmez.',
     tokenSave: 'Token’ı kaydet',
@@ -91,11 +91,11 @@ export default {
       'Ortak uygulama yerine kendi {service} uygulamanla bağlanabilirsin. Uygulamayı {service} sitesinde sen oluşturursun; anahtarların yalnızca hesabına kaydedilir.',
     // First numbered step; the address to paste is shown below it.
     createStep: '{service} sitesinde yeni bir uygulama oluştur ve Redirect URI alanına bu adresi birebir yapıştır:',
-    copyLabel: '{service} Callback URI kopyala',
+    copyLabel: '{service} Callback URI’sini kopyala',
     copy: 'Kopyala',
     copied: 'Kopyalandı',
-    traktNoSecret: 'Trakt artık secret vermiyor olabilir; Client ID yeterli.',
-    traktMembers: 'Development modundaki uygulamanda kendi kullanıcı adını Members listesine ekle, yoksa giriş yapamazsın.',
+    traktNoSecret: 'Trakt yeni uygulamalarda Client Secret vermeyebilir; Client ID yeterlidir.',
+    traktMembers: 'Geliştirme modundaki uygulamanda kendi kullanıcı adını Members listesine ekle, yoksa giriş yapamazsın.',
     simklBoth: 'SIMKL için Client ID ve Client Secret birlikte gerekli.',
     keysStep: 'Uygulamanın anahtarlarını gir ve kaydet.',
     // Under the Client Secret field.
@@ -113,22 +113,22 @@ export default {
     revertConfirm: 'Evet, dön',
     changeConfirm: 'Değiştir',
     // Form validation.
-    enterChange: 'Değiştirmek istediğin Client ID ya da Client Secret’i gir.',
+    enterChange: 'Değiştirmek istediğin Client ID ya da Client Secret bilgisini gir.',
     simklSecretWithId: 'Client ID değişince SIMKL için Client Secret de gerekli.',
     idRequired: 'Client ID gerekli.',
     simklSecretRequired: 'SIMKL için Client Secret de gerekli.',
   },
   sync: {
     // Accessible names of the status card and its lists.
-    cardLabel: 'Senkronizasyon durumu',
-    warningsLabel: 'Senkronizasyon uyarıları',
+    cardLabel: 'Eşitleme durumu',
+    warningsLabel: 'Eşitleme uyarıları',
     quotaLabel: 'Kota',
-    running: 'Senkronize ediliyor…',
+    running: 'Eşitleniyor…',
     // {time} is a relative time. "Check" is a quick look for changes, "full sync" transfers everything.
     lastChecked: 'Son kontrol: {time}',
     lastCheckedNever: 'Son kontrol: henüz yapılmadı',
-    lastFullSync: 'Son tam senkron: {time}',
-    lastFullSyncNever: 'Son tam senkron: henüz yapılmadı',
+    lastFullSync: 'Son tam eşitleme: {time}',
+    lastFullSyncNever: 'Son tam eşitleme: henüz yapılmadı',
     // {result} is a list of the result clauses below, separated by " · ".
     lastResult: 'Son sonuç: {result}',
     // Result clauses. {count} episodes / movies were imported from the service.
@@ -147,11 +147,11 @@ export default {
     removedCount: plural({ other: '{count} çıkarıldı' }),
     // Items sent to the service / that could not be matched with a title.
     pushed: plural({ other: '{count} gönderildi' }),
-    unmatched: plural({ other: '{count} eşlenemedi' }),
+    unmatched: plural({ other: '{count} eşleştirilemedi' }),
     // Changes waiting in the queue to be sent, and ones that failed.
     pending: plural({ other: 'Bekleyen {count} işlem' }),
     dead: plural({ other: '{count} işlem gönderilemedi' }),
-    retry: 'Yeniden dene',
+    retry: 'Tekrar dene',
   },
   // API usage limits of a service. Parts are shown side by side, separated by " · ".
   quota: {
@@ -177,20 +177,20 @@ export default {
   // Items of the service that could not be matched with a title here.
   unmatchedList: {
     // Button unfolding the list.
-    toggle: plural({ other: 'Eşlenemeyen {count} öğe' }),
+    toggle: plural({ other: 'Eşleştirilemeyen {count} öğe' }),
     loadFailed: 'Liste yüklenemedi.',
-    empty: 'Eşlenemeyen öğe kalmadı.',
+    empty: 'Eşleştirilemeyen öğe kalmadı.',
     // Accessible name of the list.
-    label: 'Eşlenemeyen öğeler',
+    label: 'Eşleştirilemeyen öğeler',
     // 'İzlenecek' is SIMKL's "plan to watch" list.
     simklNote:
-      "Not: SIMKL'deki 'İzlenecek' kaydı bir sonraki tam senkronda listene geri eklenebilir; kaldırmak için SIMKL'de listeden çıkar.",
+      'Not: SIMKL’deki “İzlenecek” kaydı bir sonraki tam eşitlemede listene geri eklenebilir; kalıcı olarak kaldırmak için SIMKL’de listeden çıkar.',
   },
   // Messages shown on a service after an action.
   notice: {
-    syncDone: 'Senkronizasyon tamamlandı.',
-    syncStillRunning: 'Senkronizasyon hâlâ sürüyor. Birkaç dakika sonra durumu yeniden kontrol et.',
-    syncStartFailed: 'Senkronizasyon başlatılamadı.',
+    syncDone: 'Eşitleme tamamlandı.',
+    syncStillRunning: 'Eşitleme hâlâ sürüyor. Birkaç dakika sonra durumu tekrar kontrol et.',
+    syncStartFailed: 'Eşitleme başlatılamadı.',
     connected: 'Bağlantı tamamlandı. Oturumun otomatik olarak yenilenecek.',
     connectFailed: 'Bağlantı kurulamadı.',
     // {reason} is the server's explanation.
@@ -202,8 +202,8 @@ export default {
     updateFailed: 'Ayar güncellenemedi.',
     // {count} failed changes were put back in the queue.
     requeued: plural({ other: '{count} işlem yeniden kuyruğa alındı.' }),
-    nothingToRetry: 'Yeniden denenecek işlem yoktu.',
-    retryFailed: 'İşlemler yeniden denenemedi.',
+    nothingToRetry: 'Tekrar denenecek işlem yok.',
+    retryFailed: 'İşlemler tekrar denenemedi.',
     // “Bağla” is the text of the connect button (row.connect).
     appSaved: 'Uygulama bilgileri kaydedildi.',
     appSavedDisconnected: 'Uygulama bilgileri kaydedildi. Bağlantı kesildi; “Bağla” ile yeniden giriş yap.',
@@ -215,8 +215,8 @@ export default {
     removeFailed: 'Bağlantı kaldırılamadı.',
     notApprovedYet: 'Henüz onaylanmadı. Tarayıcıda kodu onayladıktan sonra tekrar doğrula.',
     authorizeExpired: 'Yetkilendirme tamamlanamadı. Yeni kod oluşturup tekrar dene.',
-    accountConnectedAs: '@{username} hesabı başarıyla bağlandı.',
-    accountConnected: 'Hesap başarıyla bağlandı.',
+    accountConnectedAs: '@{username} hesabı bağlandı.',
+    accountConnected: 'Hesap bağlandı.',
     codeFailed: 'Bağlantı kodu oluşturulamadı.',
     verifyFailed: 'Bağlantı doğrulanamadı.',
   },

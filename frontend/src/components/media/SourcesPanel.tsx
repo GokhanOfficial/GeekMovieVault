@@ -8,6 +8,7 @@ import { directUrl, downloadUrl } from '../../lib/stream'
 import { bodyText } from '../../i18n/errors'
 import { formatNumber } from '../../i18n/format'
 import { useT } from '../../i18n/react'
+import { sourceLangLabel } from '../../lib/sourceLang'
 import { t as translate } from '../../i18n/core'
 import type { SourceStreamState } from '../../hooks/useSourceStream'
 import type { EmbeddedTrack, MediaType, SourceInfo, StreamSource } from '../../api/media'
@@ -266,13 +267,6 @@ interface FilterOption {
   tier?: string
 }
 
-/** The language tags the sidecar writes itself; any other text is the provider's and stays as it is. */
-const KNOWN_LANGS: Record<string, 'sources.lang.dub' | 'sources.lang.sub' | 'sources.lang.dubSub'> = {
-  'TR Dublaj': 'sources.lang.dub',
-  'TR Altyazı': 'sources.lang.sub',
-  'TR Dublaj / Altyazı': 'sources.lang.dubSub',
-}
-
 /** What a provider's free-text language tag promises, as far as it says. */
 function languageKinds(lang: string): string[] {
   // Provider text, matched with ASCII-only patterns: no UI locale involved.
@@ -448,8 +442,7 @@ function SourceRow({
   const [moreOpen, setMoreOpen] = useState(false)
   const moreId = useId()
   const t = useT()
-  const langKey = KNOWN_LANGS[source.lang]
-  const shownLang = langKey ? t(langKey) : source.lang
+  const shownLang = sourceLangLabel(source.lang, t)
   const label = sourceLabel({ ...source, lang: shownLang })
   const parsedQuality = parseSourceQuality(source.quality)
 

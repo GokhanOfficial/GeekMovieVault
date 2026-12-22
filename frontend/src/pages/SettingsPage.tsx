@@ -17,6 +17,7 @@ import {
 } from '../api/tracking'
 import { useAuth } from '../auth/AuthContext'
 import { IntegrationRow } from '../components/settings/IntegrationRow'
+import { LanguageSection } from '../components/settings/LanguageSection'
 import {
   PROVIDERS,
   buildCallbackUri,
@@ -581,6 +582,8 @@ export default function SettingsPage() {
   return (
     <div className="page">
       <h1 className="page-title mb-10 lg:mb-14">{t('settings.title')}</h1>
+
+      <LanguageSection />
 
       <SettingsSection
         id="settings-connections"

@@ -1,4 +1,4 @@
-import type { BrowseOut } from '../api/media'
+import { MEDIA_TYPE_LABEL, toMediaTypeFilter, type BrowseOut } from '../api/media'
 import { t } from '../i18n/core'
 
 /**
@@ -87,11 +87,14 @@ export function mergePagedBrowse(first: BrowseReading, next: BrowseReading): Bro
   }
 }
 
+function typeName(type: string): string {
+  if (!type) return t('browse.allTypes')
+  const known = toMediaTypeFilter(type)
+  return known ? MEDIA_TYPE_LABEL[known] : type
+}
+
 function typeSubstitutedNotice(requested: string, applied: string): string {
-  return t('browse.typeSubstituted', {
-    requested: requested || t('browse.allTypes'),
-    applied: applied || t('browse.allTypes'),
-  })
+  return t('browse.typeSubstituted', { requested: typeName(requested), applied: typeName(applied) })
 }
 
 /** The catalogue stops counting here; a larger total means "at least this many". */

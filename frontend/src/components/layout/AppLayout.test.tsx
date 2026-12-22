@@ -182,7 +182,7 @@ describe('AppLayout navigation', () => {
     expect(await screen.findByText('keşfet içeriği')).toBeInTheDocument()
     const header = screen.getByRole('navigation', { name: 'Ana gezinme' })
     expect(within(header).getByRole('link', { name: 'Keşfet' })).toHaveAttribute('aria-current', 'page')
-    expect(within(header).getByRole('link', { name: 'Anasayfa' })).not.toHaveAttribute('aria-current')
+    expect(within(header).getByRole('link', { name: 'Ana sayfa' })).not.toHaveAttribute('aria-current')
   })
 
   it('TestAppLayoutListsTheAdminPanelOnlyForAdmins', async () => {

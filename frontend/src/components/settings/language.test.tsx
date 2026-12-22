@@ -28,7 +28,7 @@ describe('integrations language', () => {
   it('re-renders in another language, with its own word order', async () => {
     registerLocale('en', english)
     render(<SyncStatusCard provider="trakt" status={status} syncing={false} retrying={false} onRetryDead={() => {}} />)
-    screen.getByRole('region', { name: 'Senkronizasyon durumu' })
+    screen.getByRole('region', { name: 'Eşitleme durumu' })
 
     await act(async () => {
       await setLanguage('en')

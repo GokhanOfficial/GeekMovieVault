@@ -1,0 +1,15 @@
+export default {
+  home: 'Inicio',
+  search: 'Buscar',
+  discover: 'Explorar',
+  library: 'Biblioteca',
+  settings: 'Ajustes',
+  admin: 'Admin',
+  homeLink: 'Inicio de Movie Archive',
+  main: 'Navegación principal',
+  bottom: 'Navegación inferior',
+  skipToContent: 'Ir al contenido',
+  searchButton: 'Películas, series, anime',
+  account: 'Cuenta',
+  accountMenu: 'Menú de cuenta: {name}',
+} as const

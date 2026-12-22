@@ -8,6 +8,7 @@ import {
   formatNumber,
   getLanguage,
   I18nProvider,
+  LANGUAGES,
   languageDisplayName,
   plural,
   registerLocale,
@@ -92,9 +93,9 @@ describe('translate', () => {
 })
 
 describe('language switching', () => {
-  it('is Turkish only until another dictionary exists, and ignores unavailable ids', async () => {
-    expect(availableLanguages()).toEqual(['tr'])
-    await applyPreferredLanguage('de')
+  it('offers every language, and ignores unknown ids', async () => {
+    expect(availableLanguages()).toEqual([...LANGUAGES])
+    await applyPreferredLanguage('xx')
     expect(getLanguage()).toBe('tr')
     expect(localStorage.getItem('gmv_ui_language')).toBeNull()
   })
@@ -112,7 +113,7 @@ describe('language switching', () => {
     registerLocale('en', () => Promise.reject(new Error('offline')))
     await setLanguage('en')
     expect(getLanguage()).toBe('tr')
-    expect(t('nav.home')).toBe('Anasayfa')
+    expect(t('nav.home')).toBe('Ana sayfa')
   })
 
   it('lets the latest request win', async () => {
@@ -130,7 +131,7 @@ describe('language switching', () => {
       return <p>{translate('nav.home')}</p>
     }
     render(<Label />)
-    screen.getByText('Anasayfa')
+    screen.getByText('Ana sayfa')
     await act(async () => {
       await setLanguage('en')
     })
@@ -148,7 +149,7 @@ describe('language switching', () => {
         <Label />
       </I18nProvider>,
     )
-    expect(screen.queryByText('Anasayfa')).toBeNull()
+    expect(screen.queryByText('Ana sayfa')).toBeNull()
     await screen.findByText('Home')
   })
 
@@ -179,7 +180,7 @@ describe('resolveLanguage', () => {
 describe('format helpers', () => {
   it('follows the current language', async () => {
     expect(formatNumber(1234.5)).toBe('1.234,5')
-    expect(formatDuration(134)).toBe('2s 14dk')
+    expect(formatDuration(134)).toBe('2 sa 14 dk')
     expect(languageDisplayName('de')).toBe('Almanca')
     expect(languageDisplayName('not a tag')).toBeUndefined()
     registerLocale('en', english)

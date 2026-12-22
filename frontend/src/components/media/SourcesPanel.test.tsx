@@ -104,14 +104,14 @@ describe('SourcesPanel states', () => {
     // the stream currently playing.
     const row = screen.getByRole('button', { name: /kaynağını oynat/ })
     expect(row).toHaveAttribute('aria-current', 'true')
-    expect(row).toHaveTextContent('Oynuyor')
+    expect(row).toHaveTextContent('Oynatılıyor')
   })
 
   it('TestSourcePickerSaysSoWhenNothingWasFoundAndOffersARetry', async () => {
     const onRetry = vi.fn()
     renderPanel({ sources: [] }, { onRetry })
 
-    expect(screen.getByText('Bu başlık için kaynak bulunamadı.')).toBeInTheDocument()
+    expect(screen.getByText('Bu yapım için kaynak bulunamadı.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Tekrar dene' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
@@ -157,7 +157,7 @@ describe('SourcesPanel states', () => {
     renderPanel({ status: 'error', error: 'Kaynaklar alınamadı. Birkaç dakika sonra tekrar dene.' })
 
     expect(screen.getByRole('alert')).toHaveTextContent('Kaynaklar alınamadı')
-    expect(screen.queryByText('Bu başlık için kaynak bulunamadı.')).toBeNull()
+    expect(screen.queryByText('Bu yapım için kaynak bulunamadı.')).toBeNull()
     expect(screen.getByRole('button', { name: 'Tekrar dene' })).toBeInTheDocument()
   })
 
@@ -174,7 +174,7 @@ describe('SourcesPanel states', () => {
     renderPanel({ status: 'idle' }, { signedIn: false })
 
     expect(screen.getByText('Kaynaklar için giriş yap.')).toBeInTheDocument()
-    expect(screen.queryByText('Bu başlık için kaynak bulunamadı.')).toBeNull()
+    expect(screen.queryByText('Bu yapım için kaynak bulunamadı.')).toBeNull()
   })
 
   it('TestSourcesPanelAsksASignedInViewerForAnEpisode', () => {
@@ -379,13 +379,13 @@ describe('SourcesPanel row actions', () => {
       ],
     })
 
-    expect(screen.getAllByText(/bağlantı sağlayıcı başlığı taşımaz/)).toHaveLength(1)
+    expect(screen.getAllByText(/bağlantı, sağlayıcıya özel oturum bilgilerini taşımaz/)).toHaveLength(1)
   })
 
   it('TestSourcesPanelStaysSilentAboutHeadersWhenTheCandidateNeedsNone', () => {
     renderPanel({ sources: [makeSource({ headers: false })] })
 
-    expect(screen.queryByText(/sağlayıcı başlığı taşımaz/)).toBeNull()
+    expect(screen.queryByText(/sağlayıcıya özel oturum bilgilerini taşımaz/)).toBeNull()
   })
 })
 
@@ -416,14 +416,14 @@ describe('SourcesPanel filters', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Altyazı' }))
     await userEvent.click(screen.getByRole('button', { name: '4K' }))
 
-    expect(screen.getByText('Bu süzgeçle eşleşen kaynak yok.')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Süzgeci temizle' }))
+    expect(screen.getByText('Bu filtreyle eşleşen kaynak yok.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Filtreyi temizle' }))
     expect(order()).toHaveLength(5)
   })
 
   it('TestSourcesPanelOffersNoFilterForAShortList', () => {
     renderPanel({ sources: list.slice(0, 3) })
-    expect(screen.queryByRole('group', { name: 'Kaynakları süz' })).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Kaynakları filtrele' })).toBeNull()
   })
 
   it('TestSourcesPanelDeduplicatesNormalizedQualityChipsAndMatchesCompoundVariants', async () => {
@@ -438,7 +438,7 @@ describe('SourcesPanel filters', () => {
 
     renderPanel({ sources: compoundSources })
 
-    const filterGroup = screen.getByRole('group', { name: 'Kaynakları süz' })
+    const filterGroup = screen.getByRole('group', { name: 'Kaynakları filtrele' })
     const chipLabels = Array.from(filterGroup.querySelectorAll('button')).map((b) => b.textContent)
     expect(chipLabels).toEqual(['Dublaj', 'Altyazı', '4K', '1080p', '720p'])
 
