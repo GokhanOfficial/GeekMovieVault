@@ -74,6 +74,7 @@ vi.mock('hls.js', () => {
       AUDIO_TRACK_SWITCHED: 'hlsAudioTrackSwitched',
       SUBTITLE_TRACKS_UPDATED: 'hlsSubtitleTracksUpdated',
       FRAG_LOADED: 'hlsFragLoaded',
+      INIT_PTS_FOUND: 'hlsInitPtsFound',
     }
     static ErrorTypes = {
       NETWORK_ERROR: 'networkError',
@@ -647,13 +648,21 @@ describe('VideoPlayer recovery, resume & progress hooks', () => {
 
     await waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(2))
     expect(hls.loadSource).toHaveBeenLastCalledWith('/api/stream/play?src=a&hls=1')
-    expect(hls.config?.startPosition).toBe(1086)
+    // From the first segment: starting at 1086 would take the playlist's rounded
+    // durations as the clock and shift external subtitles by their summed error.
+    expect(hls.config?.startPosition).toBe(0)
 
     // The refreshed playlist keeps the viewer's audio and resumes at the latest playhead.
     hls.audioTrack = 0
     act(() => hls.emit('hlsManifestParsed', { levels: [{ height: 720 }, { height: 1080 }] }))
     expect(hls.audioTrack).toBe(1)
-    expect(hls.startLoad).toHaveBeenLastCalledWith(1086)
+    expect(hls.startLoad).toHaveBeenLastCalledWith(0)
+    currentTime = 0
+    act(() => void video.dispatchEvent(new Event('loadedmetadata')))
+    expect(currentTime).toBe(0)
+    act(() => hls.emit('hlsInitPtsFound', {}))
+    act(() => void video.dispatchEvent(new Event('loadedmetadata')))
+    expect(currentTime).toBe(1086)
     expect(onError).not.toHaveBeenCalled()
 
     // A second 403 within a minute is not cured by another refresh: it is reported.
@@ -916,7 +925,7 @@ describe('VideoPlayer language change', () => {
     expect(art.option.lang).toBe('en')
     expect((art.option.i18n as Record<string, Record<string, string>>).en.Play).toBe('~Oynat')
     expect(art.option.autoplay).toBe(false)
-    expect(hls.config?.startPosition).toBe(100)
+    expect(hls.config?.startPosition).toBe(0)
 
     act(() => hls.emit('hlsManifestParsed', { levels: [], audioTracks }))
     await waitFor(() => expect(hls.audioTrack).toBe(1))
@@ -1104,7 +1113,9 @@ describe('VideoPlayer opening tracks', () => {
   it('resumes at the saved position with its notice while tracks are chosen', async () => {
     render(<VideoPlayer src="/play" format="hls" title="T" tracks={setup()} subtitles={LIST} initialTime={300} />)
     const art = await mounted()
-    expect(mockState.hlsInstance!.config?.startPosition).toBe(300)
+    // The clock is set by the first segment; the seek follows once it is known.
+    expect(mockState.hlsInstance!.config?.startPosition).toBe(0)
+    expect(art.currentTime).not.toBe(300)
     act(() => art.emit('video:loadedmetadata'))
     const notice = art.notice.show
     expect(notice).not.toBe('')

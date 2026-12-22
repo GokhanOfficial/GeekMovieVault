@@ -122,7 +122,11 @@ interface Carry {
   volume: number
   muted: boolean
   rate: number
+  live: boolean
 }
+
+/** A sliding or still growing playlist: its start is not the start of the film. */
+const isLive = (hls: Hls | null) => Boolean(hls?.levels?.some((level) => level.details?.live))
 
 const levelLabel = (level: QualityLevelItem) =>
   level.height ? `${level.height}p` : level.name || t('player.levelNumber', { number: level.index + 1 })
@@ -655,9 +659,15 @@ export default function VideoPlayer({
       restored = true
       const video = art.video
       if (video) {
-        if (restore.position > 0 && Math.abs(video.currentTime - restore.position) > 1) {
-          video.currentTime = restore.position
+        const seek = () => {
+          if (restore.position > 0 && Math.abs(video.currentTime - restore.position) > 1) {
+            video.currentTime = restore.position
+          }
         }
+        // Earlier, hls.js would start there and skip the segment that sets the clock.
+        if (hlsRef.current && !restore.live && video.readyState === 0) {
+          video.addEventListener('loadedmetadata', seek, { once: true })
+        } else seek()
         video.volume = restore.volume
         video.muted = restore.muted
         video.playbackRate = restore.rate
@@ -847,8 +857,15 @@ export default function VideoPlayer({
               const from = startAt()
               const initialResume =
                 typeof from === 'number' && Number.isFinite(from) && (restore ? from > 0 : from > 5) ? from : -1
+              // hls.js sets its clock by the first segment it loads: where that segment
+              // starts according to the playlist. Playlists round their durations, so
+              // half-way through a film that is off by the summed error (up to seconds),
+              // and external subtitles with it. Only the first segment has no error:
+              // load it, then seek (`tryResume` and `restorePlayer`, on loadedmetadata).
               const hlsInstance = new HlsCtor(
-                initialResume > 0 ? { ...HLS_CONFIG, startPosition: initialResume } : { ...HLS_CONFIG },
+                initialResume > 0
+                  ? { ...HLS_CONFIG, startPosition: restore?.live ? initialResume : 0 }
+                  : { ...HLS_CONFIG },
               )
               hls = hlsInstance
               hlsRef.current = hlsInstance
@@ -863,13 +880,16 @@ export default function VideoPlayer({
               let refreshAbort: AbortController | null = null
               let resumeAt = 0
               let wasPlaying = false
+              let wasLive = false
+              /** Runs once the first segment after a refresh has set the clock. */
+              let onClockSet: (() => void) | null = null
 
               // Re-signs and re-resolves the playlist in place when a signed URL expires
               // (e.g. a tab left paused past the 4-hour TTL) or an upstream CDN token
               // expires mid-film. Pre-warms /api/stream/play BEFORE calling loadSource so
               // the existing MediaSource buffer stays on screen (no multi-second black
-              // screen while the provider re-resolves), then sets startPosition so hls.js
-              // jumps straight to the playhead without downloading segment #1 from 0:00.
+              // screen while the provider re-resolves). The new load starts at the first
+              // segment, which sets the clock (see above), and then seeks to the playhead.
               const refreshSource = (): boolean => {
                 const now = Date.now()
                 if (refreshPending || now - refreshedAt < 60_000) return false
@@ -883,8 +903,10 @@ export default function VideoPlayer({
                   refreshing = true
                   resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0
                   wasPlaying = !video.paused
+                  wasLive = isLive(hlsInstance)
+                  onClockSet = null
                   if (hlsInstance.config) {
-                    hlsInstance.config.startPosition = resumeAt
+                    hlsInstance.config.startPosition = wasLive ? resumeAt : 0
                   }
                   hlsInstance.loadSource(url)
                 }
@@ -993,6 +1015,14 @@ export default function VideoPlayer({
                 })
               }
 
+              if (HlsCtor.Events.INIT_PTS_FOUND) {
+                hlsInstance.on(HlsCtor.Events.INIT_PTS_FOUND, () => {
+                  const run = onClockSet
+                  onClockSet = null
+                  if (!cancelled) run?.()
+                })
+              }
+
               if (HlsCtor.Events.MANIFEST_PARSED) {
                 hlsInstance.on(HlsCtor.Events.MANIFEST_PARSED, (_event, data) => {
                   if (cancelled) return
@@ -1007,7 +1037,7 @@ export default function VideoPlayer({
                     refreshing = false
                     // loadSource rebuilds the MediaSource, which drops the playhead
                     // to 0; startPosition alone is not honoured on that path.
-                    hlsInstance.startLoad(resumeAt)
+                    hlsInstance.startLoad(wasLive ? resumeAt : 0)
                     const restorePlayback = () => {
                       if (cancelled || artInstance.isDestroy) return
                       if (Math.abs(video.currentTime - resumeAt) > 1) video.currentTime = resumeAt
@@ -1015,8 +1045,12 @@ export default function VideoPlayer({
                         void video.play?.().catch(() => undefined)
                       }
                     }
-                    if (video.readyState > 0) restorePlayback()
-                    else video.addEventListener('loadedmetadata', restorePlayback, { once: true })
+                    const restoreWhenReady = () => {
+                      if (video.readyState > 0) restorePlayback()
+                      else video.addEventListener('loadedmetadata', restorePlayback, { once: true })
+                    }
+                    if (wasLive) restoreWhenReady()
+                    else onClockSet = restoreWhenReady
                     const chosen = chosenRef.current
                     if (chosen.level >= 0 && chosen.level < parsedLevels.length) hlsInstance.currentLevel = chosen.level
                     if (chosen.audio >= 0) hlsInstance.audioTrack = chosen.audio
@@ -1223,6 +1257,7 @@ export default function VideoPlayer({
               volume: video.volume,
               muted: video.muted,
               rate: video.playbackRate,
+              live: isLive(hlsRef.current),
             }
           : restore
       const hlsToDestroy = hlsRef.current ?? hls
