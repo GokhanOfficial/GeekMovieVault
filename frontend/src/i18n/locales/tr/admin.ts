@@ -47,8 +47,7 @@ export default {
   },
   users: {
     documentTitle: 'Kullanıcılar',
-    // Casdoor is the sign-in service.
-    title: 'Casdoor hesapları',
+    title: 'Hesaplar',
     loading: 'Hesaplar yükleniyor…',
     loadFailed: 'Hesaplar yüklenemedi.',
     updateFailed: 'Onay durumu güncellenemedi.',
@@ -57,7 +56,7 @@ export default {
     admin: 'Yönetici',
     you: 'Sen',
     // Account state.
-    noLink: 'Casdoor bağlantısı yok',
+    noLink: 'Henüz giriş yapmadı',
     approved: 'Onaylı',
     pending: 'Onay bekliyor',
     selfRevoke: 'Kendi hesabının onayını kaldıramazsın',

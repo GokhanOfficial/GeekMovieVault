@@ -49,7 +49,6 @@ func playbackHandler(t *testing.T, mutate func(*fakeSources, *proxy.Streamer)) (
 		ProxyRetryCount:           0,
 		ProxyRetryDelay:           time.Millisecond,
 		JWTSecret:                 h.Config.JWTSecret,
-		JWTExpiryDays:             14,
 	}
 	// The handler's own Config is used by Play (policy + secret) and by the HLS
 	// signature. The policy is opened for local hosts only through the injected
@@ -128,7 +127,7 @@ func TestPlayRefusesAnAnonymousCaller(t *testing.T) {
 
 	rec := doGet(h.Play, playURL("stub:1080p:abcdef0123456789", "tmdb:movie:603", "movie", "&download=1"))
 	statusIs(t, rec, http.StatusUnauthorized)
-	bodyContains(t, rec, "giriş")
+	bodyContains(t, rec, "authentication_required")
 
 	if got := len(fake.resolvedIDs()); got != 0 {
 		t.Errorf("%d provider resolves ran for an anonymous request", got)

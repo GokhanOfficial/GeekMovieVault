@@ -275,12 +275,12 @@ func TestValidateCatchesTheProxySettingsWhereZeroMeansUnlimited(t *testing.T) {
 		return &Config{
 			JWTSecret:                 strongTestSecret,
 			TMDBAPIKey:                "test-tmdb-key",
+			Kratos:                    loadKratosConfig(),
 			ProxyChunkSize:            1024,
 			ProxyMaxConns:             10,
 			ProxyIdleTimeout:          90 * time.Second,
 			ProxyRetryCount:           3,
 			ProxyMaxConcurrentStreams: 1,
-			RateLimitLoginPerMinute:   1,
 			RateLimitSearchPerMinute:  1,
 			RateLimitStreamPerMinute:  1,
 		}

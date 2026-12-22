@@ -16,11 +16,12 @@ import (
 	"github.com/jmoiron/sqlx"
 	_ "github.com/mattn/go-sqlite3"
 
-	"geekmovievault/internal/auth"
 	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/database"
 	"geekmovievault/internal/handler"
+	"geekmovievault/internal/kratos"
+	"geekmovievault/internal/kratos/kratostest"
 	"geekmovievault/internal/middleware"
 	"geekmovievault/internal/provider"
 )
@@ -153,19 +154,13 @@ const testSecret = "router-test-secret-value-long-enough-0123456789"
 
 func testConfig() *config.Config {
 	return &config.Config{
-		OIDC: config.OIDCConfig{
-			Issuer:       "https://auth.example.com",
-			ClientID:     "test-client",
-			ClientSecret: "test-secret",
-			RedirectURI:  "https://vault.example.com/api/auth/oidc/callback",
-			AdminEmails:  "root@example.com",
+		Kratos: config.KratosConfig{
+			PublicURL: "/_auth", InternalURL: "http://kratos.invalid",
+			AdminRole: "admin", AdminEmails: "root@example.com",
 		},
 		JWTSecret:                 testSecret,
-		JWTExpiryDays:             14,
 		CORSOrigins:               "https://vault.example.com",
-		AuthUserCacheTTL:          0,
 		RequestTimingLogThreshold: time.Hour,
-		RateLimitLoginPerMinute:   1000,
 		RateLimitSearchPerMinute:  1000,
 		RateLimitStreamPerMinute:  1000,
 		RateLimitBurst:            100,
@@ -214,7 +209,10 @@ func newTestServerWithSources(t *testing.T, mutate func(*config.Config)) (http.H
 		}
 	})
 
+	fake := kratostest.New(t)
+	fakes.Store(db, fake)
 	cfg := testConfig()
+	cfg.Kratos.InternalURL = fake.URL
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -224,16 +222,28 @@ func newTestServerWithSources(t *testing.T, mutate func(*config.Config)) (http.H
 		Config:    cfg,
 		Catalog:   stubCatalog{},
 		Providers: sources,
-		OIDC:      auth.NewOIDCLogin(cfg.OIDC.EffectiveIssuer(), cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, cfg.OIDC.RedirectURI),
-		Auth:      middleware.NewOIDCAuthMiddleware(db, cfg.JWTSecret),
+		Auth:      testAuth(db, cfg),
 	}
 	return New(h, cfg), db, cfg, sources
 }
 
+// fakes holds the Kratos stand-in behind each test database.
+var fakes sync.Map
+
+func fakeKratos(db *sqlx.DB) *kratostest.Server {
+	fake, _ := fakes.Load(db)
+	return fake.(*kratostest.Server)
+}
+
+func testAuth(db *sqlx.DB, cfg *config.Config) *middleware.AuthMiddleware {
+	return middleware.NewAuthMiddleware(db, kratos.NewClient(cfg.Kratos.InternalURL), cfg)
+}
+
+// insertTestUser creates an approved account and returns the value of its Kratos
+// session cookie.
 func insertTestUser(t *testing.T, db *sqlx.DB, username string, isAdmin bool) string {
 	t.Helper()
-	res, err := db.Exec("INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
-		username, "oidc")
+	res, err := db.Exec("INSERT INTO users (username, password_hash, created_at) VALUES (?, '', CURRENT_TIMESTAMP)", username)
 	if err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
@@ -241,20 +251,16 @@ func insertTestUser(t *testing.T, db *sqlx.DB, username string, isAdmin bool) st
 	if err != nil {
 		t.Fatalf("last insert id: %v", err)
 	}
-	email := username + "@example.com"
+	session := kratostest.Session{IdentityID: "identity-" + username, Email: username + "@example.com"}
 	if isAdmin {
-		email = "root@example.com"
+		session.Metadata = map[string]any{"role": "admin"}
 	}
-	if _, err := db.Exec(
-		"INSERT INTO oidc_accounts (user_id, issuer, subject, email, approved) VALUES (?, ?, ?, ?, 1)",
-		uid, "https://auth.example.com", "sub-"+username, email); err != nil {
-		t.Fatalf("insert oidc_account: %v", err)
+	if _, err := db.Exec("INSERT INTO kratos_identities (user_id, identity_id, email, approved, is_admin) VALUES (?, ?, ?, 1, ?)",
+		uid, session.IdentityID, session.Email, isAdmin); err != nil {
+		t.Fatalf("insert identity: %v", err)
 	}
-	sessionKey := auth.SessionKey(testSecret, "casdoor-session")
-	token, err := auth.CreateToken(username, sessionKey, 1)
-	if err != nil {
-		t.Fatalf("token: %v", err)
-	}
+	token := "session-of-" + username
+	fakeKratos(db).Set(token, session)
 	return token
 }
 
@@ -262,7 +268,7 @@ func get(t *testing.T, srv http.Handler, target, token string) *httptest.Respons
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		kratostest.AddCookie(req, token)
 	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -486,7 +492,7 @@ func TestCORSMiddleware(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodGet, "/api/media/genres", nil)
 			req.Host = tc.host
-			req.Header.Set("Authorization", "Bearer "+token)
+			kratostest.AddCookie(req, token)
 			req.Header.Set("Origin", tc.origin)
 			rec := httptest.NewRecorder()
 			srv.ServeHTTP(rec, req)
@@ -515,7 +521,7 @@ func TestSearchRouteIsRateLimited(t *testing.T) {
 	var last *httptest.ResponseRecorder
 	for i := 0; i < 5; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/api/media/search?q=x", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
+		kratostest.AddCookie(req, token)
 		req.RemoteAddr = "203.0.113.5:1234"
 		last = httptest.NewRecorder()
 		srv.ServeHTTP(last, req)
@@ -528,25 +534,6 @@ func TestSearchRouteIsRateLimited(t *testing.T) {
 	}
 	if !strings.Contains(last.Body.String(), "rate_limited") {
 		t.Errorf("body = %q, want a machine readable code", last.Body.String())
-	}
-}
-
-// TestLoginRoutesAreRateLimited covers the OIDC start IP rate-limit guard.
-func TestLoginRoutesAreRateLimited(t *testing.T) {
-	srv, _, _ := newTestServer(t, func(c *config.Config) {
-		c.RateLimitLoginPerMinute = 2
-		c.RateLimitBurst = 2
-	})
-
-	var last *httptest.ResponseRecorder
-	for i := 0; i < 5; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/api/auth/oidc/start", nil)
-		req.RemoteAddr = "198.51.100.3:1111"
-		last = httptest.NewRecorder()
-		srv.ServeHTTP(last, req)
-	}
-	if last.Code != http.StatusTooManyRequests {
-		t.Fatalf("status = %d, want 429", last.Code)
 	}
 }
 
@@ -566,7 +553,7 @@ func TestFavouriteWritesAreRateLimited(t *testing.T) {
 	put := func(id int) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPut,
 			"/api/favorites/"+catalog.ID{Type: catalog.TypeMovie, TMDBID: id}.String()+"/movie", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
+		kratostest.AddCookie(req, token)
 		req.RemoteAddr = "203.0.113.9:1234"
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
@@ -623,7 +610,6 @@ func TestFavouriteReadsAreNotRateLimited(t *testing.T) {
 // stays absent under /api, and bypasses every rate limiter even with burst=1.
 func TestHealthzRouting(t *testing.T) {
 	srv, _, _ := newTestServer(t, func(cfg *config.Config) {
-		cfg.RateLimitLoginPerMinute = 1
 		cfg.RateLimitSearchPerMinute = 1
 		cfg.RateLimitStreamPerMinute = 1
 		cfg.RateLimitBurst = 1
@@ -685,7 +671,7 @@ func TestPercentEncodedMediaIDRoutes(t *testing.T) {
 
 			del := func() int {
 				req := httptest.NewRequest(http.MethodDelete, path, nil)
-				req.Header.Set("Authorization", "Bearer "+token)
+				kratostest.AddCookie(req, token)
 				rec := httptest.NewRecorder()
 				srv.ServeHTTP(rec, req)
 				return rec.Code
@@ -721,7 +707,7 @@ func TestPercentEncodedMediaIDRoutes(t *testing.T) {
 			}
 		}
 		req := httptest.NewRequest(http.MethodDelete, "/api/user/progress/tmdb%3Amovie%3A603", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
+		kratostest.AddCookie(req, token)
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		var left int
@@ -831,7 +817,7 @@ func TestIntegrationTriggerLimits(t *testing.T) {
 	a, b := insertTestUser(t, db, "alice", false), insertTestUser(t, db, "bob", false)
 	post := func(token, path string) int {
 		req := httptest.NewRequest(http.MethodPost, "/api/user/integrations/"+path, nil)
-		req.Header.Set("Authorization", "Bearer "+token)
+		kratostest.AddCookie(req, token)
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		return rec.Code
@@ -861,12 +847,12 @@ func TestCatalogueLanguageHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &handler.Handler{DB: db, Config: cfg, Auth: middleware.NewOIDCAuthMiddleware(db, cfg.JWTSecret), Catalog: client}
+	h := &handler.Handler{DB: db, Config: cfg, Auth: testAuth(db, cfg), Catalog: client}
 	defer h.Close(context.Background())
 	srv := New(h, cfg)
 	for lang, tag := range map[string]string{"": "tr-TR", "unknown": "tr-TR", "tr": "tr-TR", "de": "de-DE", "fr": "fr-FR", "pt-BR": "pt-BR", "en": "en-US", "es": "es-ES", "it": "it-IT", "ru": "ru-RU"} {
 		req := httptest.NewRequest("GET", "/api/media/search?q=film&type=movie", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
+		kratostest.AddCookie(req, token)
 		if lang != "" {
 			req.Header.Set("X-UI-Language", lang)
 		}

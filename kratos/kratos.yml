@@ -1,0 +1,99 @@
+# Ory Kratos for installations without an identity server of their own
+# (docker-compose.yml, profile "standalone"). The addresses below are only the
+# defaults: start.sh derives the real ones from APP_PUBLIC_URL.
+version: v1.3.1
+
+serve:
+  public:
+    host: 0.0.0.0
+    port: 4433
+    base_url: http://localhost:5050/_auth/
+  admin:
+    # Inside the container only: reachable through `docker exec`, never from the
+    # compose network, the host or nginx.
+    host: 127.0.0.1
+    port: 4434
+
+cookies:
+  path: /
+  same_site: Lax
+
+session:
+  lifespan: 720h
+  cookie:
+    name: ory_kratos_session
+    path: /
+    same_site: Lax
+    persistent: true
+  whoami:
+    # An account with a second factor is not signed in before using it.
+    required_aal: highest_available
+
+selfservice:
+  default_browser_return_url: http://localhost:5050/
+  methods:
+    password:
+      enabled: true
+      config:
+        # No calls to outside services.
+        haveibeenpwned_enabled: false
+        min_password_length: 10
+    passkey:
+      enabled: true
+      config:
+        rp:
+          display_name: GeekMovieVault
+          id: localhost
+          origins:
+            - http://localhost:5050
+    totp:
+      enabled: true
+      config:
+        issuer: GeekMovieVault
+    lookup_secret:
+      enabled: true
+    link:
+      enabled: false
+    code:
+      enabled: false
+  flows:
+    login:
+      ui_url: http://localhost:5050/login
+      lifespan: 30m
+    settings:
+      ui_url: http://localhost:5050/settings
+      privileged_session_max_age: 15m
+      required_aal: highest_available
+    # No open registration: an operator creates the accounts (see README.md).
+    registration:
+      enabled: false
+    recovery:
+      enabled: false
+    verification:
+      enabled: false
+    logout:
+      after:
+        default_browser_return_url: http://localhost:5050/login
+
+identity:
+  default_schema_id: default
+  schemas:
+    - id: default
+      url: file:///etc/config/kratos/identity.schema.json
+
+ciphers:
+  algorithm: xchacha20-poly1305
+
+hashers:
+  algorithm: argon2
+  argon2:
+    parallelism: 1
+    memory: 64MB
+    iterations: 2
+    salt_length: 16
+    key_length: 32
+
+log:
+  level: info
+  format: json
+  leak_sensitive_values: false

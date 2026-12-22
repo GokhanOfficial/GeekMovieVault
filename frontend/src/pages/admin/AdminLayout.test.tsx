@@ -59,7 +59,7 @@ beforeEach(() => {
   authState.current = { user: null, loading: false, bootstrapError: null, retryBootstrap: vi.fn(), logout: vi.fn() }
 })
 
-describe('OIDC admin layout', () => {
+describe('admin layout', () => {
   it('redirects a signed-out visitor to /login preserving the requested admin route', async () => {
     renderAdmin('/admin/users')
 

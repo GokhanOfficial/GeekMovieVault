@@ -15,7 +15,6 @@ import (
 	"github.com/jmoiron/sqlx"
 	"golang.org/x/sync/singleflight"
 
-	"geekmovievault/internal/auth"
 	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/integrations"
@@ -31,7 +30,6 @@ import (
 type Handler struct {
 	Tracking *integrations.Service
 	SyncBase context.Context
-	OIDC     *auth.OIDCLogin
 	DB       *sqlx.DB
 	Config   *config.Config
 	// Catalog is the metadata source (TMDB). It is an interface so handlers can

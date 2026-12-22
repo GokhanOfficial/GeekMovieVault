@@ -48,5 +48,5 @@ clean: ## Remove build output from backend and frontend
 	$(MAKE) -C backend clean
 	rm -rf frontend/dist
 
-jwt-secret: ## Replace JWT_SECRET in .env with a fresh random value (signs everyone out)
+jwt-secret: ## Replace JWT_SECRET in .env with a fresh random value (invalidates shared playback links)
 	./scripts/rotate-jwt-secret.sh

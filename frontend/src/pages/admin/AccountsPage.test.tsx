@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import OIDCAccountsPage from './OIDCAccountsPage'
+import AccountsPage from './AccountsPage'
 import { callsTo, onRoute, replyWith, replyWithError, resetApiMock } from '../../test/apiMock'
+import { t } from '../../i18n'
 import { renderRoute } from '../../test/render'
 import type { User } from '../../api/auth'
 
@@ -26,15 +27,15 @@ vi.mock('../../auth/AuthContext', () => ({
 
 beforeEach(resetApiMock)
 
-describe('OIDCAccountsPage', () => {
+describe('AccountsPage', () => {
   it('disables self-revocation and allows approving other accounts', async () => {
     replyWith('get', '/admin/accounts', [
       { id: 1, username: 'admin-user', email: 'admin@example.com', approved: true, is_admin: true },
-      { id: 2, username: 'casdoor-abc', email: 'viewer@example.com', approved: false, is_admin: false },
+      { id: 2, username: 'viewer-2', email: 'viewer@example.com', approved: false, is_admin: false },
     ])
     replyWith('put', '/admin/accounts/2/approval', undefined)
 
-    renderRoute(<OIDCAccountsPage />, '/admin/users')
+    renderRoute(<AccountsPage />, '/admin/users')
 
     const items = await screen.findAllByRole('listitem')
     expect(items).toHaveLength(2)
@@ -54,19 +55,19 @@ describe('OIDCAccountsPage', () => {
     expect(await within(items[1]).findByRole('button', { name: 'Erişimi kaldır' })).toBeInTheDocument()
   })
 
-  it('revokes an approved account and renders legacy non-OIDC accounts without a toggle', async () => {
+  it('revokes an approved account and renders accounts without an identity without a toggle', async () => {
     replyWith('get', '/admin/accounts', [
-      { id: 2, username: 'casdoor-abc', email: 'viewer@example.com', approved: true, is_admin: false },
+      { id: 2, username: 'viewer-2', email: 'viewer@example.com', approved: true, is_admin: false },
       { id: 3, username: 'legacy-user', email: null, approved: null, is_admin: false },
     ])
     replyWith('put', '/admin/accounts/2/approval', undefined)
 
-    renderRoute(<OIDCAccountsPage />, '/admin/users')
+    renderRoute(<AccountsPage />, '/admin/users')
     const items = await screen.findAllByRole('listitem')
 
     // Legacy account shows label and has no approval toggle.
     expect(within(items[1]).getByText('legacy-user')).toBeInTheDocument()
-    expect(within(items[1]).getByText('Casdoor bağlantısı yok')).toBeInTheDocument()
+    expect(within(items[1]).getByText(t('admin.users.noLink'))).toBeInTheDocument()
     expect(within(items[1]).queryByRole('button')).toBeNull()
 
     // Approved viewer can be revoked back to pending.
@@ -78,7 +79,7 @@ describe('OIDCAccountsPage', () => {
 
   it('surfaces backend mutation errors without flipping approval state, and reports initial load failures', async () => {
     replyWith('get', '/admin/accounts', [
-      { id: 2, username: 'casdoor-abc', email: 'viewer@example.com', approved: true, is_admin: false },
+      { id: 2, username: 'viewer-2', email: 'viewer@example.com', approved: true, is_admin: false },
     ])
     onRoute('put', '/admin/accounts/2/approval', () => {
       throw Object.assign(new Error('403'), {
@@ -87,7 +88,7 @@ describe('OIDCAccountsPage', () => {
       })
     })
 
-    renderRoute(<OIDCAccountsPage />, '/admin/users')
+    renderRoute(<AccountsPage />, '/admin/users')
     const revokeBtn = await screen.findByRole('button', { name: 'Erişimi kaldır' })
     await userEvent.click(revokeBtn)
 
@@ -98,7 +99,7 @@ describe('OIDCAccountsPage', () => {
     // Initial load failure shows error alert.
     resetApiMock()
     replyWithError('get', '/admin/accounts', 'boom')
-    renderRoute(<OIDCAccountsPage />, '/admin/users')
+    renderRoute(<AccountsPage />, '/admin/users')
     expect(await screen.findByText('Hesaplar yüklenemedi.')).toBeInTheDocument()
   })
 })

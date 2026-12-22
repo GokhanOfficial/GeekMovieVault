@@ -1,11 +1,14 @@
-import { useLocation } from 'react-router-dom'
+import { useSyncExternalStore } from 'react'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import AuthOutageNotice from '../auth/AuthOutageNotice'
+import LoginForm, { FormErrors } from '../auth/LoginForm'
 import ProjectorScene from '../auth/ProjectorScene'
+import { getSessionNotice, subscribeSessionNotice } from '../auth/sessionNotice'
 import Brand from '../components/layout/Brand'
 import { Button } from '../components/ui/button'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { translateDynamic, useT, type MessageKey } from '../i18n'
+import { useT } from '../i18n'
 
 const LIT_TOKENS = {
   '--background': '36 60% 97%',
@@ -20,22 +23,18 @@ const LIT_TOKENS = {
 
 const primaryLink = 'inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90'
 
-const callbackErrors: Record<string, MessageKey> = {
-  cancelled: 'auth.callback.cancelled',
-  expired: 'auth.callback.expired',
-  failed: 'auth.callback.failed',
-  email: 'auth.callback.email',
-  unavailable: 'auth.callback.unavailable',
-}
-
 export default function LoginPage() {
   const location = useLocation()
-  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  const { user, loading, bootstrapError, logout } = useAuth()
+  const notice = useSyncExternalStore(subscribeSessionNotice, getSessionNotice)
   const from = (location.state as { from?: string } | null)?.from ?? '/home'
-  const result = new URLSearchParams(location.search).get('oidc')
+  // The security settings send a signed-in viewer here to confirm who they are.
+  const reauthenticate = new URLSearchParams(location.search).get('refresh') === '1'
   const t = useT()
-  const error = result && Object.prototype.hasOwnProperty.call(callbackErrors, result) ? translateDynamic(callbackErrors[result]) : null
   useDocumentTitle(t('auth.login.documentTitle'))
+
+  if (user && !user.pending_approval && !reauthenticate) return <Navigate to={from} replace />
 
   return (
     <ProjectorScene
@@ -65,16 +64,16 @@ export default function LoginPage() {
           {t(user?.pending_approval ? 'auth.login.pendingText' : 'auth.login.text')}
         </p>
         <AuthOutageNotice className="mt-6" />
-        {error && <p role="alert" className="mt-6 text-sm font-semibold text-destructive">{error}</p>}
         {user?.pending_approval ? (
           <div className="mt-7 space-y-3">
+            {notice === 'logoutFailed' && <FormErrors errors={['auth.session.logoutFailed']} />}
             <a href="/home" className={primaryLink}>{t('auth.login.checkApproval')}</a>
-            <Button type="button" variant="ghost" className="w-full" onClick={logout}>{t('auth.logout')}</Button>
+            <Button type="button" variant="ghost" className="w-full" onClick={() => void logout()}>{t('auth.logout')}</Button>
           </div>
         ) : (
-          <a className={primaryLink + ' mt-7'} href={'/api/auth/oidc/start?' + new URLSearchParams({ return_to: from })}>
-            {t('auth.login.withCasdoor')}
-          </a>
+          !loading && !bootstrapError && (
+            <LoginForm reauthenticate={reauthenticate} onSignedIn={() => navigate(from, { replace: true })} />
+          )
         )}
       </div>
     </ProjectorScene>

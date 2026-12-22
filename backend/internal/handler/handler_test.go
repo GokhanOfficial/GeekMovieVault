@@ -18,6 +18,7 @@ import (
 
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/database"
+	"geekmovievault/internal/kratos"
 	"geekmovievault/internal/manifests"
 	"geekmovievault/internal/middleware"
 	"geekmovievault/internal/models"
@@ -105,16 +106,14 @@ func newTestHandlerWithSources(t *testing.T) (*Handler, *fakeCatalog, *fakeSourc
 	catalogFake := newFakeCatalog()
 	sourcesFake := newFakeSources()
 	cfg := &config.Config{
-		JWTSecret:     "handler-test-secret-value-long-enough-0123456789",
-		JWTExpiryDays: 14,
-		CookieSecure:  false,
+		JWTSecret: "handler-test-secret-value-long-enough-0123456789",
 	}
 	h := &Handler{
 		DB:        db,
 		Config:    cfg,
 		Catalog:   catalogFake,
 		Providers: sourcesFake,
-		Auth:      middleware.NewAuthMiddleware(db, cfg.JWTSecret, 0),
+		Auth:      middleware.NewAuthMiddleware(db, kratos.NewClient("http://kratos.invalid"), cfg),
 		// The manifest store is wired for the same reason production wires it: the
 		// fan-out request reads its provider order from provider_stats. Leaving it nil
 		// here would have made the ordering read dead in every test, which is exactly
@@ -154,14 +153,16 @@ func drainCacheWrites(t *testing.T, h *Handler) {
 func newUser(t *testing.T, db *sqlx.DB, username string, isAdmin bool) models.User {
 	t.Helper()
 	if _, err := db.Exec(
-		"INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
-		username, "test-hash", boolInt(isAdmin)); err != nil {
+		"INSERT INTO users (username, password_hash, created_at) VALUES (?, '', CURRENT_TIMESTAMP)", username); err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
 	var u models.User
 	if err := db.Get(&u, "SELECT * FROM users WHERE username = ?", username); err != nil {
 		t.Fatalf("read user: %v", err)
 	}
+	u.IsAdmin = isAdmin
+	db.MustExec("INSERT INTO kratos_identities (user_id, identity_id, email, approved, is_admin) VALUES (?, ?, ?, 1, ?)",
+		u.ID, "identity-"+username, username+"@example.com", isAdmin)
 	return u
 }
 

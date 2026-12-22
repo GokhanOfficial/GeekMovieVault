@@ -12,7 +12,7 @@
 
 ```bash
 cp .env.example .env
-# Fill JWT_SECRET, OIDC_*, TMDB_* in .env
+# Fill JWT_SECRET and TMDB_* in .env, and point KRATOS_INTERNAL_URL at a Kratos you can reach
 cd backend
 CGO_ENABLED=1 go run ./cmd/server
 ```
@@ -32,6 +32,10 @@ cd frontend
 npm ci
 npm run dev
 ```
+
+The dev server proxies `/api` and, for a Kratos configured with `KRATOS_PUBLIC_URL=/_auth`, `/_auth` (see
+`vite.config.ts`). The simplest full setup including sign-in is `docker compose up --build` with the `standalone`
+profile; tests need no Kratos, they use the fake server in `backend/internal/kratos/kratostest`.
 
 ## Verification Gates
 

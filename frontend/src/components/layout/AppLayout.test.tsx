@@ -5,6 +5,8 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 import AppLayout from './AppLayout'
 import { renderRoute } from '../../test/render'
 import type { User } from '../../api/auth'
+import { resetAuthConfig } from '../../api/kratos'
+import { t } from '../../i18n'
 import { callsTo, replyWith, resetApiMock } from '../../test/apiMock'
 
 type AuthState = {
@@ -164,6 +166,17 @@ describe('AppLayout auth gate', () => {
 })
 
 describe('AppLayout navigation', () => {
+  it.each(['https://auth.example.com/settings', null])('links to the account portal only when there is one (%s)', async (portal) => {
+    resetAuthConfig()
+    replyWith('get', '/auth/config', { kratos_public_url: '/_auth', portal_settings_url: portal })
+    authState.current = { ...authState.current, user: USER }
+    renderShell()
+    await userEvent.click(screen.getByRole('button', { name: /Demo User/ }))
+    const account = screen.getByRole('navigation', { name: 'Hesap' })
+    if (portal) expect(await within(account).findByRole('link', { name: t('auth.security.open') })).toHaveAttribute('href', portal)
+    else expect(within(account).queryByRole('link', { name: t('auth.security.open') })).toBeNull()
+  })
+
   it('TestAppLayoutRendersTheDiscoverTabInTheHeader', async () => {
     authState.current = { ...authState.current, user: USER }
     renderShell()

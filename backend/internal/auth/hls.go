@@ -70,7 +70,7 @@ func HLSURLExpiry(ttl time.Duration) int64 {
 // hlsSigningKey derives the MAC key from the JWT secret.
 //
 // A domain-separated hash rather than the secret itself: the JWT secret signs
-// session cookies, and a MAC computed directly over it would let anyone who can
+// playback tokens, and a MAC computed directly over it would let anyone who can
 // obtain one signature run an offline guess against the secret that protects
 // every session. Separating the input makes that attack target a hash whose
 // output is useless for forging a JWT.

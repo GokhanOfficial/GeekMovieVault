@@ -3,7 +3,7 @@
 #
 # The server refuses to start on an empty, example or guessable secret, and the
 # example value once shipped in .env.example is public in git history. Rotating
-# signs everyone out and invalidates share links; no stored data depends on it.
+# invalidates share and playback links; sign-ins and stored data do not depend on it.
 # The new value is never printed, and the previous .env is kept as .env.bak.
 #
 #   ./scripts/rotate-jwt-secret.sh [path/to/.env]

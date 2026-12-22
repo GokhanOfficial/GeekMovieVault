@@ -9,13 +9,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"geekmovievault/internal/kratos/kratostest"
 )
 
 func playbackRequest(srv http.Handler, token, method, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "/api/user/"+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		kratostest.AddCookie(req, token)
 	}
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -148,7 +150,7 @@ func TestTrackChoice(t *testing.T) {
 func TestTrackChoiceGuards(t *testing.T) {
 	srv, db, _ := newTestServer(t, nil)
 	token := insertTestUser(t, db, "user-1", false)
-	db.MustExec("UPDATE oidc_accounts SET approved = 0")
+	db.MustExec("UPDATE kratos_identities SET approved = 0")
 	for _, route := range []struct{ method, path string }{
 		{"GET", "preferences"}, {"PUT", "preferences"}, {"GET", "track-choice/tmdb:movie:1"},
 		{"PUT", "track-choice/tmdb:movie:1"}, {"DELETE", "track-choices"},

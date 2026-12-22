@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { LogOut } from 'lucide-react'
+import { KeyRound, LogOut } from 'lucide-react'
 import type { User } from '../../api/auth'
+import { useAuthConfig } from '../../hooks/useAuthConfig'
 import { accountItemsFor } from '../../lib/nav'
 import { upper, useT } from '../../i18n'
 
@@ -11,6 +12,7 @@ export default function AccountMenu({ user, onLogout }: { user: User; onLogout: 
   const buttonRef = useRef<HTMLButtonElement>(null)
   const location = useLocation()
   const t = useT()
+  const portal = useAuthConfig()?.portal_settings_url
   const name = user.display_name || user.username
 
   useEffect(() => setOpen(false), [location.pathname])
@@ -67,6 +69,15 @@ export default function AccountMenu({ user, onLogout }: { user: User; onLogout: 
                 </Link>
               )
             })}
+            {portal && (
+              <a
+                href={portal}
+                className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium hover:bg-accent"
+              >
+                <KeyRound className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                {t('auth.security.open')}
+              </a>
+            )}
             <button
               type="button"
               onClick={onLogout}

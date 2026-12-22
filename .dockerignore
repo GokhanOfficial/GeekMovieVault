@@ -28,7 +28,7 @@
 # wrong fails silently — the build succeeds and ships the file.
 
 # --- Secrets ---------------------------------------------------------------
-# .env holds JWT_SECRET, ADMIN_PASSWORD and the upstream provider credentials.
+# .env holds JWT_SECRET and the upstream provider credentials.
 # Also .env.local and the editor swap/recovery files that shadow them.
 #
 # .env.example is excluded along with them and deliberately NOT re-included,

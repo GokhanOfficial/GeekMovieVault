@@ -19,7 +19,7 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 
 # Generates /etc/nginx/snippets/server_name.conf (and, when APP_SERVER_NAMES is
-# set, the 444 catch-all) at container start. nginx.conf only `include`s them, so
+# set, the 444 catch-all) and the Kratos snippets at container start. nginx.conf only `include`s them, so
 # the config file itself stays static and reviewable.
 #
 # The scripts in /docker-entrypoint.d run automatically, in version-sorted
@@ -28,12 +28,13 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 # so a script copied there is silently ignored and the container starts with
 # whatever config happened to be baked in.
 #
-# It also runs once here so the `nginx -t` below has both includes to resolve: an
+# It also runs once here so the `nginx -t` below has every include to resolve: an
 # include of a missing file is a startup error, and catching it at build time is
 # the point of that check.
 COPY docker-entrypoint.d/ /docker-entrypoint.d/
-RUN chmod +x /docker-entrypoint.d/10-server-name.sh && \
-    /docker-entrypoint.d/10-server-name.sh
+RUN chmod +x /docker-entrypoint.d/10-server-name.sh /docker-entrypoint.d/20-kratos.sh && \
+    /docker-entrypoint.d/10-server-name.sh && \
+    /docker-entrypoint.d/20-kratos.sh
 
 # Fail the build, not the deployment. A malformed security-headers include, or a
 # typo in one of the add_header directives, would otherwise only surface when

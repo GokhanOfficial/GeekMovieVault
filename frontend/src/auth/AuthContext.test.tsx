@@ -4,8 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './AuthContext'
 import AuthOutageNotice from './AuthOutageNotice'
-import { callsTo, deferredResponse, onRoute, recordedCalls, replyWith, replyWithError, resetApiMock } from '../test/apiMock'
+import { callsTo, deferredResponse, onRoute, replyWith, replyWithError, resetApiMock } from '../test/apiMock'
+import { kratosCalls, mockKratos } from '../test/kratosMock'
 import { renderWithRouter } from '../test/render'
+import { resetAuthConfig } from '../api/kratos'
+import { getSessionNotice, setSessionNotice } from './sessionNotice'
 import type { User } from '../api/auth'
 
 vi.mock('../api/client', async () => {
@@ -317,102 +320,85 @@ describe('AuthProvider bootstrap', () => {
     pending.resolve({ data: { user: USER } })
   })
 
-  it('TestAuthProviderLogsOutWithoutAHardReload', async () => {
-    replyWith('get', SESSION_URL, { user: USER })
-    replyWith('post', '/auth/logout', {})
+  describe('logout', () => {
+    const TOKEN = 'GET /_auth/self-service/logout/browser'
+    const END = 'GET /_auth/self-service/logout'
+    const issued = { status: 200, body: { logout_token: 'a+b' } }
+
     function LogoutButton() {
       const { logout } = useAuth()
       return (
-        <button type="button" onClick={logout}>
+        <button type="button" onClick={() => void logout()}>
           çıkış
         </button>
       )
     }
-    renderWithRouter(
-      <AuthProvider>
-        <Routes>
-          <Route
-            path="*"
-            element={
-              <>
-                <Harness />
-                <LogoutButton />
-                <Location />
-              </>
-            }
-          />
-        </Routes>
-      </AuthProvider>,
-      '/home',
-    )
 
-    expect(await screen.findByText('user:demo-user')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'çıkış' }))
-
-    expect(await screen.findByText('anonim')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.getByTestId('path')).toHaveTextContent('/login')
-    })
-    expect(window.location.replace).not.toHaveBeenCalled()
-    expect(recordedCalls().some((call) => call.url === '/auth/logout')).toBe(true)
-    // Navigating must not re-run the bootstrap: `useNavigate` returns a new
-    // identity per location, and depending on it asked for the session again right
-    // after signing out, which signed the user straight back in.
-    expect(callsTo(SESSION_URL)).toHaveLength(1)
-  })
-
-  it('TestAuthProviderFollowsFederatedLogoutRedirectAndClearsSessionOnLogoutFailure', async () => {
-    const assign = vi.fn()
-    Object.defineProperty(window, 'location', {
-      value: { ...window.location, assign, replace: vi.fn() },
-      configurable: true,
-    })
-
-    function LogoutButton() {
-      const { logout } = useAuth()
-      return <button type="button" onClick={logout}>çıkış</button>
+    async function signOut() {
+      replyWith('get', '/auth/config', { kratos_public_url: '/_auth', portal_settings_url: null })
+      replyWith('get', SESSION_URL, { user: USER })
+      renderWithRouter(
+        <AuthProvider>
+          <Harness />
+          <LogoutButton />
+          <Location />
+        </AuthProvider>,
+        '/home',
+      )
+      expect(await screen.findByText('user:demo-user')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'çıkış' }))
     }
 
-    // 1. Federated logout redirect_to calls window.location.assign.
-    replyWith('get', SESSION_URL, { user: USER })
-    replyWith('post', '/auth/logout', { redirect_to: 'https://auth.example.com/logout' })
-    const first = renderWithRouter(
-      <AuthProvider>
-        <Harness />
-        <LogoutButton />
-      </AuthProvider>,
-      '/home',
-    )
-    expect(await screen.findByText('user:demo-user')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'çıkış' }))
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://auth.example.com/logout'))
-    expect(screen.getByText('anonim')).toBeInTheDocument()
-    first.unmount()
+    beforeEach(() => {
+      resetAuthConfig()
+      setSessionNotice(null)
+      replyWith('post', '/auth/logout', {})
+    })
+    afterEach(() => vi.unstubAllGlobals())
 
-    // 2. Failed POST /auth/logout still clears local user and redirects to /login.
-    resetApiMock()
-    replyWith('get', SESSION_URL, { user: USER })
-    replyWithError('post', '/auth/logout', 'network down')
-    renderWithRouter(
-      <AuthProvider>
-        <Routes>
-          <Route
-            path="*"
-            element={
-              <>
-                <Harness />
-                <LogoutButton />
-                <Location />
-              </>
-            }
-          />
-        </Routes>
-      </AuthProvider>,
-      '/home',
-    )
-    expect(await screen.findByText('user:demo-user')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'çıkış' }))
-    expect(await screen.findByText('anonim')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/login'))
+    it('ends the Kratos session and tells the server before the cookie is gone', async () => {
+      const order: string[] = []
+      mockKratos({ [TOKEN]: [issued], [END]: [{ status: 200 }] })
+      onRoute('post', '/auth/logout', () => {
+        order.push(...kratosCalls().map((call) => call.path), '/api/auth/logout')
+        return { data: {} }
+      })
+      await signOut()
+
+      expect(await screen.findByText('anonim')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/login'))
+      expect(order).toEqual(['/_auth/self-service/logout/browser', '/api/auth/logout'])
+      expect(kratosCalls().slice(-1)[0]?.path).toBe('/_auth/self-service/logout?token=a%2Bb')
+      expect(window.location.replace).not.toHaveBeenCalled()
+      // Navigating must not re-run the bootstrap: `useNavigate` returns a new
+      // identity per location, and depending on it asked for the session again right
+      // after signing out, which signed the user straight back in.
+      expect(callsTo(SESSION_URL)).toHaveLength(1)
+    })
+
+    it('signs out although the server could not be told', async () => {
+      mockKratos({ [TOKEN]: [issued], [END]: [{ status: 200 }] })
+      replyWithError('post', '/auth/logout')
+      await signOut()
+      expect(await screen.findByText('anonim')).toBeInTheDocument()
+    })
+
+    it('treats a session that already ended as signed out', async () => {
+      mockKratos({ [TOKEN]: [{ status: 401 }] })
+      await signOut()
+      expect(await screen.findByText('anonim')).toBeInTheDocument()
+    })
+
+    it.each([
+      ['no token', { [TOKEN]: [{ status: 503 }] }],
+      ['a refused token', { [TOKEN]: [issued], [END]: [{ status: 500 }] }],
+      ['no connection', { [TOKEN]: [new TypeError('offline')] }],
+    ])('does not claim a sign-out after %s', async (_name, script) => {
+      mockKratos(script)
+      await signOut()
+      await waitFor(() => expect(getSessionNotice()).toBe('logoutFailed'))
+      expect(screen.getByText('user:demo-user')).toBeInTheDocument()
+      expect(screen.getByTestId('path')).toHaveTextContent('/home')
+    })
   })
 })

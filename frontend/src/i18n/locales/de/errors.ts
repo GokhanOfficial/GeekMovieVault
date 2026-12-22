@@ -12,8 +12,6 @@ export default {
   account_not_found: 'Konto nicht gefunden.',
   accounts_load_failed: 'Kontenliste konnte nicht geladen werden. Versuche es erneut.',
   addon_unresolved: 'Dieser Titel wurde im TMDB-Katalog nicht gefunden.',
-  admin_check_failed: 'Admin-Rechte können gerade nicht geprüft werden. Versuche es gleich noch einmal.',
-  admin_request_rejected: 'Die Admin-Anfrage hat die Sicherheitsprüfung nicht bestanden.',
   admin_required: 'Für diese Aktion sind Admin-Rechte erforderlich.',
   already_favorite: 'Dieser Titel ist bereits in deinen Favoriten.',
   api_key_required: 'Gib deinen API-Schlüssel ein, um fortzufahren.',
@@ -45,6 +43,8 @@ export default {
   database_unavailable: 'Datenbank ist gerade nicht erreichbar.',
   device_code_required: 'Zur Bestätigung der Verbindung ist der Gerätecode erforderlich.',
   device_credentials_required: 'Für die Geräteanmeldung sind Client ID und Gerätecode erforderlich.',
+
+  cross_origin_rejected: 'Anfrage abgelehnt, da sie von einer anderen Website stammt.',
 
   download_start_failed: 'Download konnte nicht gestartet werden. Probiere eine andere Quelle oder ein anderes Format.',
   episode_pair_required: 'Staffel und Folge müssen gemeinsam angegeben werden.',
@@ -119,7 +119,6 @@ export default {
   movie_episode_forbidden: 'Für Filme können weder Staffel noch Folge angegeben werden.',
   negative_progress: 'Der Fortschritt darf nicht negativ sein.',
   not_live_channel: 'Diese Karte ist kein Live-TV-Sender.',
-  oidc_account_not_found: 'Casdoor-Konto nicht gefunden.',
   playback_not_configured: 'Wiedergabedienst ist derzeit nicht eingerichtet.',
   playback_request_rejected: 'Wiedergabeanfrage für diesen Titel wurde abgelehnt. Probiere eine andere Quelle.',
   playback_session_not_found: 'Wiedergabesitzung abgelaufen. Starte den Stream neu.',
@@ -155,6 +154,7 @@ export default {
   self_revocation_forbidden: 'Du kannst deinem eigenen Konto die Freigabe nicht entziehen.',
   server_busy: 'Der Server ist gerade ausgelastet. Versuche es gleich noch einmal.',
   server_shutdown: 'Der Server startet gerade neu. Versuche es gleich noch einmal.',
+  second_factor_required: 'Schließe den zweiten Bestätigungsschritt ab, um fortzufahren.',
   session_check_failed: 'Deine Sitzung konnte nicht geprüft werden. Lade die Seite neu und versuche es erneut.',
   simkl_episode_fallback: plural({
     one: '{count} Folge wurde mangels TMDB-Zuordnung anhand der SIMKL-Nummerierung zugeordnet.',

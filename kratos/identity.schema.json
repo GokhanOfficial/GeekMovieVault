@@ -1,0 +1,42 @@
+{
+  "$id": "https://movies.example.com/identity.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GeekMovieVault user",
+  "type": "object",
+  "properties": {
+    "traits": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "title": "Email",
+          "minLength": 3,
+          "maxLength": 320,
+          "ory.sh/kratos": {
+            "credentials": {
+              "password": { "identifier": true },
+              "webauthn": { "identifier": true },
+              "passkey": { "display_name": true },
+              "totp": { "account_name": true }
+            },
+            "verification": { "via": "email" }
+          }
+        },
+        "username": {
+          "type": "string",
+          "title": "Username",
+          "pattern": "^[a-zA-Z0-9._-]{3,64}$",
+          "ory.sh/kratos": {
+            "credentials": {
+              "password": { "identifier": true }
+            }
+          }
+        },
+        "name": { "type": "string", "title": "Name", "maxLength": 200 }
+      },
+      "required": ["email"],
+      "additionalProperties": false
+    }
+  }
+}

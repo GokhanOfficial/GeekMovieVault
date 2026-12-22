@@ -34,9 +34,8 @@ func (h *Handler) StreamProxy(w http.ResponseWriter, r *http.Request) {
 	// here originally: `download` and the query shape must never be the difference
 	// between anonymous access and a session. On a retired route the check also
 	// keeps unauthenticated callers from learning anything about the deployment.
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek veya indirmek için giriş yapmalısınız")
 		return
 	}
 	httputil.ErrorCode(w, http.StatusGone, httputil.CodeStreamEndpointRetired, "Bu akış adresi artık kullanılmıyor. Kaynaklar /api/media/{id}/sources adresinden alınır.")

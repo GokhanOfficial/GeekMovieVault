@@ -232,8 +232,8 @@ const keyPeerSep = "|"
 //
 // Why the peer is part of the key (the TRUST_PROXY=false half of the problem):
 // with it off, the key is the peer alone, which behind nginx is the *nginx*
-// container — one bucket for the whole site, and RATE_LIMIT_LOGIN_PER_MINUTE=5
-// then means "5 logins per minute, site-wide", which a single unauthenticated
+// container — one bucket for the whole site, and RATE_LIMIT_SEARCH_PER_MINUTE=60
+// then means "60 searches per minute, site-wide", which a single
 // client can deny to everybody for as long as it likes. The fix for that is
 // TRUST_PROXY=true; the fix for the *window* in which it is still false is here:
 // the key can never be steered away from the socket the request really came in
@@ -352,7 +352,7 @@ func warnUntrustedProxy(lastWarn *atomic.Int64, r *http.Request) {
 		return // another goroutine is logging it right now
 	}
 	log.Printf("WARNING: request carries X-Forwarded-For/X-Real-IP but TRUST_PROXY is off; "+
-		"every client is sharing the rate-limit bucket for %s, so RATE_LIMIT_LOGIN_PER_MINUTE "+
+		"every client is sharing the rate-limit bucket for %s, so every RATE_LIMIT_*_PER_MINUTE "+
 		"is now a site-wide budget. Set TRUST_PROXY=true (and make sure nothing but your "+
 		"reverse proxy can reach this port).", socketIP(r))
 }

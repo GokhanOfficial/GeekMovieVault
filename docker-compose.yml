@@ -16,21 +16,21 @@ services:
       REMUX_TEMP_DIR: ${REMUX_TEMP_DIR:-/app/remux-tmp}
       DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/geekmovie.db}
 
-      # Required secrets and OIDC identity provider (e.g. Casdoor, Authentik, Keycloak)
+      # Signs playback links and stream URLs; not related to sign-in
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (e.g. openssl rand -base64 48)}
-      OIDC_ISSUER: ${OIDC_ISSUER:-}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Register an OIDC client}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC client secret}
-      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:?Set the public HTTPS OIDC callback URL}
 
-      # Admin allowlist for /admin (OIDC sessions; empty = fail-closed)
+      # Sign-in: the bundled Ory Kratos (profile "standalone") or a central one
+      KRATOS_PUBLIC_URL: ${KRATOS_PUBLIC_URL:-/_auth}
+      KRATOS_INTERNAL_URL: ${KRATOS_INTERNAL_URL:-http://kratos:4433}
+      PORTAL_SETTINGS_URL: ${PORTAL_SETTINGS_URL:-}
+
+      # Administrators: metadata_public.role, or a verified email on this list
+      ADMIN_ROLE_NAME: ${ADMIN_ROLE_NAME:-admin}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
-      ADMIN_SUBS: ${ADMIN_SUBS:-}
 
-      # Origin, sessions & proxy
+      # Origin & proxy
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       TRUST_PROXY: ${TRUST_PROXY:-true}
-      JWT_EXPIRY_DAYS: ${JWT_EXPIRY_DAYS:-14}
 
       # TMDB metadata (one of TMDB_READ_TOKEN or TMDB_API_KEY is required)
       TMDB_READ_TOKEN: ${TMDB_READ_TOKEN:-}
@@ -53,7 +53,6 @@ services:
       MANIFEST_HOST_ALLOWLIST: ${MANIFEST_HOST_ALLOWLIST:-}
 
       # Rate limits (per minute)
-      RATE_LIMIT_LOGIN_PER_MINUTE: ${RATE_LIMIT_LOGIN_PER_MINUTE:-5}
       RATE_LIMIT_SEARCH_PER_MINUTE: ${RATE_LIMIT_SEARCH_PER_MINUTE:-60}
       RATE_LIMIT_STREAM_PER_MINUTE: ${RATE_LIMIT_STREAM_PER_MINUTE:-240}
       RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-10}
@@ -67,7 +66,6 @@ services:
       PROXY_RETRY_COUNT: ${PROXY_RETRY_COUNT:-3}
       PROXY_RETRY_DELAY_MS: ${PROXY_RETRY_DELAY_MS:-1000}
 
-      AUTH_USER_CACHE_TTL_SECONDS: ${AUTH_USER_CACHE_TTL_SECONDS:-60}
       REQUEST_TIMING_LOG_THRESHOLD_MS: ${REQUEST_TIMING_LOG_THRESHOLD_MS:-500}
 
     user: "10001:10001"
@@ -147,6 +145,8 @@ services:
       - "127.0.0.1:5050:80"
     environment:
       APP_SERVER_NAMES: ${APP_SERVER_NAMES:-}
+      KRATOS_PUBLIC_URL: ${KRATOS_PUBLIC_URL:-/_auth}
+      KRATOS_INTERNAL_URL: ${KRATOS_INTERNAL_URL:-http://kratos:4433}
     depends_on:
       app:
         condition: service_healthy
@@ -157,6 +157,42 @@ services:
         max-file: "3"
     restart: unless-stopped
 
+  # Ory Kratos with SQLite, for installations without an identity server. No published
+  # port: browsers reach it through nginx under /_auth/, and its admin API (:4434)
+  # listens on 127.0.0.1 inside this container only.
+  kratos:
+    image: oryd/kratos:v1.3.1
+    container_name: geekmovievault-kratos
+    profiles: ["standalone"]
+    entrypoint: ["sh", "/etc/config/kratos/start.sh"]
+    environment:
+      # Where the browser opens the app. Passkeys are bound to this host name.
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5050}
+    volumes:
+      - ./kratos:/etc/config/kratos:ro
+      - kratos_data:/var/lib/sqlite
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4433/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
 volumes:
   provider_cache:
   remux_tmp:
+  kratos_data:
