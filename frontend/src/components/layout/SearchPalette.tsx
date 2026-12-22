@@ -6,7 +6,7 @@ import { mediaHref } from '../media/MediaCard'
 import { tmdbSize } from '../../lib/image'
 import { addRecentSearch, clearRecentSearches, matchedOriginalTitle, readRecentSearches } from '../../lib/recentSearches'
 import { cn } from '../../lib/utils'
-import { useT } from '../../i18n'
+import { useLanguage, useT } from '../../i18n'
 
 const LIMIT = 7
 
@@ -17,6 +17,7 @@ const LIMIT = 7
 export default function SearchPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
   const t = useT()
+  const language = useLanguage()
   const inputRef = useRef<HTMLInputElement>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
   const [query, setQuery] = useState('')
@@ -68,7 +69,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
       clearTimeout(timer)
       controller.abort()
     }
-  }, [open, term])
+  }, [open, term, language])
 
   useEffect(() => {
     if (open) document.getElementById(`palette-${cursor}`)?.scrollIntoView({ block: 'nearest' })

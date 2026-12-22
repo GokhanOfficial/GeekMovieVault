@@ -53,11 +53,6 @@ const (
 	stillSize    = "w300"
 	profileSize  = "w185"
 
-	// langTR asks TMDB for Turkish titles and overviews. TMDB falls back to the
-	// original language field by field when a translation is missing, so this
-	// never turns into an error.
-	langTR = "tr-TR"
-
 	// tmdbPageSize is how many results TMDB returns per page. It is not a request
 	// parameter — TMDB fixes it — so it is reported rather than asked for.
 	tmdbPageSize = 20
@@ -154,10 +149,12 @@ type Client struct {
 	genres  *fetcher[[]Genre]
 	imdbIDs *fetcher[string]
 
-	// english holds the names of titles that have no Turkish one; see english.go.
-	// A bare cache: it is only filled from inside another shape's flight, and
-	// taking a second admission slot there could deadlock.
+	// english holds fallback titles and overviews; see english.go.
+	// Lists and details fill it inside an existing flight. A nested admission
+	// there could deadlock. Only a standalone hero needs its own flight.
 	english *lruCache[englishText]
+	// The hero requests only the English document, never credits or seasons.
+	hero *fetcher[englishText]
 }
 
 // Option customises a Client. Every option is optional and the defaults are the
@@ -245,6 +242,7 @@ func NewClient(cfg *config.Config, opts ...Option) (*Client, error) {
 	c.genres = newFetcher(newLRUCache[[]Genre](cacheMaxSize, cloneGenres), inflight, detach)
 	c.imdbIDs = newFetcher(newLRUCache[string](cacheMaxSize, func(s string) string { return s }), inflight, detach)
 	c.english = newLRUCache[englishText](cacheMaxSize, nil)
+	c.hero = newFetcher(c.english, inflight, detach)
 	return c, nil
 }
 
@@ -268,7 +266,7 @@ func (c *Client) Latest(ctx context.Context, t MediaType, page int) (Page, error
 	page = clampPage(page)
 
 	params := url.Values{}
-	params.Set("language", langTR)
+	params.Set("language", languageTag(ctx))
 	params.Set("include_adult", "false")
 	params.Set("page", strconv.Itoa(page))
 	params.Set("vote_count.gte", "10")
@@ -318,7 +316,7 @@ func (c *Client) Search(ctx context.Context, query string, t MediaType, page int
 
 	params := url.Values{}
 	params.Set("query", query)
-	params.Set("language", langTR)
+	params.Set("language", languageTag(ctx))
 	params.Set("include_adult", "false")
 	params.Set("page", strconv.Itoa(page))
 
@@ -445,7 +443,7 @@ func (c *Client) Discover(ctx context.Context, q DiscoverQuery) (Page, error) {
 
 	path := "/discover/" + q.MediaType.TMDBPath()
 	params := url.Values{}
-	params.Set("language", langTR)
+	params.Set("language", languageTag(ctx))
 	params.Set("include_adult", "false")
 	params.Set("page", strconv.Itoa(page))
 
@@ -527,7 +525,7 @@ func (c *Client) Detail(ctx context.Context, id ID) (Detail, error) {
 
 	path := fmt.Sprintf("/%s/%d", id.Type.TMDBPath(), id.TMDBID)
 	params := url.Values{}
-	params.Set("language", langTR)
+	params.Set("language", languageTag(ctx))
 
 	key := "detail:" + canonicalKey(path, params)
 	return c.details.get(ctx, key, ttlDetail, func(fctx context.Context) (Detail, error) {
@@ -631,7 +629,7 @@ func (c *Client) Similar(ctx context.Context, id ID, page int) (Page, error) {
 
 	path := fmt.Sprintf("/%s/%d/recommendations", id.Type.TMDBPath(), id.TMDBID)
 	params := url.Values{}
-	params.Set("language", langTR)
+	params.Set("language", languageTag(ctx))
 	params.Set("page", strconv.Itoa(page))
 
 	key := canonicalKey(path, params)
@@ -678,7 +676,7 @@ func (c *Client) LatestEpisodes(ctx context.Context, limit int) ([]MediaItem, er
 	// One cache entry for every limit: the underlying set is the first
 	// latestEpisodesShows shows of one page, and a caller asking for fewer takes a
 	// prefix. Two keys would mean two fan-outs for the same data.
-	key := "latest-episodes:" + strconv.Itoa(latestEpisodesShows)
+	key := "latest-episodes:" + LanguageOf(ctx) + ":" + strconv.Itoa(latestEpisodesShows)
 	pages, err := c.pages.get(ctx, key, ttlLatest, func(fctx context.Context) (Page, error) {
 		return c.fetchLatestEpisodes(fctx)
 	})
@@ -700,7 +698,7 @@ func (c *Client) LatestEpisodes(ctx context.Context, limit int) ([]MediaItem, er
 // fetchLatestEpisodes is the cached fetcher body for LatestEpisodes.
 func (c *Client) fetchLatestEpisodes(ctx context.Context) (Page, error) {
 	params := url.Values{}
-	params.Set("language", langTR)
+	params.Set("language", languageTag(ctx))
 	params.Set("page", "1")
 
 	var raw tmdbList
@@ -738,7 +736,7 @@ func (c *Client) fetchLatestEpisodes(ctx context.Context) (Page, error) {
 			}
 			var detail tmdbDetail
 			dparams := url.Values{}
-			dparams.Set("language", langTR)
+			dparams.Set("language", languageTag(ctx))
 			path := fmt.Sprintf("/tv/%d", show.ID)
 			if err := c.do(ctx, path, dparams, &detail); err != nil {
 				results[i] = result{err: err}
@@ -927,7 +925,7 @@ func (c *Client) fetchSeasons(ctx context.Context, id ID, raw tmdbDetail) ([]Sea
 			}
 
 			params := url.Values{}
-			params.Set("language", langTR)
+			params.Set("language", languageTag(ctx))
 			var season tmdbSeason
 			path := fmt.Sprintf("/tv/%d/season/%d", id.TMDBID, s.SeasonNumber)
 			if err := c.do(ctx, path, params, &season); err != nil {
@@ -1409,7 +1407,7 @@ func mediaItemFromList(r tmdbListItem, t MediaType) MediaItem {
 }
 
 // mediaItemFromDetail maps the detail document's own fields. Genres here are
-// objects with Turkish labels rather than bare ids, so the labels come from the
+// objects with localized labels rather than bare ids, so the labels come from the
 // response instead of the static dictionary.
 func mediaItemFromDetail(raw tmdbDetail, t MediaType) MediaItem {
 	title := raw.Title

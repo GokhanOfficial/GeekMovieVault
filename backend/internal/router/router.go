@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	chiCors "github.com/go-chi/cors"
 
+	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/handler"
 	"geekmovievault/internal/middleware"
@@ -32,8 +33,18 @@ var (
 		"Content-Type",
 		"Range",
 		"X-Requested-With",
+		uiLanguageHeader,
 	}
 )
+
+const uiLanguageHeader = "X-UI-Language"
+
+func catalogueLanguage(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", uiLanguageHeader)
+		next.ServeHTTP(w, r.WithContext(catalog.WithLanguage(r.Context(), r.Header.Get(uiLanguageHeader))))
+	})
+}
 
 // New creates the application router with all routes and middleware.
 func New(h *handler.Handler, cfg *config.Config) chi.Router {
@@ -148,19 +159,21 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 		// Media routes (auth required).
 		api.Route("/media", func(media chi.Router) {
 			media.Use(h.Auth.Required)
-			media.Get("/home", h.Home)
-			media.With(searchLimit.Middleware(byUser)).Get("/addon/catalog", h.AddonCatalog)
+			// Keep the viewer language out of source, subtitle and tracker matching.
+			localized := media.With(catalogueLanguage)
+			localized.Get("/home", h.Home)
+			localized.With(searchLimit.Middleware(byUser)).Get("/addon/catalog", h.AddonCatalog)
 
 			// Genre dictionary. Served from the local `genres` table with a
 			// built-in fallback, so it costs no upstream quota and stays available
 			// even when the provider is down — the browse menu must never go empty.
-			media.Get("/genres", h.Genres)
+			localized.Get("/genres", h.Genres)
 
 			// Search and browse both fan out to the upstream provider, so an
 			// unbounded loop here spends someone else's API quota.
-			media.With(searchLimit.Middleware(byUser)).Get("/search", h.Search)
-			media.With(searchLimit.Middleware(byUser)).Get("/browse", h.Browse)
-			media.Get("/genre/{genreKey}", h.Genre)
+			localized.With(searchLimit.Middleware(byUser)).Get("/search", h.Search)
+			localized.With(searchLimit.Middleware(byUser)).Get("/browse", h.Browse)
+			localized.Get("/genre/{genreKey}", h.Genre)
 
 			// Media detail inherits Required, including the fresh approval check.
 			//
@@ -173,8 +186,8 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 			// this" shelf in every deployed frontend, so any change to this prefix has
 			// to move the frontend in the same commit (or keep the old path as an
 			// alias).
-			media.Get("/media/{mediaID}", h.MediaDetail)
-			media.With(searchLimit.Middleware(byUser)).Get("/media/{mediaID}/similar", h.Similar)
+			localized.Get("/media/{mediaID}", h.MediaDetail)
+			localized.With(searchLimit.Middleware(byUser)).Get("/media/{mediaID}/similar", h.Similar)
 
 			// Provider fan-out for one title's playable sources.
 			//
@@ -284,17 +297,17 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 			usr.Use(h.Auth.Required)
 			usr.Get("/preferences", h.Preferences)
 			usr.Put("/preferences", h.Preferences)
-			usr.Get("/continue-watching", h.GetContinueWatching)
-			usr.Get("/progress/{mediaID}", h.GetMediaProgress)
+			usr.With(catalogueLanguage).Get("/continue-watching", h.GetContinueWatching)
+			usr.With(catalogueLanguage).Get("/progress/{mediaID}", h.GetMediaProgress)
 			usr.Put("/progress", h.UpsertProgress)
 			usr.Delete("/progress/{mediaID}", h.DeleteProgress)
-			usr.Get("/media/{mediaID}/status", h.GetMediaTrackingStatus)
+			usr.With(catalogueLanguage).Get("/media/{mediaID}/status", h.GetMediaTrackingStatus)
 			usr.Post("/media/{mediaID}/watched", h.UpdateWatched)
 
 			usr.Get("/lists", h.ListUserLists)
 			usr.Post("/lists", h.CreateUserList)
 			usr.Delete("/lists/{listID}", h.DeleteUserList)
-			usr.Get("/lists/{listID}/items", h.GetUserListItems)
+			usr.With(catalogueLanguage).Get("/lists/{listID}/items", h.GetUserListItems)
 			usr.Put("/lists/{listID}/items", h.PutUserListItem)
 			usr.Delete("/lists/{listID}/items/{mediaID}", h.RemoveUserListItem)
 
@@ -313,7 +326,7 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 
 		// Favorites routes (auth required).
 		api.Route("/favorites", func(fav chi.Router) {
-			fav.Use(h.Auth.Required)
+			fav.Use(h.Auth.Required, catalogueLanguage)
 			fav.Get("/", h.ListFavorites)
 			// The three write endpoints are throttled with the search budget, and
 			// that is not a copy/paste of the wrong limiter: toggling a favourite

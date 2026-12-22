@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/httputil"
 	"geekmovievault/internal/middleware"
 )
@@ -37,11 +38,10 @@ func (h *Handler) Preferences(w http.ResponseWriter, r *http.Request) {
 		if out.UILanguage != nil {
 			lang = *out.UILanguage
 		}
-		switch lang {
-		case "tr", "en", "de", "fr", "es", "pt-BR", "it", "ru":
+		if catalog.ValidLanguage(lang) {
 			_, err = h.DB.ExecContext(r.Context(), `INSERT INTO user_preferences(user_id,ui_language) VALUES(?,?)
  ON CONFLICT(user_id) DO UPDATE SET ui_language=excluded.ui_language, updated_at=CURRENT_TIMESTAMP`, user.ID, lang)
-		default:
+		} else {
 			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidLanguage, "Geçersiz arayüz dili")
 			return
 		}

@@ -1,14 +1,8 @@
 package catalog
 
-// TMDB answers a title that has no Turkish translation with its ORIGINAL title,
-// so a tr-TR page mixes Turkish names with Chinese, Mongolian or Japanese ones.
-// This file replaces those, and only those, with the English name.
-//
-// The cost is bounded three ways: a page needs at most one extra request, only
-// when it holds a title without a single Latin letter that is not already known,
-// and that request is never retried and never outlives englishTimeout. It runs
-// inside the page's own flight, so single-flight, the page cache and the admission
-// slot already cover it.
+// TMDB may return the original title when a translation is missing. Request
+// one English page for unreadable titles, or one English document for a
+// detail or banner with no overview. A failed fallback leaves the original intact.
 
 import (
 	"context"
@@ -38,18 +32,13 @@ const (
 // has none, which is cached like any other answer.
 type englishText struct{ title, overview string }
 
-func englishKey(t MediaType, id int) string {
-	return t.TMDBPath() + ":" + strconv.Itoa(id)
+func englishKey(ctx context.Context, t MediaType, id int) string {
+	return LanguageOf(ctx) + ":" + t.TMDBPath() + ":" + strconv.Itoa(id)
 }
 
-// apply fills title and overview for an untranslated title. Only a name in Latin
-// script replaces the title; the overview only when there was none.
-func (e englishText) apply(title, overview *string) {
+func (e englishText) applyTitle(title *string) {
 	if e.title != "" && !LacksLatin(e.title) {
 		*title = e.title
-	}
-	if strings.TrimSpace(*overview) == "" {
-		*overview = e.overview
 	}
 }
 
@@ -78,18 +67,21 @@ func withEnglish(params url.Values) url.Values {
 	return out
 }
 
-// translateRows replaces the untranslated titles of a tr-TR list in place. A
+// translateRows replaces the untranslated titles of a localized list in place. A
 // failure leaves them as they are: the page is correct without it.
 func (c *Client) translateRows(ctx context.Context, path string, params url.Values, rows []tmdbListItem, t MediaType) {
+	if LanguageOf(ctx) == "en" {
+		return
+	}
 	var untranslated []*tmdbListItem
 	missing := false
 	for i := range rows {
 		r := &rows[i]
-		if !LacksLatin(*r.localizedName(t)) {
+		if !UnreadableTitle(ctx, *r.localizedName(t)) {
 			continue
 		}
 		untranslated = append(untranslated, r)
-		if _, known := c.english.get(englishKey(t, r.ID)); !known {
+		if _, known := c.english.get(englishKey(ctx, t, r.ID)); !known {
 			missing = true
 		}
 	}
@@ -102,7 +94,7 @@ func (c *Client) translateRows(ctx context.Context, path string, params url.Valu
 				names[e.ID] = englishText{*e.localizedName(t), e.Overview}
 			}
 			for _, r := range untranslated {
-				key := englishKey(t, r.ID)
+				key := englishKey(ctx, t, r.ID)
 				if name, ok := names[r.ID]; ok {
 					c.english.set(key, name, ttlEnglish)
 				} else if _, known := c.english.get(key); !known {
@@ -112,8 +104,8 @@ func (c *Client) translateRows(ctx context.Context, path string, params url.Valu
 		}
 	}
 	for _, r := range untranslated {
-		if name, ok := c.english.get(englishKey(t, r.ID)); ok {
-			name.apply(r.localizedName(t), &r.Overview)
+		if name, ok := c.english.get(englishKey(ctx, t, r.ID)); ok {
+			name.applyTitle(r.localizedName(t))
 		}
 	}
 }
@@ -121,20 +113,58 @@ func (c *Client) translateRows(ctx context.Context, path string, params url.Valu
 // translateDetail is translateRows for a single title's own document.
 func (c *Client) translateDetail(ctx context.Context, path string, params url.Values, raw *tmdbDetail, t MediaType) {
 	title := raw.localizedName(t)
-	if !LacksLatin(*title) {
+	replaceTitle := UnreadableTitle(ctx, *title)
+	missingOverview := strings.TrimSpace(raw.Overview) == ""
+	if LanguageOf(ctx) == "en" || !replaceTitle && !missingOverview {
 		return
 	}
-	key := englishKey(t, raw.ID)
+	key := englishKey(ctx, t, raw.ID)
 	name, ok := c.english.get(key)
-	if !ok {
-		var en tmdbDetail
-		if !c.doEnglish(ctx, path, params, &en) {
-			return
+	if !ok || name.overview == "" && missingOverview {
+		// A page may already have supplied a usable name. An unavailable
+		// overview must not discard it.
+		if banner, known := c.english.get("hero:" + key); known {
+			name = banner
+		} else {
+			var en tmdbDetail
+			if c.doEnglish(ctx, path, params, &en) {
+				name = englishText{*en.localizedName(t), en.Overview}
+				c.english.set(key, name, ttlEnglish)
+			}
 		}
-		name = englishText{*en.localizedName(t), en.Overview}
-		c.english.set(key, name, ttlEnglish)
 	}
-	name.apply(title, &raw.Overview)
+	if replaceTitle {
+		name.applyTitle(title)
+	}
+	if missingOverview {
+		raw.Overview = name.overview
+	}
+}
+
+// HeroOverview shares the fallback cache, with a separate flight from Detail.
+// A banner needs one document even when the title has dozens of seasons.
+func (c *Client) HeroOverview(ctx context.Context, id ID) string {
+	if LanguageOf(ctx) == "en" {
+		return ""
+	}
+	key := englishKey(ctx, id.Type, id.TMDBID)
+	if text, ok := c.english.get(key); ok && text.overview != "" {
+		return text.overview
+	}
+	path := "/" + id.Type.TMDBPath() + "/" + strconv.Itoa(id.TMDBID)
+	text, err := c.hero.get(ctx, "hero:"+key, ttlEnglish, func(fctx context.Context) (englishText, error) {
+		var en tmdbDetail
+		fctx, cancel := context.WithTimeout(fctx, englishTimeout)
+		defer cancel()
+		if err := c.doAttempts(fctx, path, withEnglish(nil), &en, 1); err != nil {
+			return englishText{}, err
+		}
+		return englishText{*en.localizedName(id.Type), en.Overview}, nil
+	})
+	if err != nil {
+		return ""
+	}
+	return text.overview
 }
 
 // doEnglish issues the one fallback request and reports whether it answered.

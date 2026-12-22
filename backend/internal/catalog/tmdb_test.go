@@ -1614,7 +1614,7 @@ func TestDetailAppendedCreditsWarmIMDb(t *testing.T) {
 		if r.Path != "/movie/603" || r.q("append_to_response") != "credits,external_ids" {
 			return false
 		}
-		writeJSON(w, `{"id":603,"title":"Matrix","credits":`+creditsBody(2, 2)+`,"external_ids":{"imdb_id":"tt0133093"}}`)
+		writeJSON(w, `{"id":603,"title":"Matrix","overview":"Synopsis","credits":`+creditsBody(2, 2)+`,"external_ids":{"imdb_id":"tt0133093"}}`)
 		return true
 	})
 	c := newTestClient(t, fake, nil)
@@ -1623,7 +1623,7 @@ func TestDetailAppendedCreditsWarmIMDb(t *testing.T) {
 	if err != nil || len(d.Cast) != 2 {
 		t.Fatal(err, d.Cast)
 	}
-	imdb, err := c.IMDbID(t.Context(), id)
+	imdb, err := c.IMDbID(WithLanguage(t.Context(), "fr"), id)
 	if err != nil || imdb != "tt0133093" || fake.countRequests() != 1 {
 		t.Fatal(imdb, err, fake.countRequests())
 	}

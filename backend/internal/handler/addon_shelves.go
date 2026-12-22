@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"geekmovievault/internal/auth"
+	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/httputil"
 	"geekmovievault/internal/manifests"
 )
@@ -136,13 +137,17 @@ type addonShelvesCache struct {
 //
 // The same lazy pattern as home() and genres(): cmd/server builds the Handler with
 // a composite literal, so an unexported field cannot be initialised there.
-func (h *Handler) addonShelves() *addonShelvesCache {
+func (h *Handler) addonShelves(ctx context.Context) *addonShelvesCache {
 	h.addonMu.Lock()
 	defer h.addonMu.Unlock()
 	if h.addonState == nil {
-		h.addonState = &addonShelvesCache{entries: make(map[string]*addonShelfState)}
+		h.addonState = make(map[string]*addonShelvesCache)
 	}
-	return h.addonState
+	lang := catalog.LanguageOf(ctx)
+	if h.addonState[lang] == nil {
+		h.addonState[lang] = &addonShelvesCache{entries: make(map[string]*addonShelfState)}
+	}
+	return h.addonState[lang]
 }
 
 // CatalogFetcher is the one method the shelf builder needs from the catalogue
@@ -335,7 +340,7 @@ func (h *Handler) buildAddonShelves(ctx context.Context) (shelves []AddonShelf, 
 		featured = featured[:catalogsPerHomeShelf]
 	}
 
-	cache := h.addonShelves()
+	cache := h.addonShelves(ctx)
 	now := time.Now()
 
 	// The sub-budget is derived from the caller's context, so the home deadline
@@ -450,7 +455,7 @@ func (h *Handler) AddonCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cache := h.addonShelves()
+	cache := h.addonShelves(r.Context())
 	now := time.Now()
 	fullShelf, fresh := cache.get(read.fingerprint, target, now)
 	if !fresh {

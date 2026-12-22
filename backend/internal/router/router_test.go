@@ -849,3 +849,31 @@ func TestIntegrationTriggerLimits(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestCatalogueLanguageHeader(t *testing.T) {
+	_, db, cfg := newTestServer(t, nil)
+	token := insertTestUser(t, db, "viewer", false)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"results":[{"id":7,"title":%q}]}`, r.URL.Query().Get("language"))
+	}))
+	defer upstream.Close()
+	client, err := catalog.NewClient(&config.Config{TMDBAPIKey: "fixture"}, catalog.WithBaseURL(upstream.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &handler.Handler{DB: db, Config: cfg, Auth: middleware.NewOIDCAuthMiddleware(db, cfg.JWTSecret), Catalog: client}
+	defer h.Close(context.Background())
+	srv := New(h, cfg)
+	for lang, tag := range map[string]string{"": "tr-TR", "unknown": "tr-TR", "tr": "tr-TR", "de": "de-DE", "fr": "fr-FR", "pt-BR": "pt-BR", "en": "en-US", "es": "es-ES", "it": "it-IT", "ru": "ru-RU"} {
+		req := httptest.NewRequest("GET", "/api/media/search?q=film&type=movie", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		if lang != "" {
+			req.Header.Set("X-UI-Language", lang)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), tag) || !slices.Contains(rec.Header().Values("Vary"), "X-UI-Language") {
+			t.Errorf("language %q: status=%d vary=%v body=%s", lang, rec.Code, rec.Header().Values("Vary"), rec.Body.String())
+		}
+	}
+}

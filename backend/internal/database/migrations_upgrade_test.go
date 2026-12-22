@@ -391,3 +391,30 @@ func TestMigrationUpgrades(t *testing.T) {
 		}
 	})
 }
+
+func TestMediaCacheLanguageUpgrade(t *testing.T) {
+	db := openTestDB(t)
+	migrateBefore(t, db, "025")
+	db.MustExec(`INSERT INTO users (id,username,password_hash) VALUES(1,'viewer','fixture');
+ INSERT INTO favorites(user_id,media_id,media_type) VALUES(1,'legacy:7','movie');
+ INSERT INTO media_cache(media_id,media_type,title,poster,year,first_seen_at)
+ VALUES ('legacy:7','movie','Original','poster','2001','2020-01-01'),('tmdb:movie:1','movie','Film','','','2021-01-01')`)
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.Get(&n, `SELECT COUNT(*) FROM media_cache WHERE language='tr'`); err != nil || n != 2 {
+		t.Fatalf("preserved rows=%d err=%v", n, err)
+	}
+	db.MustExec("INSERT INTO media_cache(media_id,media_type,language,title) VALUES('tmdb:movie:1','movie','en','Movie')")
+	for query, want := range map[string]int{
+		"SELECT COUNT(*) FROM favorites JOIN media_cache USING(media_id,media_type) WHERE title='Original' AND poster='poster' AND year='2001' AND date(first_seen_at)='2020-01-01'": 1,
+		"SELECT COUNT(*) FROM pragma_foreign_key_check": 0,
+		"PRAGMA foreign_keys":                           1,
+		"SELECT COUNT(*) FROM pragma_index_list('media_cache') WHERE name IN ('idx_media_cache_type_year','idx_media_cache_type_seen')": 2,
+	} {
+		if err := db.Get(&n, query); err != nil || n != want {
+			t.Errorf("%s = %d, want %d, err=%v", query, n, want, err)
+		}
+	}
+}

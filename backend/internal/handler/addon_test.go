@@ -500,10 +500,10 @@ func TestHomeCacheHitIsFalseWhenOnlyAddonShelvesAreCold(t *testing.T) {
 	if rec := doGet(h.Home, "/api/media/home"); rec.Code != http.StatusOK {
 		t.Fatalf("warm-up status = %d", rec.Code)
 	}
-	h.addonShelves().mu.Lock()
-	h.addonShelves().entries = nil
-	h.addonShelves().fingerprint = ""
-	h.addonShelves().mu.Unlock()
+	h.addonShelves(t.Context()).mu.Lock()
+	h.addonShelves(t.Context()).entries = nil
+	h.addonShelves(t.Context()).fingerprint = ""
+	h.addonShelves(t.Context()).mu.Unlock()
 
 	// The second request must re-fetch the shelf while every TMDB section is fresh.
 	rec := doGet(h.Home, "/api/media/home")

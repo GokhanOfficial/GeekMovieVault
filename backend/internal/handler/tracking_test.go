@@ -615,7 +615,7 @@ func TestTrackingHydratesPostersBackdropsAndRatings(t *testing.T) {
 		t.Fatalf("seed serie progress: %v", err)
 	}
 
-	// 1. GetContinueWatching hydrates poster + backdrop for BOTH movie and serie AND persists to SQLite.
+	// 1. GetContinueWatching hydrates poster + backdrop for BOTH movie and serie for display.
 	cwRec := doGet(h.GetContinueWatching, "/api/user/continue-watching", withUser(&user))
 	statusIs(t, cwRec, http.StatusOK)
 	var cwOut struct {
@@ -633,14 +633,14 @@ func TestTrackingHydratesPostersBackdropsAndRatings(t *testing.T) {
 			t.Fatalf("expected next S1E2, got %v/%v", it.NextSeason, it.NextEpisode)
 		}
 	}
-	// Verify watch_progress rows in SQLite were persisted with real artwork.
+	// A display lookup must leave the saved progress alone.
 	persistedProg, err := svc.Store.ListContinueWatching(ctx, user.ID, 10)
 	if err != nil {
 		t.Fatalf("ListContinueWatching DB check: %v", err)
 	}
 	for _, it := range persistedProg {
-		if it.Poster == "" || it.Backdrop == "" {
-			t.Fatalf("watch_progress DB row was not persisted with artwork: %+v", it)
+		if it.Poster != "" || it.Backdrop != "" {
+			t.Fatalf("watch_progress changed on read: %+v", it)
 		}
 	}
 
@@ -677,15 +677,16 @@ func TestTrackingHydratesPostersBackdropsAndRatings(t *testing.T) {
 		t.Fatalf("expected 1 Detail call for unhydrated watchlist item, got %d", fake.countFor("Detail")-beforeCalls)
 	}
 
-	// Verify persisted into user_list_items in SQLite so a second request makes ZERO Detail calls!
+	// Only media_cache should receive the artwork and rating.
 	dbItems, err := svc.Store.ListItems(ctx, wl.ID)
 	if err != nil || len(dbItems) != 1 {
 		t.Fatalf("ListItems DB check: %+v err=%v", dbItems, err)
 	}
-	if dbItems[0].Poster != "https://image.tmdb.org/t/p/w500/dune.jpg" || dbItems[0].VoteAverage != 8.0 || dbItems[0].Year != "2021" {
-		t.Fatalf("user_list_items DB row not persisted with hydrated metadata: %+v", dbItems[0])
+	if dbItems[0].Poster != "" || dbItems[0].VoteAverage != 0 || dbItems[0].Year != "" {
+		t.Fatalf("user_list_items changed on read: %+v", dbItems[0])
 	}
 
+	drainCacheWrites(t, h)
 	afterFirst := fake.countFor("Detail")
 	listRec2 := doGet(h.GetUserListItems, "/api/user/lists/watchlist/items",
 		withUser(&user), withPathValue("listID", "watchlist"))

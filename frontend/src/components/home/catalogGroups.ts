@@ -1,6 +1,7 @@
 import type { AddonCatalogMeta, Genre } from '../../api/media'
 import { foldName, stripEmoji } from './text'
 import { compare, t } from '../../i18n'
+import { genreLabel } from '../../lib/genres'
 
 /** The addon's own genre words that TMDB's dictionary spells differently. */
 const GENRE_WORDS = [
@@ -29,7 +30,10 @@ export function catalogKey(cat: AddonCatalogMeta): string {
  * because there the viewer scans for a word.
  */
 export function groupCatalogs(catalogs: AddonCatalogMeta[], genres: Genre[] = []): CatalogGroup[] {
-  const genreNames = new Set([...GENRE_WORDS, ...genres.map((genre) => foldName(genre.label_tr))])
+  const genreNames = new Set([
+    ...GENRE_WORDS,
+    ...genres.flatMap((genre) => [genre.label_tr, genreLabel(genre.key, genre.label_tr)].map(foldName)),
+  ])
   const lists: AddonCatalogMeta[] = []
   const kinds: AddonCatalogMeta[] = []
   const themes: AddonCatalogMeta[] = []

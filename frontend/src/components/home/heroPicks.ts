@@ -1,5 +1,5 @@
 import type { HomeData, HomeHero, MediaItem } from '../../api/media'
-import { foldName, isLatinTitle } from './text'
+import { foldName, isReadableTitle } from './text'
 
 const MAX_PICKS = 5
 const MIN_VOTE = 7
@@ -20,7 +20,7 @@ function looksThinlyVoted(vote: number, recent: boolean): boolean {
 }
 
 function canLead(item: MediaItem): boolean {
-  return Boolean(item.backdrop && item.overview) && isLatinTitle(item.title)
+  return Boolean(item.backdrop && item.overview) && isReadableTitle(item.title)
 }
 
 function score(item: MediaItem, position: number, thisYear: number): number {
@@ -44,7 +44,7 @@ export function pickHeroes(data: HomeData, thisYear = new Date().getFullYear()):
     picks.push(hero)
   }
 
-  if (data.hero && isLatinTitle(data.hero.item.title)) add(data.hero)
+  if (data.hero && isReadableTitle(data.hero.item.title)) add(data.hero)
 
   const best: Array<{ item: MediaItem; score: number }> = []
   for (const shelf of data.shelves ?? []) {

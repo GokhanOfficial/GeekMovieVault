@@ -1,13 +1,10 @@
 package handler
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"golang.org/x/sync/errgroup"
 
 	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/httputil"
@@ -71,87 +68,20 @@ func (h *Handler) GetUserListItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	missingIdx := make([]int, 0)
-	for i := range items {
-		if items[i].Title == "" || items[i].Poster == "" || items[i].Year == "" || items[i].VoteAverage <= 0 {
-			if cached, hit := h.cachedMedia(items[i].MediaID, items[i].MediaType); hit {
-				changed := false
-				if items[i].Title == "" && cached.Title != "" {
-					items[i].Title = cached.Title
-					changed = true
-				}
-				if items[i].Poster == "" && cached.Poster != "" {
-					items[i].Poster = cached.Poster
-					changed = true
-				}
-				if items[i].Year == "" && cached.Year != "" {
-					items[i].Year = cached.Year
-					changed = true
-				}
-				if items[i].VoteAverage <= 0 && cached.VoteAverage > 0 {
-					items[i].VoteAverage = cached.VoteAverage
-					changed = true
-				}
-				if changed {
-					_ = svc.Store.UpdateListItemMetadata(r.Context(), list.ID, items[i].MediaID, items[i].Title, items[i].Poster, items[i].Year, items[i].VoteAverage)
-				}
-			}
-		}
-		if items[i].Poster == "" || items[i].VoteAverage <= 0 {
-			missingIdx = append(missingIdx, i)
-		}
+	keys := make([]savedKey, len(items))
+	for i, item := range items {
+		keys[i] = savedKey{item.MediaID, item.MediaType}
 	}
-
-	if len(missingIdx) > 0 && h.Catalog != nil {
-		syncBatch := missingIdx
-		if len(syncBatch) > trackingListHydrateMaxSync {
-			syncBatch = syncBatch[:trackingListHydrateMaxSync]
+	localized, _ := h.savedMedia(r.Context(), keys, savedOptions{})
+	for i, key := range keys {
+		item := localized[key]
+		items[i].Title = firstNonEmptyString(item.Title, items[i].Title)
+		items[i].Poster = firstNonEmptyString(item.Poster, items[i].Poster)
+		if items[i].Year == "" {
+			items[i].Year = item.Year
 		}
-
-		budgetCtx, cancel := context.WithTimeout(r.Context(), trackingListHydrateBudget)
-		g, gctx := errgroup.WithContext(budgetCtx)
-		g.SetLimit(8)
-		for _, idx := range syncBatch {
-			idx := idx
-			g.Go(func() error {
-				parsedID, ok := catalog.ParseID(items[idx].MediaID)
-				if !ok {
-					return nil
-				}
-				callCtx, callCancel := context.WithTimeout(gctx, trackingListHydrateCallTimeout)
-				detail, derr := h.Catalog.Detail(callCtx, parsedID)
-				callCancel()
-				if derr != nil {
-					return nil
-				}
-				if detail.MediaItem.ID == "" {
-					detail.MediaItem.ID = parsedID.String()
-				}
-				if !detail.MediaItem.Type.Valid() {
-					detail.MediaItem.Type = parsedID.Type
-				}
-				if items[idx].Title == "" && detail.Title != "" {
-					items[idx].Title = detail.Title
-				}
-				if items[idx].Poster == "" && detail.Poster != "" {
-					items[idx].Poster = detail.Poster
-				}
-				if items[idx].Year == "" && detail.Year != "" {
-					items[idx].Year = detail.Year
-				}
-				if items[idx].VoteAverage <= 0 && detail.VoteAverage > 0 {
-					items[idx].VoteAverage = detail.VoteAverage
-				}
-				_ = svc.Store.UpdateListItemMetadata(gctx, list.ID, items[idx].MediaID, detail.Title, detail.Poster, detail.Year, detail.VoteAverage)
-				h.cacheMedia(detail.MediaItem)
-				return nil
-			})
-		}
-		_ = g.Wait()
-		cancel()
-
-		if len(missingIdx) > trackingListHydrateMaxSync {
-			h.enqueueMetadataHydration(user.ID)
+		if items[i].VoteAverage <= 0 {
+			items[i].VoteAverage = item.VoteAverage
 		}
 	}
 
@@ -310,7 +240,7 @@ func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 		Year:        strings.TrimSpace(req.Year),
 		VoteAverage: req.VoteAverage,
 	}
-	if cached, hit := h.cachedMedia(item.MediaID, item.MediaType); hit {
+	if cached, hit := h.cachedMedia(r.Context(), item.MediaID, item.MediaType); hit {
 		if item.Title == "" {
 			item.Title = cached.Title
 		}

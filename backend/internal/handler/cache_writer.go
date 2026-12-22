@@ -45,13 +45,19 @@ const (
 	cacheWriterBatchTimeout = 50 * time.Millisecond
 )
 
+// Rows from different requests can be coalesced in the same transaction.
+type cacheRow struct {
+	catalog.MediaItem
+	language string
+}
+
 type cacheWriter struct {
 	// store is the synchronous writer this goroutine drives. It is kept as a
 	// field rather than captured from the Handler so the writer has no
 	// dependency on the Handler being alive.
 	store *mediaCacheStore
 
-	queue chan []catalog.MediaItem
+	queue chan []cacheRow
 
 	// wg tracks the single worker so Close can wait for it instead of assuming.
 	wg sync.WaitGroup
@@ -83,7 +89,7 @@ type cacheWriter struct {
 func newCacheWriter(store *mediaCacheStore) *cacheWriter {
 	cw := &cacheWriter{
 		store:  store,
-		queue:  make(chan []catalog.MediaItem, cacheWriterQueueLen),
+		queue:  make(chan []cacheRow, cacheWriterQueueLen),
 		closed: make(chan struct{}),
 	}
 	cw.wg.Add(1)
@@ -93,15 +99,16 @@ func newCacheWriter(store *mediaCacheStore) *cacheWriter {
 
 // enqueue hands a batch to the worker. It never blocks and never fails the
 // caller: the batch is dropped if the queue is full or the writer is closing.
-func (cw *cacheWriter) enqueue(items ...catalog.MediaItem) {
+func (cw *cacheWriter) enqueue(ctx context.Context, items ...catalog.MediaItem) {
 	if cw == nil || len(items) == 0 {
 		return
 	}
 	// Copy: the caller owns its slice and may reuse it. A shared backing array
 	// here would be a data race on a slice the request goroutine is still reading.
-	batch := make([]catalog.MediaItem, len(items))
+	lang := catalog.LanguageOf(ctx)
+	batch := make([]cacheRow, len(items))
 	for i, item := range items {
-		batch[i] = secureArtwork(item)
+		batch[i] = cacheRow{secureArtwork(item), lang}
 	}
 
 	cw.mu.Lock()
@@ -151,13 +158,13 @@ func (cw *cacheWriter) run() {
 	}
 }
 
-func (cw *cacheWriter) write(batch []catalog.MediaItem) {
+func (cw *cacheWriter) write(batch []cacheRow) {
 	cw.store.upsert(batch...)
 	cw.written.Add(1)
 }
 
 // drainInto merges further queued batches into dst within the window.
-func drainInto(dst *[]catalog.MediaItem, queue <-chan []catalog.MediaItem, window time.Duration) {
+func drainInto(dst *[]cacheRow, queue <-chan []cacheRow, window time.Duration) {
 	timer := time.NewTimer(window)
 	defer timer.Stop()
 	for {
@@ -221,17 +228,17 @@ func (h *Handler) cacheWriter() *cacheWriter {
 // synchronous upsert on a request path is the defect being fixed here. The
 // direct call remains available (and is what the tests use to set up a warm
 // cache) for code that genuinely needs the row to be there when it returns.
-func (h *Handler) cacheMedia(items ...catalog.MediaItem) {
+func (h *Handler) cacheMedia(ctx context.Context, items ...catalog.MediaItem) {
 	if len(items) == 0 {
 		return
 	}
-	h.cacheWriter().enqueue(items...)
+	h.cacheWriter().enqueue(ctx, items...)
 }
 
 // cachedMedia is mediaCache().get with its artwork fit to be served: whatever the
 // row holds, an insecure TMDB URL must not reach an https page.
-func (h *Handler) cachedMedia(mediaID, mediaType string) (catalog.MediaItem, bool) {
-	item, ok := h.mediaCache().get(mediaID, mediaType)
+func (h *Handler) cachedMedia(ctx context.Context, mediaID, mediaType string) (catalog.MediaItem, bool) {
+	item, ok := h.mediaCache().get(ctx, mediaID, mediaType)
 	return secureArtwork(item), ok
 }
 

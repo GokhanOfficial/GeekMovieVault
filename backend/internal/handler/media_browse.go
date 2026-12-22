@@ -61,8 +61,8 @@ func genreOut(g models.Genre) modelsGenreOut {
 // genres table merged with the catalogue's own list, so a category the operator
 // disabled is hidden and every category the catalogue knows is present.
 func (h *Handler) Genres(w http.ResponseWriter, r *http.Request) {
-	snap := h.genres()
-	all := h.visibleGenres()
+	snap := h.genres(r.Context())
+	all := h.visibleGenres(r.Context())
 
 	// An empty result means every category has been disabled. Serve the full
 	// dictionary anyway so the menu is never blank, and say so in the payload.
@@ -109,7 +109,7 @@ type GenreOut struct {
 func (h *Handler) Genre(w http.ResponseWriter, r *http.Request) {
 	genreKey := strings.ToLower(strings.TrimSpace(r.PathValue("genreKey")))
 
-	g, ok := h.genreByKey(genreKey)
+	g, ok := h.genreByKey(r.Context(), genreKey)
 	if !ok {
 		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeGenreNotFound, "Genre not found")
 		return
@@ -151,7 +151,7 @@ func (h *Handler) Genre(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items = limitItems(items, limit)
-	h.cacheMedia(items...)
+	h.cacheMedia(ctx, items...)
 
 	httputil.JSON(w, http.StatusOK, GenreOut{
 		Genre:      g.LabelTR,
@@ -273,7 +273,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := limitItems(p.Items, limit)
-	h.cacheMedia(items...)
+	h.cacheMedia(ctx, items...)
 
 	out.Items = items
 	out.Returned = len(items)
@@ -363,7 +363,7 @@ func (h *Handler) Browse(w http.ResponseWriter, r *http.Request) {
 	unknown := make([]string, 0)
 	foreign := make([]string, 0)
 	for _, k := range genreKeys {
-		g, known := h.genreByKey(k)
+		g, known := h.genreByKey(r.Context(), k)
 		if !known {
 			unknown = append(unknown, k)
 			continue
@@ -461,7 +461,7 @@ func (h *Handler) Browse(w http.ResponseWriter, r *http.Request) {
 	}
 	items = limitItems(items, limit)
 
-	h.cacheMedia(items...)
+	h.cacheMedia(ctx, items...)
 
 	out.Items = items
 	out.Returned = len(items)
@@ -561,7 +561,7 @@ func (h *Handler) Similar(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	// --- Source item ---
-	source, hit := h.mediaCache().get(id.String(), string(id.Type))
+	source, hit := h.cachedMedia(ctx, id.String(), string(id.Type))
 	if !hit {
 		d, err := h.Catalog.Detail(ctx, id)
 		if err != nil {
@@ -574,7 +574,7 @@ func (h *Handler) Similar(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		source = d.MediaItem
-		h.cacheMedia(source)
+		h.cacheMedia(ctx, source)
 	}
 
 	p, err := h.Catalog.Similar(ctx, id, 1)
@@ -603,7 +603,7 @@ func (h *Handler) Similar(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	h.cacheMedia(items...)
+	h.cacheMedia(ctx, items...)
 
 	httputil.JSON(w, http.StatusOK, SimilarOut{
 		Source:     source,

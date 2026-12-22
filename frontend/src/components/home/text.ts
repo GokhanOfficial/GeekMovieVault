@@ -1,4 +1,5 @@
-import { t } from '../../i18n/core'
+import { getLanguage, t } from '../../i18n/core'
+import { lower } from '../../i18n/format'
 
 /**
  * Addon catalogues name themselves with a leading emoji ("💥 Aksiyon"). The app
@@ -23,15 +24,19 @@ export function plainMeta(value: string): string {
 
 /** Case- and punctuation-blind key, so "Bilim Kurgu" meets "Bilim-Kurgu". */
 export function foldName(value: string): string {
-  return stripEmoji(value)
-    .toLocaleLowerCase('tr')
+  // Add-on names are often Turkish: a dotted capital I must fold to a plain "i" in every locale.
+  return lower(stripEmoji(value).replace(/\u0130/g, 'i'))
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
 }
 
-/** True when every letter of the title is Latin. Digits-only titles count. */
-export function isLatinTitle(title: string): boolean {
-  return !/\p{L}/u.test(title.replace(/\p{Script=Latin}/gu, ''))
+/**
+ * True when the viewer reads every letter of the title: Latin in every language,
+ * Cyrillic too in Russian. Digits-only titles count.
+ */
+export function isReadableTitle(title: string): boolean {
+  const known = getLanguage() === 'ru' ? /[\p{Script=Latin}\p{Script=Cyrillic}]/gu : /\p{Script=Latin}/gu
+  return !/\p{L}/u.test(title.replace(known, ''))
 }
 
 /** "S1 B5": sezon, bölüm. */

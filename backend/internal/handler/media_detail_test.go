@@ -341,7 +341,7 @@ func TestMediaDetailWarmsTheMetadataCache(t *testing.T) {
 	statusIs(t, doGet(h.MediaDetail, "/api/media/"+id+"?type=movie", withPathValue("mediaID", id)), http.StatusOK)
 	drainCacheWrites(t, h)
 
-	cached, hit := h.mediaCache().get(id, "movie")
+	cached, hit := h.mediaCache().get(t.Context(), id, "movie")
 	if !hit {
 		t.Fatal("the detail view did not warm the persistent media cache")
 	}

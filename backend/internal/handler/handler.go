@@ -95,12 +95,12 @@ type Handler struct {
 	// created on first use rather than in the struct literal, because cmd/server
 	// builds the Handler with a composite literal.
 	homeMu    sync.Mutex
-	homeState *homeCache
+	homeState map[string]*homeCache
 	// addonMu guards addonState, the addon-shelf cache. See addon_shelves.go.
 	addonMu    sync.Mutex
-	addonState *addonShelvesCache
+	addonState map[string]*addonShelvesCache
 	genreMu    sync.Mutex
-	genreSnap  *genreSnapshot
+	genreSnap  map[string]*genreSnapshot
 	// genreFlight collapses concurrent snapshot reloads. See genres().
 	genreFlight singleflight.Group
 	// manifestFlight is the zero-value group that makes "sync now" single-flight
@@ -168,9 +168,10 @@ type genreSnapshot struct {
 // is the whole request concurrency, all at once, on one SQLite file. Home alone
 // calls this five times per request (once for the cache version and once per
 // genre shelf), so the herd is five times the request rate.
-func (h *Handler) genres() *genreSnapshot {
+func (h *Handler) genres(ctx context.Context) *genreSnapshot {
+	lang := catalog.LanguageOf(ctx)
 	h.genreMu.Lock()
-	snap := h.genreSnap
+	snap := h.genreSnap[lang]
 	h.genreMu.Unlock()
 	if snap != nil && time.Since(snap.loadedAt) < genreSnapshotTTL {
 		return snap
@@ -184,22 +185,25 @@ func (h *Handler) genres() *genreSnapshot {
 	// genreLoadTimeout): the snapshot is shared process-wide, so one tab
 	// navigating away must not cancel the read the other waiters — and the next
 	// request's cache — depend on.
-	res, err, _ := h.genreFlight.Do("genres", func() (any, error) {
+	res, err, _ := h.genreFlight.Do(lang, func() (any, error) {
 		// Re-check under the flight: an earlier flight may have just landed
 		// between our TTL check above and getting here.
 		h.genreMu.Lock()
-		current := h.genreSnap
+		current := h.genreSnap[lang]
 		h.genreMu.Unlock()
 		if current != nil && time.Since(current.loadedAt) < genreSnapshotTTL {
 			return current, nil
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), genreLoadTimeout)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), genreLoadTimeout)
 		defer cancel()
 
 		fresh := h.loadGenres(ctx)
 		h.genreMu.Lock()
-		h.genreSnap = fresh
+		if h.genreSnap == nil {
+			h.genreSnap = make(map[string]*genreSnapshot)
+		}
+		h.genreSnap[lang] = fresh
 		h.genreMu.Unlock()
 		return fresh, nil
 	})
@@ -209,7 +213,7 @@ func (h *Handler) genres() *genreSnapshot {
 		// than serving nothing if that ever changes.
 		slog.Error("genre snapshot load failed", "err", err)
 		h.genreMu.Lock()
-		last := h.genreSnap
+		last := h.genreSnap[lang]
 		h.genreMu.Unlock()
 		if last != nil {
 			return last
@@ -405,14 +409,14 @@ func genreVersion(rows []models.Genre) string {
 }
 
 // genreByKey resolves a genre key from the snapshot.
-func (h *Handler) genreByKey(key string) (models.Genre, bool) {
-	g, ok := h.genres().byKey[key]
+func (h *Handler) genreByKey(ctx context.Context, key string) (models.Genre, bool) {
+	g, ok := h.genres(ctx).byKey[key]
 	return g, ok
 }
 
 // genreLabel returns the localized label for a genre key, or def when unknown.
-func (h *Handler) genreLabel(key, def string) string {
-	if g, ok := h.genreByKey(key); ok && g.LabelTR != "" {
+func (h *Handler) genreLabel(ctx context.Context, key, def string) string {
+	if g, ok := h.genreByKey(ctx, key); ok && g.LabelTR != "" {
 		return g.LabelTR
 	}
 	return def
@@ -420,8 +424,8 @@ func (h *Handler) genreLabel(key, def string) string {
 
 // visibleGenres returns the categories the UI menu should show: enabled, in
 // display order.
-func (h *Handler) visibleGenres() []models.Genre {
-	snap := h.genres()
+func (h *Handler) visibleGenres(ctx context.Context) []models.Genre {
+	snap := h.genres(ctx)
 	out := make([]models.Genre, 0, len(snap.ordered))
 	for _, g := range snap.ordered {
 		if !g.Enabled {
@@ -467,7 +471,7 @@ const mediaCacheWriteTimeout = 3 * time.Second
 //     upstream has no data" and was invisible at the default log level.
 //
 // The error is still swallowed: this is a cache, never a source of truth.
-func (m *mediaCacheStore) upsert(items ...catalog.MediaItem) {
+func (m *mediaCacheStore) upsert(items ...cacheRow) {
 	if m == nil || m.db == nil || len(items) == 0 {
 		return
 	}
@@ -503,9 +507,9 @@ func (m *mediaCacheStore) upsert(items ...catalog.MediaItem) {
 			genreJSON = []byte("[]")
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO media_cache (media_id, media_type, title, poster, backdrop, year, vote_average, genre_ids, runtime)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(media_id, media_type) DO UPDATE SET
+			INSERT INTO media_cache (media_id, media_type, language, title, poster, backdrop, year, vote_average, genre_ids, runtime)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(media_id, media_type, language) DO UPDATE SET
 				title        = excluded.title,
 				poster       = excluded.poster,
 				backdrop     = excluded.backdrop,
@@ -514,7 +518,7 @@ func (m *mediaCacheStore) upsert(items ...catalog.MediaItem) {
 				genre_ids    = excluded.genre_ids,
 				runtime      = excluded.runtime,
 				last_seen_at = CURRENT_TIMESTAMP`,
-			it.ID, it.Type, it.Title, it.Poster, it.Backdrop, it.Year, it.VoteAverage, string(genreJSON), it.Runtime,
+			it.ID, it.Type, it.language, it.Title, it.Poster, it.Backdrop, it.Year, it.VoteAverage, string(genreJSON), it.Runtime,
 		); err != nil {
 			// One bad row must not discard the other 59, so the failure is
 			// reported and the batch continues.
@@ -530,20 +534,17 @@ func (m *mediaCacheStore) upsert(items ...catalog.MediaItem) {
 }
 
 // get returns a cached item, or false when absent.
-func (m *mediaCacheStore) get(mediaID string, mediaType string) (catalog.MediaItem, bool) {
+func (m *mediaCacheStore) get(ctx context.Context, mediaID string, mediaType string) (catalog.MediaItem, bool) {
 	if m == nil || m.db == nil || mediaID == "" {
 		return catalog.MediaItem{}, false
 	}
-	// Read on a detached, bounded context: this is a point lookup on a local
-	// file that feeds the request's own latency, and it must never be able to
-	// outlive it.
-	ctx, cancel := context.WithTimeout(context.Background(), mediaCacheWriteTimeout)
+	ctx, cancel := context.WithTimeout(ctx, mediaCacheWriteTimeout)
 	defer cancel()
 
 	var row models.CachedMedia
 	err := m.db.GetContext(ctx, &row,
-		"SELECT media_id, media_type, title, poster, backdrop, year, vote_average, genre_ids, runtime FROM media_cache WHERE media_id = ? AND media_type = ?",
-		mediaID, mediaType)
+		"SELECT media_id, media_type, title, poster, backdrop, year, vote_average, genre_ids, runtime FROM media_cache WHERE media_id = ? AND media_type = ? AND language = ?",
+		mediaID, mediaType, catalog.LanguageOf(ctx))
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Warn("media_cache get failed", "media_id", mediaID, "err", err)

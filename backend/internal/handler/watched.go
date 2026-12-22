@@ -102,7 +102,7 @@ func (h *Handler) UpdateWatched(w http.ResponseWriter, r *http.Request) {
 	keys := []integrations.EpisodeKey{{}}
 	var metadata catalog.MediaItem
 	if movie {
-		metadata, _ = h.cachedMedia(id.String(), string(id.Type))
+		metadata, _ = h.cachedMedia(ctx, id.String(), string(id.Type))
 	} else {
 		if detail == nil {
 			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogUnavailable, "Catalogue unavailable")

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { makeHomeData } from '../../test/factories'
 import type { AddonCatalogMeta } from '../../api/media'
 import { groupCatalogs } from './catalogGroups'
-import { episodeLabel, isLatinTitle, plainMeta, stripEmoji } from './text'
+import { episodeLabel, isReadableTitle, plainMeta, stripEmoji } from './text'
 
 describe('stripEmoji', () => {
   it.each([
@@ -23,10 +23,10 @@ it('plainMeta drops the middle dots', () => {
   expect(plainMeta('Film · İzlemeli.com Katalog')).toBe('Film, İzlemeli.com Katalog')
 })
 
-it('isLatinTitle', () => {
-  expect(isLatinTitle('Örümcek-Adam: Yepyeni Bir Gün')).toBe(true)
-  expect(isLatinTitle('1917')).toBe(true)
-  expect(isLatinTitle('FX戦士くるみちゃん')).toBe(false)
+it('isReadableTitle', () => {
+  expect(isReadableTitle('Örümcek-Adam: Yepyeni Bir Gün')).toBe(true)
+  expect(isReadableTitle('1917')).toBe(true)
+  expect(isReadableTitle('FX戦士くるみちゃん')).toBe(false)
 })
 
 it('episodeLabel', () => {

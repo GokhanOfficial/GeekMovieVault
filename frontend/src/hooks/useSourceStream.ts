@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { bodyText, t, useT } from '../i18n'
 import { probeSources, type MediaType, type SourceInfo, type StreamSource } from '../api/media'
+import { languageHeader } from '../api/languageHeader'
 
 /**
  * The progressive source stream: GET /api/media/media/{id}/sources/stream.
@@ -183,7 +184,7 @@ class StreamReadError extends Error {
 async function readStream(path: string, signal: AbortSignal, onEvent: (event: WireEvent) => void): Promise<void> {
   const res = await fetch(path, {
     signal,
-    headers: { Accept: 'application/x-ndjson' },
+    headers: { Accept: 'application/x-ndjson', ...languageHeader() },
     // The session cookie is what authorises this route; a cross-origin fetch would
     // need the credential flag, and omitting it here would be a 401 on deployment.
     credentials: 'same-origin',

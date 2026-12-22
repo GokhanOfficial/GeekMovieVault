@@ -9,10 +9,6 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"sync"
-	"time"
-
-	"golang.org/x/sync/errgroup"
 
 	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/httputil"
@@ -21,12 +17,6 @@ import (
 )
 
 const (
-	// favoritesBudget bounds the whole favourites assembly. A favourite whose
-	// catalogue lookup misses is rendered from the persistent media cache (or as a
-	// bare placeholder) instead of blocking the page.
-	favoritesBudget = 5 * time.Second
-	// favoritesDetailConcurrency caps simultaneous catalogue detail lookups.
-	favoritesDetailConcurrency = 4
 	// favoritesListLimit caps the number of favourites one request enriches.
 	favoritesListLimit = 100
 )
@@ -125,10 +115,7 @@ func (h *Handler) ListFavorites(w http.ResponseWriter, r *http.Request) {
 		favorites = []models.Favorite{}
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), favoritesBudget)
-	defer cancel()
-
-	items, upstreamCalls := h.enrichFavorites(ctx, favorites)
+	items, upstreamCalls := h.enrichFavorites(r.Context(), favorites)
 	h.adoptLegacyFavorites(items)
 	sortFavoriteItems(items, sortKey)
 
@@ -184,56 +171,16 @@ func (h *Handler) listFavoritesLegacy(w http.ResponseWriter, user *models.User) 
 // it, so ParseID rejects it before any request is made — the alternative is to
 // spend an upstream call proving what the prefix already says.
 func (h *Handler) enrichFavorites(ctx context.Context, favorites []models.Favorite) ([]FavoriteDetailOut, int) {
-	items := make([]FavoriteDetailOut, len(favorites))
-	var upstreamCalls int
-	var mu sync.Mutex
-
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(favoritesDetailConcurrency)
-	for i := range favorites {
-		i := i
-		fav := favorites[i]
-		g.Go(func() error {
-			if cached, hit := h.cachedMedia(fav.MediaID, fav.MediaType); hit {
-				items[i] = buildFavoriteDetail(fav, cached, true)
-				return nil
-			}
-
-			id, ok := catalog.ParseID(fav.MediaID)
-			if !ok || h.Catalog == nil {
-				items[i] = buildFavoriteDetail(fav, catalog.MediaItem{}, false)
-				return nil
-			}
-
-			mu.Lock()
-			upstreamCalls++
-			mu.Unlock()
-
-			detail, err := h.Catalog.Detail(gctx, id)
-			if err != nil {
-				// Unresolved rows are still returned so the grid keeps its layout.
-				slog.Debug("favorite detail unresolved",
-					"media_id", fav.MediaID, "media_type", fav.MediaType, "err", err)
-				items[i] = buildFavoriteDetail(fav, catalog.MediaItem{}, false)
-				return nil
-			}
-
-			item := detail.MediaItem
-			// Enqueued, not written: this runs inside the errgroup, so a synchronous
-			// upsert here meant up to favoritesListLimit serialised SQLite writes on
-			// the request's critical path — the exact path that produced SQLITE_BUSY
-			// and, because the failure was logged at Debug level, a silently empty
-			// cache and a grid of placeholders.
-			h.cacheMedia(item)
-			items[i] = buildFavoriteDetail(fav, item, true)
-			return nil
-		})
+	keys := make([]savedKey, len(favorites))
+	for i, fav := range favorites {
+		keys[i] = savedKey{fav.MediaID, fav.MediaType}
 	}
-	_ = g.Wait()
-
-	mu.Lock()
-	calls := upstreamCalls
-	mu.Unlock()
+	localized, calls := h.savedMedia(ctx, keys, savedOptions{favorites: true})
+	items := make([]FavoriteDetailOut, len(favorites))
+	for i, key := range keys {
+		item, ok := localized[key]
+		items[i] = buildFavoriteDetail(favorites[i], item, ok)
+	}
 	return items, calls
 }
 
@@ -403,7 +350,7 @@ func (h *Handler) PutFavorite(w http.ResponseWriter, r *http.Request) {
 	// not have to fetch it later. Bounded by the background pool, because this is
 	// an upstream call started by a write: unbounded, it is a way to make a script
 	// spend somebody else's API quota from one session.
-	h.warmFavoriteItem(mediaID, mediaType)
+	h.warmFavoriteItem(r.Context(), mediaID, mediaType)
 
 	httputil.JSON(w, http.StatusOK, map[string]any{
 		"is_favorite": true,
@@ -474,7 +421,7 @@ func (h *Handler) AddFavorite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id, _ := result.LastInsertId()
-	h.warmFavoriteItem(mediaID, mediaType)
+	h.warmFavoriteItem(r.Context(), mediaID, mediaType)
 
 	httputil.JSON(w, http.StatusOK, map[string]any{
 		"id":         id,
@@ -546,35 +493,13 @@ func canonicalFavoriteID(raw string) (string, bool) {
 }
 
 // resolveFavoriteItem returns display metadata for a single favourite.
-//
-// Unlike enrichFavorites this one is on the request path, so it is bounded by
-// upstreamCallBudget and answers the unresolved shape on any failure: the heart
-// button has already been decided by the database row at this point, and a
-// catalogue timeout must not turn a successful favourite lookup into an error.
 func (h *Handler) resolveFavoriteItem(ctx context.Context, mediaID, mediaType string) catalog.MediaItem {
-	if cached, hit := h.cachedMedia(mediaID, mediaType); hit {
-		return cached
+	key := savedKey{mediaID, mediaType}
+	items, _ := h.savedMedia(ctx, []savedKey{key}, savedOptions{favorites: true})
+	if item, ok := items[key]; ok {
+		return item
 	}
-	id, ok := catalog.ParseID(mediaID)
-	if !ok || h.Catalog == nil {
-		return catalog.MediaItem{
-			ID:    mediaID,
-			Type:  catalog.MediaType(mediaType),
-			Title: unresolvedFavoriteTitle,
-		}
-	}
-	callCtx, cancel := context.WithTimeout(ctx, upstreamCallBudget)
-	defer cancel()
-	detail, err := h.Catalog.Detail(callCtx, id)
-	if err != nil {
-		return catalog.MediaItem{
-			ID:    mediaID,
-			Type:  catalog.MediaType(mediaType),
-			Title: unresolvedFavoriteTitle,
-		}
-	}
-	h.cacheMedia(detail.MediaItem)
-	return detail.MediaItem
+	return catalog.MediaItem{ID: mediaID, Type: catalog.MediaType(mediaType), Title: unresolvedFavoriteTitle}
 }
 
 // refreshFavoriteItem warms the metadata cache in the background so the next
@@ -598,7 +523,7 @@ func (h *Handler) refreshFavoriteItem(ctx context.Context, mediaID, mediaType st
 	if err != nil {
 		return
 	}
-	h.cacheMedia(detail.MediaItem)
+	h.cacheMedia(ctx, detail.MediaItem)
 }
 
 // isNoRows reports whether err is sql.ErrNoRows.

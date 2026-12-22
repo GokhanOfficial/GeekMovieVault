@@ -34,6 +34,14 @@ flowchart TB
 - Starts with an empty registry until the Go API pushes enabled operator-configured manifests via `POST /registry/sync`.
 - Builds each sync into an immutable `/app/registry/gen-<n>` directory, pins bundle SHA-256 digests on first load, and swaps the in-memory registry pointer atomically.
 
+## Catalogue language
+
+Send `X-UI-Language` with `tr`, `en`, `de`, `fr`, `es`, `pt-BR`, `it` or `ru` on catalogue and library reads.
+Missing and unsupported values select Turkish. Localized responses include `Vary: X-UI-Language` and keep the same JSON fields.
+Language-specific caches hold catalogue text and artwork. Saved lists and progress use a short lookup on a cache miss
+and retain stored values if it fails. Favourites can fall back to another cached language because they store only IDs.
+Tracker updates, add-on matching and stream resolution remain independent of the display language.
+
 ## Defence in Depth
 
 | Threat | Mitigation |

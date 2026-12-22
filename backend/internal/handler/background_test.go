@@ -386,7 +386,7 @@ func TestWarmFavoriteItemSurvivesAMissingUpstream(t *testing.T) {
 		}
 	}()
 	h := &Handler{}
-	h.warmFavoriteItem("tmdb:movie:1", "movie")
+	h.warmFavoriteItem(t.Context(), "tmdb:movie:1", "movie")
 	if err := h.Close(context.Background()); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -420,7 +420,7 @@ func TestSubmittingAfterHandlerCloseIsANoOp(t *testing.T) {
 			"later request would start workers nothing can stop", got)
 	}
 	fresh.recordPageVisit(1, "tmdb:movie:1", "movie")
-	fresh.warmFavoriteItem("tmdb:movie:1", "movie")
+	fresh.warmFavoriteItem(t.Context(), "tmdb:movie:1", "movie")
 
 	// Started: Close stops it, and Submit refuses without running the job.
 	used, _ := newTestHandler(t)

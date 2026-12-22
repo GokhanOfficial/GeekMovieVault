@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { genreGroupLabel, genreLabel } from './genres'
+import { resetI18n, setLanguage } from '../i18n/core'
 
 describe('genreGroupLabel', () => {
   it('falls back to a Turkish-capitalised heading for unknown groups and catch-all for blank', () => {
@@ -19,4 +20,11 @@ describe('genreLabel', () => {
     expect(genreLabel('kara_film')).toBe('Kara film')
     expect(genreLabel('izlence')).toBe('İzlence')
   })
+})
+
+it('words a genre by its key in the current language, whatever the server called it', async () => {
+  await setLanguage('en')
+  expect(genreLabel('crime', 'Suç')).toBe('Crime')
+  expect(genreLabel('noir', 'Kara film')).toBe('Kara film')
+  resetI18n()
 })
