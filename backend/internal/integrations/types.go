@@ -185,22 +185,24 @@ type IntegrationSaveInput struct {
 
 // IntegrationStatus is the public, secret-safe representation returned by API endpoints.
 type IntegrationStatus struct {
-	CredentialSource  string     `json:"credential_source"`
-	Provider          string     `json:"provider"`
-	Configured        bool       `json:"configured"`
-	Connected         bool       `json:"connected"`
-	Enabled           bool       `json:"enabled"`
-	Username          string     `json:"username"`
-	APIKeyMasked      string     `json:"api_key_masked"`
-	HasAPISecret      bool       `json:"has_api_secret"`
-	HasAccessToken    bool       `json:"has_access_token"`
-	HasRefreshToken   bool       `json:"has_refresh_token"`
-	AccessTokenMasked string     `json:"access_token_masked"`
-	TokenExpiresAt    *time.Time `json:"token_expires_at,omitempty"`
-	RedirectURI       string     `json:"redirect_uri,omitempty"`
-	LastSyncAt        *time.Time `json:"last_sync_at,omitempty"`
-	LastError         string     `json:"last_error"`
-	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
+	CredentialSource  string         `json:"credential_source"`
+	Provider          string         `json:"provider"`
+	Configured        bool           `json:"configured"`
+	Connected         bool           `json:"connected"`
+	Enabled           bool           `json:"enabled"`
+	Username          string         `json:"username"`
+	APIKeyMasked      string         `json:"api_key_masked"`
+	HasAPISecret      bool           `json:"has_api_secret"`
+	HasAccessToken    bool           `json:"has_access_token"`
+	HasRefreshToken   bool           `json:"has_refresh_token"`
+	AccessTokenMasked string         `json:"access_token_masked"`
+	TokenExpiresAt    *time.Time     `json:"token_expires_at,omitempty"`
+	RedirectURI       string         `json:"redirect_uri,omitempty"`
+	LastSyncAt        *time.Time     `json:"last_sync_at,omitempty"`
+	LastError         string         `json:"last_error"`
+	LastErrorCode     string         `json:"last_error_code,omitempty"`
+	LastErrorParams   map[string]any `json:"last_error_params,omitempty"`
+	UpdatedAt         *time.Time     `json:"updated_at,omitempty"`
 }
 
 // Status converts raw IntegrationConfig into a masked IntegrationStatus.

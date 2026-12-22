@@ -149,17 +149,17 @@ func (h *Handler) liveStreams(ctx context.Context, card auth.AddonCardPayload, f
 func (h *Handler) liveCard(w http.ResponseWriter, r *http.Request) (auth.AddonCardPayload, bool) {
 	payload, err := auth.VerifyAddonToken(h.jwtSecret(), r.PathValue("token"))
 	if err != nil {
-		httputil.Error(w, http.StatusBadRequest, "Kart bağlantısı geçersiz")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidCardLink, "Kart bağlantısı geçersiz")
 		return auth.AddonCardPayload{}, false
 	}
 	if !payload.Live || strings.TrimSpace(payload.Provider) == "" {
 		// A signed, well-formed card that is simply not a channel: the TMDB route is
 		// the one that answers it.
-		httputil.Error(w, http.StatusNotFound, "Bu kart canlı bir kanal değil")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeNotLiveChannel, "Bu kart canlı bir kanal değil")
 		return auth.AddonCardPayload{}, false
 	}
 	if h.Providers == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return auth.AddonCardPayload{}, false
 	}
 	return payload, true
@@ -189,11 +189,11 @@ func (h *Handler) LiveSources(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) LivePlay(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "İzlemek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek için giriş yapmalısınız")
 		return
 	}
 	if h.Streamer == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return
 	}
 	card, ok := h.liveCard(w, r)
@@ -202,7 +202,7 @@ func (h *Handler) LivePlay(w http.ResponseWriter, r *http.Request) {
 	}
 	sourceID := strings.TrimSpace(r.URL.Query().Get("src"))
 	if !validSourceID(sourceID) {
-		httputil.Error(w, http.StatusBadRequest, "Geçersiz kaynak kimliği")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSourceId, "Geçersiz kaynak kimliği")
 		return
 	}
 
@@ -213,9 +213,9 @@ func (h *Handler) LivePlay(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case errors.Is(err, provider.ErrSourceGone):
-			httputil.Error(w, http.StatusNotFound, "Bu kaynak artık mevcut değil, kaynakları yenileyin")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeSourceGone, "Bu kaynak artık mevcut değil, kaynakları yenileyin")
 		case errors.Is(err, provider.ErrSourceAmbiguous):
-			httputil.ErrorCode(w, http.StatusConflict, "source_stale",
+			httputil.ErrorCode(w, http.StatusConflict, httputil.CodeSourceStale,
 				"Bu kaynak artık güncel değil, kaynak listesini yenileyin")
 		default:
 			h.writeLiveError(w, card, err)
@@ -227,7 +227,7 @@ func (h *Handler) LivePlay(w http.ResponseWriter, r *http.Request) {
 	if err := h.Streamer.ValidateMediaURL(candidate.URL); err != nil {
 		slog.Warn("live stream URL rejected by the media policy",
 			"provider", candidate.Provider, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Kaynak adresi güvenlik politikasına uymuyor")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSourceUrlForbidden, "Kaynak adresi güvenlik politikasına uymuyor")
 		return
 	}
 
@@ -312,11 +312,10 @@ func (h *Handler) writeLiveError(w http.ResponseWriter, card auth.AddonCardPaylo
 	slog.Warn("live channel resolve failed", "provider", card.Provider, "err", err)
 	switch {
 	case errors.Is(err, provider.ErrTimeout):
-		httputil.Error(w, http.StatusGatewayTimeout, "Kanal zamanında çözümlenemedi, lütfen tekrar deneyin")
+		httputil.ErrorCode(w, http.StatusGatewayTimeout, httputil.CodeChannelTimeout, "Kanal zamanında çözümlenemedi, lütfen tekrar deneyin")
 	case errors.Is(err, provider.ErrUnavailable):
-		httputil.Error(w, http.StatusServiceUnavailable,
-			"Sağlayıcı servisine ulaşılamıyor, lütfen birkaç dakika sonra tekrar deneyin")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeProviderUnavailable, "Sağlayıcı servisine ulaşılamıyor, lütfen birkaç dakika sonra tekrar deneyin")
 	default:
-		httputil.Error(w, http.StatusBadGateway, "Kanal şu anda çözümlenemedi")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeChannelResolutionFailed, "Kanal şu anda çözümlenemedi")
 	}
 }

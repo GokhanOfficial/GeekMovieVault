@@ -79,33 +79,33 @@ func (h *Handler) AdminOIDCRequired(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		user, err := h.Auth.Session(r)
 		if err != nil {
-			httputil.Error(w, http.StatusServiceUnavailable, "Oturum şu anda doğrulanamıyor")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeSessionCheckFailed, "Oturum şu anda doğrulanamıyor")
 			return
 		}
 		if user == nil {
-			httputil.Error(w, http.StatusUnauthorized, "Oturum doğrulanamadı")
+			httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeSessionCheckFailed, "Oturum doğrulanamadı")
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !h.trustedAdminOrigin(r) {
-			httputil.Error(w, http.StatusForbidden, "Yönetim isteği reddedildi")
+			httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeAdminRequestRejected, "Yönetim isteği reddedildi")
 			return
 		}
 		approved, err := h.Auth.Approved(r.Context(), user.ID)
 		if err != nil {
-			httputil.Error(w, http.StatusServiceUnavailable, "Hesap durumu doğrulanamıyor")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAccountCheckFailed, "Hesap durumu doğrulanamıyor")
 			return
 		}
 		if !approved {
-			httputil.Error(w, http.StatusForbidden, "Yönetici onayı gerekiyor")
+			httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeApprovalRequired, "Yönetici onayı gerekiyor")
 			return
 		}
 		isAdmin, err := h.isAdminUser(r.Context(), user)
 		if err != nil {
-			httputil.Error(w, http.StatusServiceUnavailable, "Yönetici yetkisi doğrulanamıyor")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeAdminCheckFailed, "Yönetici yetkisi doğrulanamıyor")
 			return
 		}
 		if !isAdmin {
-			httputil.Error(w, http.StatusForbidden, "Bu işlem için yönetici yetkisi gerekiyor")
+			httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeAdminRequired, "Bu işlem için yönetici yetkisi gerekiyor")
 			return
 		}
 		adminUser := *user
@@ -137,7 +137,7 @@ func (h *Handler) ListOIDCAccounts(w http.ResponseWriter, r *http.Request) {
 		FROM users LEFT JOIN oidc_accounts ON user_id = users.id
 		ORDER BY approved ASC NULLS LAST, users.id DESC`)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Hesaplar yüklenemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeAccountsLoadFailed, "Hesaplar yüklenemedi")
 		return
 	}
 	issuer := h.oidcIssuer()
@@ -169,29 +169,29 @@ func (h *Handler) ListOIDCAccounts(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) SetOIDCApproval(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(chi.URLParam(r, "userID"))
 	if err != nil || id < 1 {
-		httputil.Error(w, http.StatusNotFound, "Hesap bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeAccountNotFound, "Hesap bulunamadı")
 		return
 	}
 	var req struct {
 		Approved *bool `json:"approved"`
 	}
 	if err := httputil.ReadJSONWithWriter(w, r, &req); err != nil || req.Approved == nil {
-		httputil.Error(w, http.StatusBadRequest, "Geçerli bir onay durumu gerekiyor")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidApproval, "Geçerli bir onay durumu gerekiyor")
 		return
 	}
 	if !*req.Approved {
 		if self := middleware.UserFromContext(r.Context()); self != nil && self.ID == id {
-			httputil.Error(w, http.StatusBadRequest, "Kendi hesabınızın onayını kaldıramazsınız")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeSelfRevocationForbidden, "Kendi hesabınızın onayını kaldıramazsınız")
 			return
 		}
 	}
 	result, err := h.DB.ExecContext(r.Context(), "UPDATE oidc_accounts SET approved = ? WHERE user_id = ?", *req.Approved, id)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Onay durumu güncellenemedi")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeApprovalUpdateFailed, "Onay durumu güncellenemedi")
 		return
 	}
 	if count, err := result.RowsAffected(); err != nil || count != 1 {
-		httputil.Error(w, http.StatusNotFound, "Casdoor hesabı bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeOidcAccountNotFound, "Casdoor hesabı bulunamadı")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

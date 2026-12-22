@@ -111,7 +111,7 @@ func (h *Handler) Genre(w http.ResponseWriter, r *http.Request) {
 
 	g, ok := h.genreByKey(genreKey)
 	if !ok {
-		httputil.Error(w, http.StatusNotFound, "Genre not found")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeGenreNotFound, "Genre not found")
 		return
 	}
 
@@ -119,7 +119,7 @@ func (h *Handler) Genre(w http.ResponseWriter, r *http.Request) {
 	limit := clampInt(parseIntParam(r, "limit", defaultSearchLimit), 1, maxLimit, defaultSearchLimit)
 	mediaType, ok := parseMediaType(r.URL.Query().Get("media_type"))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media_type (movie|serie|anime)")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "Invalid media_type (movie|serie|anime)")
 		return
 	}
 	if mediaType == "" {
@@ -128,7 +128,7 @@ func (h *Handler) Genre(w http.ResponseWriter, r *http.Request) {
 
 	genreID, err := genreIDFor(g, catalog.MediaType(mediaType))
 	if err != nil {
-		httputil.Error(w, http.StatusBadRequest, err.Error())
+		httputil.ErrorParams(w, http.StatusBadRequest, httputil.CodeGenreTypeMismatch, err.Error(), map[string]any{"genres": g.Key, "type": mediaType})
 		return
 	}
 
@@ -224,7 +224,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 
 	mediaType, ok := parseMediaType(rawType)
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid type (movie|serie|anime)")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "Invalid type (movie|serie|anime)")
 		return
 	}
 	if mediaType == "" && r.URL.Query().Get("limit") == "" {
@@ -345,13 +345,13 @@ func (h *Handler) Browse(w http.ResponseWriter, r *http.Request) {
 	switch sortKey {
 	case "newest", "rating", "year", "title":
 	default:
-		httputil.Error(w, http.StatusBadRequest, "Invalid sort (newest|rating|year|title)")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidCatalogSort, "Invalid sort (newest|rating|year|title)")
 		return
 	}
 
 	mediaType, ok := parseMediaType(q.Get("type"))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid type (movie|serie|anime)")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "Invalid type (movie|serie|anime)")
 		return
 	}
 	if mediaType == "" {
@@ -376,7 +376,7 @@ func (h *Handler) Browse(w http.ResponseWriter, r *http.Request) {
 		genreIDs = append(genreIDs, id)
 	}
 	if len(unknown) > 0 {
-		httputil.Error(w, http.StatusBadRequest, "Unknown genre: "+strings.Join(unknown, ", "))
+		httputil.ErrorParams(w, http.StatusBadRequest, httputil.CodeUnknownGenre, "Unknown genre: "+strings.Join(unknown, ", "), map[string]any{"genres": strings.Join(unknown, ", ")})
 		return
 	}
 	if len(foreign) > 0 {
@@ -384,9 +384,8 @@ func (h *Handler) Browse(w http.ResponseWriter, r *http.Request) {
 		// failure from an unknown key, and the message has to say which: dropping
 		// the filter would answer with the whole catalogue under a label that says
 		// it was applied.
-		httputil.Error(w, http.StatusBadRequest,
-			"The "+strings.Join(foreign, ", ")+" category has no id for type="+mediaType+
-				": TMDB lists it for films only")
+		httputil.ErrorParams(w, http.StatusBadRequest, httputil.CodeGenreTypeMismatch, "The "+strings.Join(foreign, ", ")+" category has no id for type="+mediaType+
+			": TMDB lists it for films only", map[string]any{"genres": strings.Join(foreign, ", "), "type": mediaType})
 		return
 	}
 
@@ -567,11 +566,11 @@ func (h *Handler) Similar(w http.ResponseWriter, r *http.Request) {
 		d, err := h.Catalog.Detail(ctx, id)
 		if err != nil {
 			if catalog.IsNotFound(err) {
-				httputil.Error(w, http.StatusNotFound, "Media not found")
+				httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeMediaNotFound, "Media not found")
 				return
 			}
 			slog.Warn("similar: source detail failed", "id", id.String(), "err", err)
-			httputil.Error(w, http.StatusBadGateway, "Katalog servisine ulaşılamadı")
+			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogUnavailable, "Katalog servisine ulaşılamadı")
 			return
 		}
 		source = d.MediaItem

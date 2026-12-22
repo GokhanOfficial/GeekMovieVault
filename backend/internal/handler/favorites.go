@@ -76,7 +76,7 @@ type FavoritesOut struct {
 func (h *Handler) ListFavorites(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -95,13 +95,13 @@ func (h *Handler) ListFavorites(w http.ResponseWriter, r *http.Request) {
 	switch sortKey {
 	case "created_at", "title", "year", "rating":
 	default:
-		httputil.Error(w, http.StatusBadRequest, "Invalid sort (created_at|title|year|rating)")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidFavoritesSort, "Invalid sort (created_at|title|year|rating)")
 		return
 	}
 
 	mediaType, ok := parseMediaType(r.URL.Query().Get("type"))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid type (movie|serie|anime)")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "Invalid type (movie|serie|anime)")
 		return
 	}
 
@@ -118,7 +118,7 @@ func (h *Handler) ListFavorites(w http.ResponseWriter, r *http.Request) {
 	args = append(args, limit)
 
 	if err := h.DB.Select(&favorites, query, args...); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	if favorites == nil {
@@ -165,7 +165,7 @@ func (h *Handler) listFavoritesLegacy(w http.ResponseWriter, user *models.User) 
 	if err := h.DB.Select(&favorites,
 		"SELECT id, user_id, media_id, media_type, created_at FROM favorites WHERE user_id = ? ORDER BY created_at DESC",
 		user.ID); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	if favorites == nil {
@@ -306,12 +306,12 @@ func mediaIDParam(r *http.Request) string {
 func (h *Handler) favoriteTarget(w http.ResponseWriter, r *http.Request, allowLegacy bool) (string, string, bool) {
 	mediaID := mediaIDParam(r)
 	if mediaID == "" || len(mediaID) > catalog.MaxIDLength {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return "", "", false
 	}
 	mediaType, ok := parseMediaType(r.PathValue("mediaType"))
 	if !ok || mediaType == "" {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media type")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "Invalid media type")
 		return "", "", false
 	}
 
@@ -319,12 +319,11 @@ func (h *Handler) favoriteTarget(w http.ResponseWriter, r *http.Request, allowLe
 		if allowLegacy {
 			return mediaID, mediaType, true
 		}
-		httputil.Error(w, http.StatusGone,
-			"Bu öğe eski sağlayıcıya ait ve artık çözümlenemiyor")
+		httputil.ErrorCode(w, http.StatusGone, httputil.CodeLegacyMediaUnavailable, "Bu öğe eski sağlayıcıya ait ve artık çözümlenemiyor")
 		return "", "", false
 	}
 	if _, ok := catalog.ParseID(mediaID); !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return "", "", false
 	}
 	return mediaID, mediaType, true
@@ -337,7 +336,7 @@ func (h *Handler) favoriteTarget(w http.ResponseWriter, r *http.Request, allowLe
 func (h *Handler) GetFavorite(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -352,10 +351,10 @@ func (h *Handler) GetFavorite(w http.ResponseWriter, r *http.Request) {
 		user.ID, mediaID, mediaType)
 	if err != nil {
 		if isNoRows(err) {
-			httputil.Error(w, http.StatusNotFound, "Favorite not found")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeFavoriteNotFound, "Favorite not found")
 			return
 		}
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -374,7 +373,7 @@ func (h *Handler) GetFavorite(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) PutFavorite(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -390,13 +389,13 @@ func (h *Handler) PutFavorite(w http.ResponseWriter, r *http.Request) {
 		ON CONFLICT (user_id, media_id, media_type) DO NOTHING`,
 		user.ID, mediaID, mediaType)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
 	rows, err := result.RowsAffected()
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -419,7 +418,7 @@ func (h *Handler) PutFavorite(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) AddFavorite(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -438,13 +437,12 @@ func (h *Handler) AddFavorite(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaID, ok := canonicalFavoriteID(req.MediaID)
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest,
-			"media_id must be a catalogue id such as tmdb:movie:603")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "media_id must be a catalogue id such as tmdb:movie:603")
 		return
 	}
 	mediaType, ok := parseMediaType(req.MediaType)
 	if !ok || mediaType == "" {
-		httputil.Error(w, http.StatusBadRequest, "media_type must be movie, serie or anime")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "media_type must be movie, serie or anime")
 		return
 	}
 
@@ -461,17 +459,17 @@ func (h *Handler) AddFavorite(w http.ResponseWriter, r *http.Request) {
 		ON CONFLICT (user_id, media_id, media_type) DO NOTHING`,
 		user.ID, mediaID, mediaType)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
 	rows, err := result.RowsAffected()
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	if rows == 0 {
-		httputil.Error(w, http.StatusConflict, "Already in favorites")
+		httputil.ErrorCode(w, http.StatusConflict, httputil.CodeAlreadyFavorite, "Already in favorites")
 		return
 	}
 
@@ -490,7 +488,7 @@ func (h *Handler) AddFavorite(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RemoveFavorite(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -504,7 +502,7 @@ func (h *Handler) RemoveFavorite(w http.ResponseWriter, r *http.Request) {
 		"DELETE FROM favorites WHERE user_id = ? AND media_id = ? AND media_type = ?",
 		user.ID, mediaID, mediaType)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -518,11 +516,11 @@ func (h *Handler) RemoveFavorite(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("favorites: could not read the delete result",
 			"user_id", user.ID, "media_id", mediaID, "media_type", mediaType, "err", err)
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 	if rows == 0 {
-		httputil.Error(w, http.StatusNotFound, "Favorite not found")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeFavoriteNotFound, "Favorite not found")
 		return
 	}
 

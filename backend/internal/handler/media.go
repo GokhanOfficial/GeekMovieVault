@@ -24,34 +24,32 @@ import (
 func (h *Handler) parseMediaID(w http.ResponseWriter, rawID, rawType string) (catalog.ID, bool) {
 	rawID = strings.TrimSpace(rawID)
 	if rawID == "" {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return catalog.ID{}, false
 	}
 	if catalog.IsLegacy(rawID) {
 		// A row migrated from the old integer ids. It is real data — a favourite the
 		// user saved — and it has no catalogue counterpart, so the answer is a 410
 		// with an explanation rather than a 400 that reads as a client bug.
-		httputil.Error(w, http.StatusGone,
-			"Bu öğe eski sağlayıcıya ait ve artık çözümlenemiyor")
+		httputil.ErrorCode(w, http.StatusGone, httputil.CodeLegacyMediaUnavailable, "Bu öğe eski sağlayıcıya ait ve artık çözümlenemiyor")
 		return catalog.ID{}, false
 	}
 	id, ok := catalog.ParseID(rawID)
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return catalog.ID{}, false
 	}
 	if strings.TrimSpace(rawType) != "" {
 		t, valid := parseMediaType(rawType)
 		if !valid || t == "" {
-			httputil.Error(w, http.StatusBadRequest, "type değeri movie, serie veya anime olmalıdır")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "type değeri movie, serie veya anime olmalıdır")
 			return catalog.ID{}, false
 		}
 		if catalog.MediaType(t) != id.Type {
 			// The two disagree, and picking one would answer a question the client
 			// did not ask: a series page for a film id is a client bug the status code
 			// should surface, not something to paper over.
-			httputil.Error(w, http.StatusBadRequest,
-				"type ile medya kimliği uyuşmuyor")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMediaTypeMismatch, "type ile medya kimliği uyuşmuyor")
 			return catalog.ID{}, false
 		}
 	}

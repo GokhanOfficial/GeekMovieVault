@@ -423,7 +423,7 @@ func truncateAddonShelf(shelf AddonShelf, limit int) AddonShelf {
 // addon catalogue on demand (used by the Home page genre/theme catalogue picker).
 func (h *Handler) AddonCatalog(w http.ResponseWriter, r *http.Request) {
 	if h.CatalogClient == nil && h.BundleClient == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Katalog servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeCatalogNotConfigured, "Katalog servisi yapılandırılmamış")
 		return
 	}
 	manifestID := strings.TrimSpace(r.URL.Query().Get("manifest_id"))
@@ -446,7 +446,7 @@ func (h *Handler) AddonCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !found {
-		httputil.Error(w, http.StatusNotFound, "Katalog bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeCatalogNotFound, "Katalog bulunamadı")
 		return
 	}
 
@@ -465,7 +465,7 @@ func (h *Handler) AddonCatalog(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			slog.Warn("addon catalog fetch failed",
 				"catalog", target.Row.CatalogID, "manifest", target.ManifestID, "err", err)
-			httputil.Error(w, http.StatusBadGateway, "Katalog şu anda yanıt vermiyor")
+			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogTimeout, "Katalog şu anda yanıt vermiyor")
 			return
 		}
 		fullShelf = h.addonShelfFrom(target, cards, 100)

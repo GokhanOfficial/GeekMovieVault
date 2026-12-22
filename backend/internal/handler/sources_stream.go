@@ -29,10 +29,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"geekmovievault/internal/catalog"
+	"geekmovievault/internal/httputil"
 	"geekmovievault/internal/manifests"
 	"geekmovievault/internal/middleware"
 	"geekmovievault/internal/provider"
@@ -80,6 +82,7 @@ type streamEventOut struct {
 
 	Provider string `json:"provider,omitempty"`
 	AtMS     int    `json:"at_ms,omitempty"`
+	Code     string `json:"code,omitempty"`
 	Error    string `json:"error,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 
@@ -137,11 +140,11 @@ type streamRun struct {
 // phase is about.
 func (h *Handler) SourcesStream(w http.ResponseWriter, r *http.Request) {
 	if middleware.UserFromContext(r.Context()) == nil {
-		writeStreamRejection(w, http.StatusUnauthorized, "Kaynakları görmek için giriş yapmalısınız")
+		writeStreamRejection(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Kaynakları görmek için giriş yapmalısınız")
 		return
 	}
 	if h.Providers == nil {
-		writeStreamRejection(w, http.StatusServiceUnavailable, "Sağlayıcı servisi yapılandırılmamış")
+		writeStreamRejection(w, http.StatusServiceUnavailable, httputil.CodeProviderNotConfigured, "Sağlayıcı servisi yapılandırılmamış")
 		return
 	}
 
@@ -169,7 +172,7 @@ func (h *Handler) SourcesStream(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Too many tabs on one title. A real status, because the head is not written
 		// yet: the client can tell this from "no sources" and retry later.
-		writeStreamRejection(w, http.StatusTooManyRequests, "Bu başlık için çok fazla açık kaynak isteği var")
+		writeStreamRejection(w, http.StatusTooManyRequests, httputil.CodeTooManySourceRequests, "Bu başlık için çok fazla açık kaynak isteği var")
 		return
 	}
 	defer h.unsubscribeStream(run, sub)
@@ -264,19 +267,19 @@ func (h *Handler) SourcesStream(w http.ResponseWriter, r *http.Request) {
 // streams and the JSON route with its normal error body.
 func validateEpisodeParams(w http.ResponseWriter, id catalog.ID, season, episode int, reject rejectFunc) bool {
 	if (season > 0) != (episode > 0) {
-		reject(w, http.StatusBadRequest, "season ve episode birlikte verilmelidir")
+		reject(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
 		return false
 	}
 	if season > 0 && id.Type == catalog.TypeMovie {
-		reject(w, http.StatusBadRequest, "Bir film için season/episode verilemez")
+		reject(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
 		return false
 	}
 	return true
 }
 
 // rejectFunc writes a pre-stream JSON error. It is the same signature as
-// httputil.Error, which is why the JSON route passes that function directly.
-type rejectFunc func(http.ResponseWriter, int, string)
+// httputil.ErrorCode.
+type rejectFunc func(http.ResponseWriter, int, string, string)
 
 // --- the run registry ---
 
@@ -567,7 +570,7 @@ func streamEventFor(event provider.StreamEvent) (streamEventOut, bool) {
 	case "empty":
 		return streamEventOut{T: "empty", Provider: event.Provider, AtMS: event.AtMS}, true
 	case "failed":
-		return streamEventOut{T: "failed", Provider: event.Provider, Error: event.Error, AtMS: event.AtMS}, true
+		return streamEventOut{T: "failed", Provider: event.Provider, Error: event.Error, Code: streamFailureCode(event.Error), AtMS: event.AtMS}, true
 	case "skipped":
 		return streamEventOut{T: "skipped", Provider: event.Provider, Reason: event.Reason}, true
 
@@ -739,11 +742,11 @@ var errTooManySubscribers = errors.New("too many subscribers for one stream run"
 // rule is "a real status with a JSON body, never 200-then-close", and a route with
 // three early returns is exactly where a fourth one gets added as a bare
 // w.WriteHeader.
-func writeStreamRejection(w http.ResponseWriter, status int, message string) {
+func writeStreamRejection(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	_ = json.NewEncoder(w).Encode(map[string]string{"code": code, "error": message})
 }
 
 // streamBudget is the run's own deadline.
@@ -791,4 +794,15 @@ func recordSettlement(e provider.StreamEvent, runStarted time.Time, starts map[s
 		o.FirstSourceMS = o.LatencyMS
 	}
 	outcomes[key] = o
+}
+
+func streamFailureCode(message string) string {
+	switch {
+	case message == "timeout":
+		return httputil.CodeProviderTimeout
+	case strings.HasPrefix(message, "cut off:"):
+		return httputil.CodeProviderCutOff
+	default:
+		return httputil.CodeProviderFailed
+	}
 }

@@ -22,7 +22,7 @@ import (
 func (h *Handler) ListUserLists(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -32,7 +32,7 @@ func (h *Handler) ListUserLists(w http.ResponseWriter, r *http.Request) {
 	svc := h.TrackingService()
 	lists, err := svc.Store.ListUserLists(r.Context(), user.ID)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -46,7 +46,7 @@ func (h *Handler) ListUserLists(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetUserListItems(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -58,16 +58,16 @@ func (h *Handler) GetUserListItems(w http.ResponseWriter, r *http.Request) {
 	list, err := svc.Store.GetUserList(r.Context(), user.ID, listRef)
 	if err != nil {
 		if errors.Is(err, integrations.ErrNotFound) {
-			httputil.Error(w, http.StatusNotFound, "List not found")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeListNotFound, "List not found")
 			return
 		}
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
 	items, err := svc.Store.ListItems(r.Context(), list.ID)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -165,7 +165,7 @@ func (h *Handler) GetUserListItems(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) CreateUserList(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -184,10 +184,10 @@ func (h *Handler) CreateUserList(w http.ResponseWriter, r *http.Request) {
 	created, err := svc.Store.CreateCustomList(r.Context(), user.ID, req.Name)
 	if err != nil {
 		if errors.Is(err, integrations.ErrInvalidInput) {
-			httputil.Error(w, http.StatusBadRequest, "Liste adı 1 ile 120 karakter arasında olmalı")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidListName, "Liste adı 1 ile 120 karakter arasında olmalı")
 			return
 		}
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -201,7 +201,7 @@ func (h *Handler) CreateUserList(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) DeleteUserList(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -210,26 +210,26 @@ func (h *Handler) DeleteUserList(w http.ResponseWriter, r *http.Request) {
 
 	listRef := pathParam(r, "listID", "kindOrID")
 	if listRef == integrations.DefaultWatchlistSlug || listRef == integrations.DefaultWatchedSlug {
-		httputil.Error(w, http.StatusBadRequest, "Sistem listeleri silinemez")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeSystemListProtected, "Sistem listeleri silinemez")
 		return
 	}
 	listID, err := strconv.Atoi(listRef)
 	if err != nil || listID <= 0 {
-		httputil.Error(w, http.StatusBadRequest, "Invalid list ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidListId, "Invalid list ID")
 		return
 	}
 
 	svc := h.TrackingService()
 	if err := svc.Store.DeleteUserList(r.Context(), user.ID, listID); err != nil {
 		if errors.Is(err, integrations.ErrProtectedList) {
-			httputil.Error(w, http.StatusBadRequest, "Sistem listeleri silinemez")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeSystemListProtected, "Sistem listeleri silinemez")
 			return
 		}
 		if errors.Is(err, integrations.ErrNotFound) {
-			httputil.Error(w, http.StatusNotFound, "List not found")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeListNotFound, "List not found")
 			return
 		}
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -242,7 +242,7 @@ func (h *Handler) DeleteUserList(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -254,10 +254,10 @@ func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 	list, err := svc.Store.GetUserList(r.Context(), user.ID, listRef)
 	if err != nil {
 		if errors.Is(err, integrations.ErrNotFound) {
-			httputil.Error(w, http.StatusNotFound, "List not found")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeListNotFound, "List not found")
 			return
 		}
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -278,7 +278,7 @@ func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 
 	parsed, ok := catalog.ParseID(strings.TrimSpace(req.MediaID))
 	if !ok {
-		httputil.Error(w, http.StatusBadRequest, "media_id must be a canonical catalogue id such as tmdb:movie:603")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "media_id must be a canonical catalogue id such as tmdb:movie:603")
 		return
 	}
 
@@ -289,7 +289,7 @@ func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 		var valid bool
 		mediaType, valid = parseMediaType(mediaType)
 		if !valid || mediaType == "" {
-			httputil.Error(w, http.StatusBadRequest, "media_type must be movie, serie or anime")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaType, "media_type must be movie, serie or anime")
 			return
 		}
 	}
@@ -326,7 +326,7 @@ func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := svc.Store.UpsertListItem(r.Context(), list.ID, item); err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
@@ -343,7 +343,7 @@ func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RemoveUserListItem(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Not authenticated")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -353,7 +353,7 @@ func (h *Handler) RemoveUserListItem(w http.ResponseWriter, r *http.Request) {
 	listRef := pathParam(r, "listID", "kindOrID")
 	rawMediaID := mediaIDParam(r)
 	if rawMediaID == "" || len(rawMediaID) > catalog.MaxIDLength {
-		httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 		return
 	}
 
@@ -364,7 +364,7 @@ func (h *Handler) RemoveUserListItem(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		parsedID, ok = catalog.ParseID(rawMediaID)
 		if !ok {
-			httputil.Error(w, http.StatusBadRequest, "Invalid media ID")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidMediaId, "Invalid media ID")
 			return
 		}
 		mediaID = parsedID.String()
@@ -375,16 +375,16 @@ func (h *Handler) RemoveUserListItem(w http.ResponseWriter, r *http.Request) {
 	list, err := svc.Store.GetUserList(r.Context(), user.ID, listRef)
 	if err != nil {
 		if errors.Is(err, integrations.ErrNotFound) {
-			httputil.Error(w, http.StatusNotFound, "List not found")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeListNotFound, "List not found")
 			return
 		}
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 
 	removed, err := svc.Store.RemoveListItem(r.Context(), list.ID, mediaID)
 	if err != nil {
-		httputil.Error(w, http.StatusInternalServerError, "Database error")
+		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
 		return
 	}
 

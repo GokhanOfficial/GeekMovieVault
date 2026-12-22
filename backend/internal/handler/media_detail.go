@@ -58,11 +58,11 @@ func (h *Handler) MediaDetail(w http.ResponseWriter, r *http.Request) {
 	detail, err := h.Catalog.Detail(ctx, id)
 	if err != nil {
 		if catalog.IsNotFound(err) {
-			httputil.Error(w, http.StatusNotFound, "Media not found")
+			httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeMediaNotFound, "Media not found")
 			return
 		}
 		slog.Warn("media detail failed", "id", id.String(), "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Katalog servisine ulaşılamadı")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogUnavailable, "Katalog servisine ulaşılamadı")
 		return
 	}
 
@@ -165,11 +165,11 @@ func (h *Handler) Sources(w http.ResponseWriter, r *http.Request) {
 	// anonymous caller cannot learn from the shape of the error whether the
 	// deployment has a sidecar configured.
 	if middleware.UserFromContext(r.Context()) == nil {
-		httputil.Error(w, http.StatusUnauthorized, "Kaynakları görmek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Kaynakları görmek için giriş yapmalısınız")
 		return
 	}
 	if h.Providers == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Sağlayıcı servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeProviderNotConfigured, "Sağlayıcı servisi yapılandırılmamış")
 		return
 	}
 
@@ -181,18 +181,18 @@ func (h *Handler) Sources(w http.ResponseWriter, r *http.Request) {
 	season := parseIntParam(r, "season", 0)
 	episode := parseIntParam(r, "episode", 0)
 	if (season > 0) != (episode > 0) {
-		httputil.Error(w, http.StatusBadRequest, "season ve episode birlikte verilmelidir")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
 		return
 	}
 	if season > 0 && id.Type == catalog.TypeMovie {
-		httputil.Error(w, http.StatusBadRequest, "Bir film için season/episode verilemez")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
 		return
 	}
 
 	rawProvider := r.URL.Query().Get("provider")
 	providerID := strings.TrimSpace(rawProvider)
 	if strings.IndexFunc(rawProvider, unicode.IsControl) >= 0 || !utf8.ValidString(providerID) || utf8.RuneCountInString(providerID) > 128 {
-		httputil.Error(w, http.StatusBadRequest, "Geçersiz sağlayıcı kimliği")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidProviderId, "Geçersiz sağlayıcı kimliği")
 		return
 	}
 
@@ -211,8 +211,7 @@ func (h *Handler) Sources(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, provider.ErrUnavailable):
 			// The one case where a retry is the right user action.
 			slog.Warn("provider fan-out unavailable", "id", id.String(), "err", err)
-			httputil.Error(w, http.StatusServiceUnavailable,
-				"Sağlayıcı servisine ulaşılamıyor, lütfen birkaç dakika sonra tekrar deneyin")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeProviderUnavailable, "Sağlayıcı servisine ulaşılamıyor, lütfen birkaç dakika sonra tekrar deneyin")
 			return
 		case errors.Is(err, provider.ErrTimeout):
 			// A timeout is not an error the UI should render as one: it means "no
@@ -225,11 +224,11 @@ func (h *Handler) Sources(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.Is(err, provider.ErrBadRequest):
 			slog.Warn("provider rejected the request", "id", id.String(), "err", err)
-			httputil.Error(w, http.StatusBadRequest, "Bu içerik için kaynak isteği reddedildi")
+			httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeSourceRequestRejected, "Bu içerik için kaynak isteği reddedildi")
 			return
 		default:
 			slog.Warn("provider fan-out failed", "id", id.String(), "err", err)
-			httputil.Error(w, http.StatusBadGateway, "Kaynaklar alınamadı")
+			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSourcesUnavailable, "Kaynaklar alınamadı")
 			return
 		}
 	}

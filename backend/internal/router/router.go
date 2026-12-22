@@ -282,6 +282,8 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 		// User watch progress, lists (watchlist/watched/collections) & external integrations.
 		api.Route("/user", func(usr chi.Router) {
 			usr.Use(h.Auth.Required)
+			usr.Get("/preferences", h.Preferences)
+			usr.Put("/preferences", h.Preferences)
 			usr.Get("/continue-watching", h.GetContinueWatching)
 			usr.Get("/progress/{mediaID}", h.GetMediaProgress)
 			usr.Put("/progress", h.UpsertProgress)

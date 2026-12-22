@@ -149,7 +149,7 @@ func remuxURLExpired(expiry int64, now time.Time) bool {
 func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromContext(r.Context())
 	if user == nil {
-		httputil.Error(w, http.StatusUnauthorized, "İzlemek veya indirmek için giriş yapmalısınız")
+		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "İzlemek veya indirmek için giriş yapmalısınız")
 		return
 	}
 
@@ -163,7 +163,7 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 		format = "mkv"
 	}
 	if format != "mkv" && format != "mp4" {
-		httputil.Error(w, http.StatusBadRequest, "Desteklenmeyen indirme formatı (mkv veya mp4 olmalıdır)")
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidDownloadFormat, "Desteklenmeyen indirme formatı (mkv veya mp4 olmalıdır)")
 		return
 	}
 
@@ -219,7 +219,7 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 			}
 			slog.Warn("hls remux download failed before first byte",
 				"id", mediaID.String(), "provider", candidate.Provider, "format", format, "err", err)
-			httputil.Error(w, http.StatusBadGateway, "Akış indirme başlatılamadı, lütfen tekrar deneyin")
+			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeDownloadStartFailed, "Akış indirme başlatılamadı, lütfen tekrar deneyin")
 			return
 		}
 		if !errors.Is(err, context.Canceled) {
@@ -233,12 +233,12 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 // and serves its signed master.m3u8 playlist.
 func (h *Handler) ServeRemuxHLS(w http.ResponseWriter, r *http.Request, candidate provider.Candidate) {
 	if h.Streamer == nil {
-		httputil.Error(w, http.StatusServiceUnavailable, "Oynatma servisi yapılandırılmamış")
+		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return
 	}
 	if err := h.Streamer.ValidateMediaURL(candidate.URL); err != nil {
 		slog.Warn("remux HLS URL rejected by media policy", "provider", candidate.Provider, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Kaynak adresi güvenlik politikasına uymuyor")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSourceUrlForbidden, "Kaynak adresi güvenlik politikasına uymuyor")
 		return
 	}
 
@@ -249,14 +249,14 @@ func (h *Handler) ServeRemuxHLS(w http.ResponseWriter, r *http.Request, candidat
 	if err != nil {
 		if errors.Is(err, remux.ErrAtCapacity) {
 			w.Header().Set("Retry-After", "5")
-			httputil.Error(w, http.StatusServiceUnavailable, "Sunucu şu anda yoğun, lütfen kısa süre sonra tekrar deneyin")
+			httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodeServerBusy, "Sunucu şu anda yoğun, lütfen kısa süre sonra tekrar deneyin")
 			return
 		}
 		if errors.Is(err, context.Canceled) {
 			return
 		}
 		slog.Warn("remux HLS session start failed", "provider", candidate.Provider, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Oynatma akışı başlatılamadı")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodePlaybackStartFailed, "Oynatma akışı başlatılamadı")
 		return
 	}
 
@@ -278,28 +278,28 @@ func (h *Handler) RemuxAsset(w http.ResponseWriter, r *http.Request) {
 	sig := q.Get("k")
 	expiry, err := strconv.ParseInt(q.Get("e"), 10, 64)
 	if err != nil || sessionID == "" || filename == "" || !isValidRemuxTokenFormat(sig) {
-		httputil.Error(w, http.StatusForbidden, "Geçersiz bağlantı")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidLink, "Geçersiz bağlantı")
 		return
 	}
 
 	// Signature first, then expiry, then path validation — identical to Handler.HLS.
 	if !verifyRemuxAsset(h.jwtSecret(), sessionID, filename, sig, expiry) {
-		httputil.Error(w, http.StatusForbidden, "Geçersiz bağlantı")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidLink, "Geçersiz bağlantı")
 		return
 	}
 	if remuxURLExpired(expiry, time.Now()) {
-		httputil.Error(w, http.StatusForbidden, "Bağlantının süresi doldu, oynatmayı yeniden başlatın")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeLinkExpired, "Bağlantının süresi doldu, oynatmayı yeniden başlatın")
 		return
 	}
 	if !remux.IsValidSessionID(sessionID) || !remux.IsValidAssetFilename(filename) {
-		httputil.Error(w, http.StatusForbidden, "Geçersiz dosya yolu")
+		httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeInvalidFilePath, "Geçersiz dosya yolu")
 		return
 	}
 
 	mgr := h.remuxManager()
 	sess, ok := mgr.GetSession(sessionID)
 	if !ok {
-		httputil.Error(w, http.StatusNotFound, "Oynatma oturumu bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodePlaybackSessionNotFound, "Oynatma oturumu bulunamadı")
 		return
 	}
 
@@ -319,20 +319,20 @@ func (h *Handler) RemuxAsset(w http.ResponseWriter, r *http.Request) {
 
 	absPath, contentType, providerKey, found := mgr.ReadFile(sessionID, filename)
 	if !found {
-		httputil.Error(w, http.StatusNotFound, "Akış dosyası bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeStreamFileNotFound, "Akış dosyası bulunamadı")
 		return
 	}
 
 	f, err := os.Open(absPath)
 	if err != nil {
-		httputil.Error(w, http.StatusNotFound, "Akış dosyası bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeStreamFileNotFound, "Akış dosyası bulunamadı")
 		return
 	}
 	defer f.Close()
 
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		httputil.Error(w, http.StatusNotFound, "Akış dosyası bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeStreamFileNotFound, "Akış dosyası bulunamadı")
 		return
 	}
 
@@ -357,19 +357,19 @@ func (h *Handler) RemuxAsset(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveRemuxPlaylistFile(w http.ResponseWriter, sess *remux.Session, filename string, expiry int64) {
 	absPath, _, _, found := h.remuxManager().ReadFile(sess.ID, filename)
 	if !found {
-		httputil.Error(w, http.StatusNotFound, "Oynatma listesi bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodePlaylistNotFound, "Oynatma listesi bulunamadı")
 		return
 	}
 
 	f, err := os.Open(absPath)
 	if err != nil {
-		httputil.Error(w, http.StatusNotFound, "Oynatma listesi bulunamadı")
+		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodePlaylistNotFound, "Oynatma listesi bulunamadı")
 		return
 	}
 	body, readErr := io.ReadAll(io.LimitReader(f, maxPlaylistBytes+1))
 	_ = f.Close()
 	if readErr != nil || int64(len(body)) > maxPlaylistBytes {
-		httputil.Error(w, http.StatusBadGateway, "Oynatma listesi okunamadı")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodePlaylistReadFailed, "Oynatma listesi okunamadı")
 		return
 	}
 
@@ -412,7 +412,7 @@ func (h *Handler) writeRewrittenRemuxPlaylist(w http.ResponseWriter, body []byte
 	})
 	if err != nil {
 		slog.Warn("remux playlist rewrite failed", "session", sessionID, "err", err)
-		httputil.Error(w, http.StatusBadGateway, "Oynatma listesi hazırlanamadı")
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodePlaylistPrepareFailed, "Oynatma listesi hazırlanamadı")
 		return
 	}
 
