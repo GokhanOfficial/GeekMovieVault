@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"geekmovievault/internal/catalog"
 )
 
 // backgroundJobs runs the fire-and-forget work that a handler kicks off and then
@@ -310,12 +312,13 @@ func (h *Handler) recordPageVisit(userID int, mediaID, mediaType string) {
 // was an unbounded fan-out at a third party's API. The pool bounds it, and
 // refreshFavoriteItem keeps its own contract (a failure is not an error worth
 // propagating — the next request retries).
-func (h *Handler) warmFavoriteItem(mediaID, mediaType string) {
+func (h *Handler) warmFavoriteItem(parent context.Context, mediaID, mediaType string) {
 	if h == nil || h.Catalog == nil || mediaID == "" || mediaType == "" {
 		return
 	}
+	lang := catalog.LanguageOf(parent)
 	h.background().Submit("favorite_warm", func(ctx context.Context) error {
-		h.refreshFavoriteItem(ctx, mediaID, mediaType)
+		h.refreshFavoriteItem(catalog.WithLanguage(ctx, lang), mediaID, mediaType)
 		return nil
 	})
 }

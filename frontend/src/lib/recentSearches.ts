@@ -1,3 +1,5 @@
+import { lower } from '../i18n/format'
+
 const KEY = 'recent-searches'
 const LIMIT = 8
 
@@ -22,7 +24,8 @@ function write(list: string[]): string[] {
   return list
 }
 
-const fold = (value: string) => value.toLocaleLowerCase('tr-TR')
+// A dotted capital I folds to a plain "i" in every language, not only in Turkish.
+const fold = (value: string) => lower(value.replace(/\u0130/g, 'i'))
 
 export function addRecentSearch(term: string): string[] {
   const value = term.trim().replace(/\s+/g, ' ')

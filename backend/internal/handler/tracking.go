@@ -25,9 +25,6 @@ import (
 const (
 	trackingNextEpisodeBudget      = 3 * time.Second
 	trackingNextEpisodeCallTimeout = 2 * time.Second
-	trackingListHydrateBudget      = 3500 * time.Millisecond
-	trackingListHydrateCallTimeout = 2500 * time.Millisecond
-	trackingListHydrateMaxSync     = 36
 	trackingBgHydrateTimeout       = 60 * time.Second
 	trackingBgHydrateCallTimeout   = 3 * time.Second
 	trackingBgHydrateMaxItems      = 300
@@ -555,7 +552,7 @@ func (h *Handler) enqueueMetadataHydration(userID int) {
 				}
 				var item catalog.MediaItem
 				var have bool
-				if cached, hit := h.cachedMedia(target.mediaID, target.mediaType); hit {
+				if cached, hit := h.cachedMedia(ctx, target.mediaID, target.mediaType); hit {
 					needBackdrop := len(target.progItems) > 0 && cached.Backdrop == ""
 					if cached.Poster != "" && cached.VoteAverage > 0 && !needBackdrop {
 						item = cached
@@ -580,7 +577,7 @@ func (h *Handler) enqueueMetadataHydration(userID int) {
 					if !item.Type.Valid() {
 						item.Type = parsedID.Type
 					}
-					h.cacheMedia(item)
+					h.cacheMedia(ctx, item)
 				}
 				if err := svc.Store.HydrateMetadata(gctx, userID, target.listItems, target.progItems, item); err != nil && gctx.Err() == nil {
 					slog.Warn("could not hydrate tracking metadata", "media_id", target.mediaID, "err", err)

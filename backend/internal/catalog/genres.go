@@ -108,10 +108,8 @@ func genreDefFor(id int, t MediaType) (genreDef, bool) {
 func genreRef(id int, liveLabel string, t MediaType) GenreRef {
 	def, ok := genreDefFor(id, t)
 	if !ok {
-		// A TMDB genre with no project key: not an error, just not something the
-		// project can filter on. Emitting it would put a key in the UI that every
-		// browse request then ignores.
-		return GenreRef{}
+		// Keep a localized detail label without inventing a filter key.
+		return GenreRef{LabelTR: liveLabel}
 	}
 	label := liveLabel
 	if label == "" {
@@ -151,9 +149,9 @@ func genreRefsForIDs(ids []int, t MediaType) []GenreRef {
 // empty page forever.
 func (c *Client) Genres(ctx context.Context) ([]Genre, error) {
 	params := url.Values{}
-	params.Set("language", langTR)
+	params.Set("language", languageTag(ctx))
 
-	return c.genres.get(ctx, "genres:"+langTR, ttlGenres, func(fctx context.Context) ([]Genre, error) {
+	return c.genres.get(ctx, "genres:"+languageTag(ctx), ttlGenres, func(fctx context.Context) ([]Genre, error) {
 		var movieList, tvList tmdbGenreList
 		if err := c.do(fctx, "/genre/movie/list", params, &movieList); err != nil {
 			return nil, err

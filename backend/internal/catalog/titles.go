@@ -5,6 +5,7 @@ package catalog
 // page is shown in.
 
 import (
+	"context"
 	"math"
 	"sort"
 	"strings"
@@ -14,9 +15,18 @@ import (
 // LacksLatin reports whether s is written entirely in another script. A title
 // without letters ("1917") is readable everywhere and does not count.
 func LacksLatin(s string) bool {
+	return lacksReadableLetters(s, false)
+}
+
+// UnreadableTitle also accepts Cyrillic for Russian viewers.
+func UnreadableTitle(ctx context.Context, s string) bool {
+	return lacksReadableLetters(s, LanguageOf(ctx) == "ru")
+}
+
+func lacksReadableLetters(s string, cyrillic bool) bool {
 	letters := false
 	for _, r := range s {
-		if unicode.Is(unicode.Latin, r) {
+		if unicode.Is(unicode.Latin, r) || cyrillic && unicode.Is(unicode.Cyrillic, r) {
 			return false
 		}
 		letters = letters || unicode.IsLetter(r)

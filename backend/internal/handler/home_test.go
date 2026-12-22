@@ -271,9 +271,9 @@ func TestHomeCachesSectionsIndependently(t *testing.T) {
 		t.Fatalf("episodes fetched %d times", fake.countFor("LatestEpisodes"))
 	}
 
-	// Expire only the episode section: h.home() takes homeMu, the section map is
+	// Expire only the episode section: h.home(t.Context()) takes homeMu, the section map is
 	// guarded by homeCache.mu — taking homeMu again here would deadlock.
-	hc := h.home()
+	hc := h.home(t.Context())
 	hc.mu.Lock()
 	hc.sections[secLatestEpisodes].fetchedAt = time.Now().Add(-1 * time.Hour)
 	hc.sections[secLatestEpisodes].ttl = 3 * time.Minute
@@ -698,7 +698,7 @@ func TestDeriveHeroPrefersACredibleReadableTitle(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			hero, ok := (&Handler{}).deriveHero(tc.sections).(HeroOut)
+			hero, ok := (&Handler{}).deriveHero(t.Context(), tc.sections).(HeroOut)
 			if !ok {
 				t.Fatal("no hero although a candidate has a backdrop")
 			}
@@ -713,7 +713,7 @@ func TestHomeBootWarmSharesColdLoad(t *testing.T) {
 	h, fake := newTestHandler(t)
 	h.Config = &config.Config{TMDBAPIKey: "test"}
 	h.WarmHome()
-	waitFor(t, func() bool { return len(h.home().current()) == len(homeLegacyKeys) })
+	waitFor(t, func() bool { return len(h.home(t.Context()).current()) == len(homeLegacyKeys) })
 	before := fake.totalCalls()
 	statusIs(t, doGet(h.Home, "/api/media/home"), http.StatusOK)
 	if before == 0 || fake.totalCalls() != before {

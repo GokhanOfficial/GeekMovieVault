@@ -5,6 +5,7 @@ import { cn } from '../../lib/utils'
 import { emptySourcesMessage, partialSourcesMessage, sourceLabel } from '../../lib/sourceCopy'
 import { parseSourceQuality } from '../../lib/sourceQuality'
 import { directUrl, downloadUrl } from '../../lib/stream'
+import { languageHeader } from '../../api/languageHeader'
 import { bodyText } from '../../i18n/errors'
 import { formatNumber } from '../../i18n/format'
 import { useT } from '../../i18n/react'
@@ -458,6 +459,7 @@ function SourceRow({
     try {
       const res = await fetch(directUrl(playTarget, { as: 'json' }), {
         credentials: 'same-origin',
+        headers: languageHeader(),
       })
       let body: { url?: string; error?: string } = {}
       try {

@@ -112,7 +112,7 @@ func (h *Handler) MediaDetail(w http.ResponseWriter, r *http.Request) {
 
 	// Enrich the cached metadata store so similar/browse/favourites work from local
 	// data later.
-	h.cacheMedia(detail.MediaItem)
+	h.cacheMedia(ctx, detail.MediaItem)
 
 	// Strip every URL-bearing field before the payload reaches the browser.
 	//

@@ -57,14 +57,14 @@ func TestMediaCacheWriteIsOffTheRequestCriticalPath(t *testing.T) {
 		t.Fatalf("the detail handler took %v while a media_cache write was blocked; the write is on the critical path again", elapsed)
 	}
 	// The response was served without the row: the write is genuinely deferred.
-	if _, hit := h.mediaCache().get("tmdb:movie:1", "movie"); hit {
+	if _, hit := h.mediaCache().get(t.Context(), "tmdb:movie:1", "movie"); hit {
 		t.Fatal("the row is already committed while the write is blocked, so the request did wait for it")
 	}
 
 	// Now let it finish, and the cache must be warm for the next request.
 	unblock()
 	drainCacheWrites(t, h)
-	if _, hit := h.mediaCache().get("tmdb:movie:1", "movie"); !hit {
+	if _, hit := h.mediaCache().get(t.Context(), "tmdb:movie:1", "movie"); !hit {
 		t.Fatal("the deferred write never landed")
 	}
 	if spy.count(mediaCacheUpsertSQL) == 0 {
@@ -106,7 +106,7 @@ func TestMediaCacheBatchIsOneTransaction(t *testing.T) {
 	const items = 60
 	// The migrations ran four transactions of their own; measure only ours.
 	spy.reset()
-	h.cacheMedia(mediaItems(items)...)
+	h.cacheMedia(t.Context(), mediaItems(items)...)
 	drainCacheWrites(t, h)
 
 	begins, commits, rollbacks := spy.counts()
@@ -151,7 +151,7 @@ func TestMediaCacheWriteFailureIsWarnLevel(t *testing.T) {
 		return nil
 	})
 
-	h.cacheMedia(mediaItems(3)...)
+	h.cacheMedia(t.Context(), mediaItems(3)...)
 	drainCacheWrites(t, h)
 
 	var warns, debugs int
@@ -201,14 +201,14 @@ func TestCacheWriterDropsInsteadOfBlockingWhenTheQueueIsFull(t *testing.T) {
 
 	cw := h.cacheWriter()
 	// One batch gets the worker stuck, then the queue is filled to the brim.
-	h.cacheMedia(mediaItems(1)...)
+	h.cacheMedia(t.Context(), mediaItems(1)...)
 	select {
 	case <-blocked:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the writer never started the blocked write")
 	}
 	for i := 0; i < cacheWriterQueueLen+8; i++ {
-		h.cacheMedia(mediaItems(1)...)
+		h.cacheMedia(t.Context(), mediaItems(1)...)
 	}
 
 	if got := cw.dropped.Load(); got == 0 {
@@ -232,7 +232,7 @@ func TestCacheWriterCloseDrainsAndStopsTheWorker(t *testing.T) {
 
 	const batches = 20
 	for i := 0; i < batches; i++ {
-		h.cacheMedia(mediaItems(2)...)
+		h.cacheMedia(t.Context(), mediaItems(2)...)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -263,7 +263,7 @@ func TestCacheWriterCloseDrainsAndStopsTheWorker(t *testing.T) {
 		t.Errorf("second Close: %v", err)
 	}
 	// And writes after Close are refused rather than queued to a dead worker.
-	h.cacheMedia(mediaItems(1)...)
+	h.cacheMedia(t.Context(), mediaItems(1)...)
 }
 
 // TestCacheWriterCloseIsSafeWhileRequestsEnqueue is the crash guard.
@@ -294,7 +294,7 @@ func TestCacheWriterCloseIsSafeWhileRequestsEnqueue(t *testing.T) {
 				case <-stop:
 					return
 				default:
-					h.cacheMedia(mediaItems(1)...)
+					h.cacheMedia(t.Context(), mediaItems(1)...)
 				}
 			}
 		}()
@@ -319,7 +319,7 @@ func TestCacheWriterCloseIsSafeWhileRequestsEnqueue(t *testing.T) {
 	wg.Wait()
 
 	// Everything that was accepted is readable, and the handler still serves.
-	if _, hit := h.mediaCache().get("tmdb:movie:1", "movie"); !hit {
+	if _, hit := h.mediaCache().get(t.Context(), "tmdb:movie:1", "movie"); !hit {
 		t.Log("the batch that was in flight during shutdown was dropped; acceptable for a cache")
 	}
 	statusIs(t, doGet(h.Genres, "/api/media/genres"), http.StatusOK)

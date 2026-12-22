@@ -47,121 +47,59 @@ func (h *Handler) GetContinueWatching(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	items := make([]integrations.ProgressItem, 0, limit)
+	lookups := make(progressLookups)
 	for len(candidates) > 0 && len(items) < limit {
 		n := min(max(limit-len(items), trackingContinueMinBatch), len(candidates))
-		finished := h.hydrateContinueItems(budgetCtx, user.ID, candidates[:n])
+		checks := h.hydrateContinueItems(budgetCtx, candidates[:n])
 		for i, item := range candidates[:n] {
-			if !finished[i] && len(items) < limit {
+			if !checks[i].finished && len(items) < limit {
+				if checks[i].attempted {
+					lookups[item.MediaID] = checks[i].item
+				}
 				items = append(items, item)
 			}
 		}
 		candidates = candidates[n:]
 	}
 
+	h.localizeProgress(r.Context(), items, lookups)
 	httputil.JSON(w, http.StatusOK, map[string]any{
 		"items": items,
 	})
 }
 
-// hydrateContinueItems fills missing artwork and the next episode in place, and
-// reports which items are finished: the last thing watched is complete and the
-// catalogue lists nothing after it.
-func (h *Handler) hydrateContinueItems(ctx context.Context, userID int, items []integrations.ProgressItem) []bool {
-	svc := h.TrackingService()
-	finished := make([]bool, len(items))
+type episodeCheck struct {
+	attempted, finished bool
+	item                catalog.MediaItem
+}
 
-	// Fill any missing title/poster/backdrop from local media_cache without
-	// making upstream calls.
-	for i := range items {
-		if items[i].Title == "" || items[i].Poster == "" || items[i].Backdrop == "" {
-			if cached, ok := h.cachedMedia(items[i].MediaID, items[i].MediaType); ok {
-				changed := false
-				if items[i].Title == "" && cached.Title != "" {
-					items[i].Title = cached.Title
-					changed = true
-				}
-				if items[i].Poster == "" && cached.Poster != "" {
-					items[i].Poster = cached.Poster
-					changed = true
-				}
-				if items[i].Backdrop == "" && cached.Backdrop != "" {
-					items[i].Backdrop = cached.Backdrop
-					changed = true
-				}
-				if changed {
-					_ = svc.Store.UpdateProgressArtwork(ctx, userID, items[i].MediaID, items[i].Season, items[i].Episode, items[i].Title, items[i].Poster, items[i].Backdrop)
-				}
-			}
-		}
-	}
-
-	// Best-effort artwork hydration + next-episode calculation in a single
-	// Catalog.Detail call per item (movies and series alike).
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(4)
-	for i := range items {
-		i := i
-		needsNext := items[i].Completed && (items[i].MediaType == string(catalog.TypeSerie) || items[i].MediaType == string(catalog.TypeAnime))
-		needsArtwork := items[i].Poster == "" || items[i].Backdrop == "" || items[i].Title == ""
-		if !needsNext && !needsArtwork {
+// Resolve completed series before applying the page limit. Reuse that same
+// lookup to render the visible rows.
+func (h *Handler) hydrateContinueItems(ctx context.Context, items []integrations.ProgressItem) []episodeCheck {
+	checks := make([]episodeCheck, len(items))
+	var g errgroup.Group
+	g.SetLimit(savedConcurrency)
+	for i, item := range items {
+		if !item.Completed || (item.MediaType != string(catalog.TypeSerie) && item.MediaType != string(catalog.TypeAnime)) {
 			continue
 		}
 		g.Go(func() error {
-			var detail catalog.Detail
-			var detailOK bool
-			if h.Catalog != nil {
-				if id, ok := catalog.ParseID(items[i].MediaID); ok {
-					callCtx, callCancel := context.WithTimeout(gctx, trackingNextEpisodeCallTimeout)
-					d, derr := h.Catalog.Detail(callCtx, id)
-					callCancel()
-					if derr == nil {
-						detail = d
-						detailOK = true
-						if detail.MediaItem.ID == "" {
-							detail.MediaItem.ID = id.String()
-						}
-						if !detail.MediaItem.Type.Valid() {
-							detail.MediaItem.Type = id.Type
-						}
-					}
+			checks[i].attempted = true
+			var seasons []catalog.Season
+			if id, ok := catalog.ParseID(item.MediaID); ok && ctx.Err() == nil {
+				if detail := h.watchDetail(ctx, id); detail != nil {
+					seasons = detail.Seasons
+					checks[i].item = displayMetadata(id, detail)
 				}
 			}
-
-			if detailOK {
-				if needsArtwork {
-					if items[i].Title == "" && detail.Title != "" {
-						items[i].Title = detail.Title
-					}
-					if items[i].Poster == "" && detail.Poster != "" {
-						items[i].Poster = detail.Poster
-					}
-					if items[i].Backdrop == "" && detail.Backdrop != "" {
-						items[i].Backdrop = detail.Backdrop
-					}
-					if detail.Title != "" || detail.Poster != "" || detail.Backdrop != "" {
-						_ = svc.Store.UpdateProgressArtwork(gctx, userID, items[i].MediaID, items[i].Season, items[i].Episode, detail.Title, detail.Poster, detail.Backdrop)
-						h.cacheMedia(detail.MediaItem)
-					}
-				}
-				if needsNext {
-					ns, ne, state := integrations.ResolveNextEpisode(items[i].MediaType, items[i].Season, items[i].Episode, items[i].Completed, detail.Seasons)
-					items[i].NextSeason = ns
-					items[i].NextEpisode = ne
-					finished[i] = state == integrations.NextEpisodeNone
-				}
-				return nil
-			}
-
-			if needsNext {
-				ns, ne := integrations.NextEpisodeSuggestion(items[i].MediaType, items[i].Season, items[i].Episode, items[i].Completed, nil)
-				items[i].NextSeason = ns
-				items[i].NextEpisode = ne
-			}
+			ns, ne, state := integrations.ResolveNextEpisode(item.MediaType, item.Season, item.Episode, true, seasons)
+			items[i].NextSeason, items[i].NextEpisode = ns, ne
+			checks[i].finished = state == integrations.NextEpisodeNone
 			return nil
 		})
 	}
 	_ = g.Wait()
-	return finished
+	return checks
 }
 
 // GetMediaProgress handles GET /api/user/progress/{mediaID}.
@@ -193,12 +131,19 @@ func (h *Handler) GetMediaProgress(w http.ResponseWriter, r *http.Request) {
 	var latest *integrations.ProgressItem
 	var nextSeason, nextEpisode *int
 	if len(rows) > 0 {
-		first := rows[0]
-		if first.Completed && (first.MediaType == string(catalog.TypeSerie) || first.MediaType == string(catalog.TypeAnime)) {
-			nextSeason, nextEpisode = h.resolveNextEpisode(r.Context(), first)
-			first.NextSeason = nextSeason
-			first.NextEpisode = nextEpisode
+		var lookups progressLookups
+		if rows[0].Completed && parsed.Type != catalog.TypeMovie {
+			detail := h.watchDetail(r.Context(), parsed)
+			lookups = progressLookups{parsed.String(): displayMetadata(parsed, detail)}
+			var seasons []catalog.Season
+			if detail != nil {
+				seasons = detail.Seasons
+			}
+			nextSeason, nextEpisode = integrations.NextEpisodeSuggestion(rows[0].MediaType, rows[0].Season, rows[0].Episode, true, seasons)
 		}
+		h.localizeProgress(r.Context(), rows, lookups)
+		first := rows[0]
+		first.NextSeason, first.NextEpisode = nextSeason, nextEpisode
 		latest = &first
 	}
 
@@ -272,7 +217,7 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 	backdrop := models.SecureImageURL(req.Backdrop)
 	var cachedYear string
 	var cachedVote float64
-	if cached, hit := h.cachedMedia(parsed.String(), mediaType); hit {
+	if cached, hit := h.cachedMedia(r.Context(), parsed.String(), mediaType); hit {
 		if title == "" {
 			title = cached.Title
 		}
@@ -415,6 +360,11 @@ func (h *Handler) GetMediaTrackingStatus(w http.ResponseWriter, r *http.Request)
 	}
 	detail := h.watchDetail(r.Context(), parsed)
 	next := nextUp(detail, watched, progressRows, time.Now())
+	var lookups progressLookups
+	if len(progressRows) > 0 && parsed.Type != catalog.TypeMovie {
+		lookups = progressLookups{parsed.String(): displayMetadata(parsed, detail)}
+	}
+	h.localizeProgress(r.Context(), progressRows, lookups)
 	var latest *integrations.ProgressItem
 	if len(progressRows) > 0 {
 		first := progressRows[0]
@@ -443,24 +393,4 @@ func (h *Handler) GetMediaTrackingStatus(w http.ResponseWriter, r *http.Request)
 		"progress":         progressRows,
 		"latest_progress":  latest,
 	})
-}
-
-// resolveNextEpisode looks up seasons from h.Catalog best-effort and delegates
-// to integrations.NextEpisodeSuggestion. Falls back to episode+1 on any error.
-func (h *Handler) resolveNextEpisode(ctx context.Context, item integrations.ProgressItem) (*int, *int) {
-	if !item.Completed || (item.MediaType != string(catalog.TypeSerie) && item.MediaType != string(catalog.TypeAnime)) {
-		return nil, nil
-	}
-	var seasons []catalog.Season
-	if h != nil && h.Catalog != nil {
-		if id, ok := catalog.ParseID(item.MediaID); ok {
-			callCtx, cancel := context.WithTimeout(ctx, trackingNextEpisodeCallTimeout)
-			detail, err := h.Catalog.Detail(callCtx, id)
-			cancel()
-			if err == nil {
-				seasons = detail.Seasons
-			}
-		}
-	}
-	return integrations.NextEpisodeSuggestion(item.MediaType, item.Season, item.Episode, item.Completed, seasons)
 }

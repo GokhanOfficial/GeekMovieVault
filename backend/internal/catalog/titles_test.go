@@ -159,7 +159,7 @@ func untranslatedTMDB(t *testing.T, enStatus int) *fakeTMDB {
 }
 
 // TestUntranslatedTitlesFallBackToEnglish covers every list endpoint: an
-// untranslated row takes the English name (and overview, when it has none), and
+// untranslated row takes the English name, keeps the local overview, and
 // nothing else on the page changes.
 func TestUntranslatedTitlesFallBackToEnglish(t *testing.T) {
 	ctx := context.Background()
@@ -180,8 +180,8 @@ func TestUntranslatedTitlesFallBackToEnglish(t *testing.T) {
 			for i, id := range itemIDs(page.Items) {
 				byID[id] = page.Items[i]
 			}
-			if it := byID[12971]; it.Title != "Dragon Ball" || it.OriginalTitle != "ドラゴンボール" || it.Overview != "Goku." {
-				t.Errorf("untranslated row = %q / %q / %q, want the English name and overview, original_title untouched", it.Title, it.OriginalTitle, it.Overview)
+			if it := byID[12971]; it.Title != "Dragon Ball" || it.OriginalTitle != "ドラゴンボール" || it.Overview != "" {
+				t.Errorf("untranslated row = %q / %q / %q, want only the English name, original_title and overview untouched", it.Title, it.OriginalTitle, it.Overview)
 			}
 			if it := byID[99]; it.Title != "今天是太阳雨" || it.Overview != "Türkçe özet." {
 				t.Errorf("row without an English name = %q / %q, want it unchanged", it.Title, it.Overview)

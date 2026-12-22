@@ -6,15 +6,25 @@ import {
   readRecentSearches,
   removeRecentSearch,
 } from './recentSearches'
+import { resetI18n, setLanguage } from '../i18n/core'
 
 beforeEach(() => localStorage.clear())
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  resetI18n()
+})
 
 describe('recentSearches', () => {
   it('TestRecentSearchesKeepsTheNewestFirstWithoutDuplicates', () => {
     addRecentSearch('Dune')
     addRecentSearch('Batman')
     expect(addRecentSearch('  dune ')).toEqual(['dune', 'Batman'])
+  })
+
+  it('treats a dotted capital I as the same letter in every language', async () => {
+    await setLanguage('en')
+    addRecentSearch('İstanbul')
+    expect(addRecentSearch('istanbul')).toEqual(['istanbul'])
   })
 
   it('TestRecentSearchesIsBounded', () => {

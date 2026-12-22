@@ -76,7 +76,7 @@ func TestFavoritesListMakesNoUpstreamCallsWhenTheCacheIsWarm(t *testing.T) {
 		if i%3 == 0 {
 			mediaType = "serie"
 		}
-		h.mediaCache().upsert(cacheItem(i, mediaType, fmt.Sprintf("Film %d", i), "2020", 7.0, 28))
+		h.mediaCache().upsert(cacheRow{cacheItem(i, mediaType, fmt.Sprintf("Film %d", i), "2020", 7.0, 28), "tr"})
 	}
 	before := fake.totalCalls()
 
@@ -264,7 +264,7 @@ func TestFavoritesCountsAreReportedPerType(t *testing.T) {
 			mediaType = "serie"
 			ids = []int{18}
 		}
-		h.mediaCache().upsert(cacheItem(i, mediaType, fmt.Sprintf("Başlık %d", i), "2020", 7.0, ids...))
+		h.mediaCache().upsert(cacheRow{cacheItem(i, mediaType, fmt.Sprintf("Başlık %d", i), "2020", 7.0, ids...), "tr"})
 	}
 
 	rec := doGet(h.ListFavorites, "/api/favorites", withUser(&user))
@@ -326,7 +326,7 @@ func TestFavoritesSorting(t *testing.T) {
 		if id%3 == 0 {
 			mt = "serie"
 		}
-		h.mediaCache().upsert(cacheItem(id, mt, d.title, d.year, d.vote, 28))
+		h.mediaCache().upsert(cacheRow{cacheItem(id, mt, d.title, d.year, d.vote, 28), "tr"})
 	}
 
 	m1, m2, m3 := mediaID(1, "movie"), mediaID(2, "movie"), mediaID(3, "serie")

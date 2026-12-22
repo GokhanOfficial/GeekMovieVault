@@ -643,7 +643,7 @@ func TestSimilarUsesThePersistentCacheInsteadOfUpstream(t *testing.T) {
 	id := catalog.ID{Type: catalog.TypeMovie, TMDBID: 7}
 
 	// Warm the cache the way a previous home/browse request would have.
-	h.mediaCache().upsert(cacheItem(7, "movie", "Önbellekten", "2020", 8.0, 18))
+	h.mediaCache().upsert(cacheRow{cacheItem(7, "movie", "Önbellekten", "2020", 8.0, 18), "tr"})
 
 	rec := doGet(h.Similar, "/api/media/media/"+id.String()+"/similar?type=movie",
 		withPathValue("mediaID", id.String()))

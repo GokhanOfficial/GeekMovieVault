@@ -276,11 +276,11 @@ func TestGenreResolvesTheUpstreamIDFromTheDatabaseTable(t *testing.T) {
 func TestGenreCachesTheDictionaryRead(t *testing.T) {
 	h, _ := newTestHandler(t)
 
-	first := h.genres()
+	first := h.genres(t.Context())
 	if first.source != "database" {
 		t.Fatalf("first load source = %q", first.source)
 	}
-	if second := h.genres(); first != second {
+	if second := h.genres(t.Context()); first != second {
 		t.Error("the genres snapshot is re-read on every call; the 60s cache is not working")
 	}
 }
@@ -302,7 +302,7 @@ func TestGenresStampedeCollapsesToASingleQuery(t *testing.T) {
 	// Load once so the snapshot is warm, then expire it the way a TTL boundary
 	// does. The hook is armed only now: holding the first query would run into the
 	// handler's own load timeout rather than the stampede.
-	if snap := h.genres(); snap.source != "database" {
+	if snap := h.genres(t.Context()); snap.source != "database" {
 		t.Fatalf("first load source = %q", snap.source)
 	}
 	h.genreMu.Lock()
@@ -332,7 +332,7 @@ func TestGenresStampedeCollapsesToASingleQuery(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			snapshots[i] = h.genres()
+			snapshots[i] = h.genres(t.Context())
 		}()
 	}
 	close(start)

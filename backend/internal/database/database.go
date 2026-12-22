@@ -52,7 +52,7 @@ func buildDSN(dbPath string) string {
 	q.Set("_txlock", "immediate")
 	q.Set("_synchronous", "NORMAL")
 	// Per-connection, applied by the driver to every pooled connection. Without
-	// it a DELETE from media_cache can leave a favourite pointing at nothing.
+	// it deleting a user can leave orphaned favourites.
 	q.Set("_foreign_keys", "ON")
 
 	u := url.URL{Scheme: "file", Path: dbPath, OmitHost: true, RawQuery: q.Encode()}

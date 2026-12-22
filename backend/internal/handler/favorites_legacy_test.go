@@ -203,6 +203,8 @@ func TestStoredInsecureArtworkIsServedOverHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Exercise stored artwork even when the viewer cache misses.
+	h.Catalog = nil
 	for name, rec := range map[string]string{
 		"favorites": doGet(h.ListFavorites, "/api/favorites", withUser(&user)).Body.String(),
 		"continue":  doGet(h.GetContinueWatching, "/api/user/continue-watching", withUser(&user)).Body.String(),
@@ -216,7 +218,7 @@ func TestStoredInsecureArtworkIsServedOverHTTPS(t *testing.T) {
 		}
 	}
 
-	h.cacheMedia(catalog.MediaItem{ID: "tmdb:movie:9", Type: catalog.TypeMovie, Title: "D", Poster: insecure, Backdrop: "//image.tmdb.org/t/p/w500/a.jpg"})
+	h.cacheMedia(t.Context(), catalog.MediaItem{ID: "tmdb:movie:9", Type: catalog.TypeMovie, Title: "D", Poster: insecure, Backdrop: "//image.tmdb.org/t/p/w500/a.jpg"})
 	drainCacheWrites(t, h)
 	var row struct{ Poster, Backdrop string }
 	if err := h.DB.Get(&row, "SELECT poster, backdrop FROM media_cache WHERE media_id = 'tmdb:movie:9'"); err != nil {

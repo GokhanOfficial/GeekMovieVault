@@ -79,7 +79,7 @@ func (h *Handler) adoptLegacyFavorite(ctx context.Context, fav legacyFavorite) e
 		}
 		if found {
 			target, _ = catalog.ParseID(item.ID)
-			h.cacheMedia(item)
+			h.cacheMedia(ctx, item)
 		}
 		if err := h.storeAlias(ctx, key, target, found); err != nil {
 			return err

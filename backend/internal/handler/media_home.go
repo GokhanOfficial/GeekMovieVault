@@ -110,7 +110,7 @@ type homeSectionDef struct {
 func homeSectionDefs(h *Handler) []homeSectionDef {
 	genreShelf := func(genreKey string) func(context.Context) ([]catalog.MediaItem, error) {
 		return func(ctx context.Context) ([]catalog.MediaItem, error) {
-			g, ok := h.genreByKey(genreKey)
+			g, ok := h.genreByKey(ctx, genreKey)
 			if !ok || g.MovieID == 0 {
 				return nil, nil
 			}
@@ -211,13 +211,17 @@ type homeCache struct {
 	flights  singleflight.Group
 }
 
-func (h *Handler) home() *homeCache {
+func (h *Handler) home(ctx context.Context) *homeCache {
 	h.homeMu.Lock()
 	defer h.homeMu.Unlock()
 	if h.homeState == nil {
-		h.homeState = &homeCache{sections: make(map[string]*homeSectionState)}
+		h.homeState = make(map[string]*homeCache)
 	}
-	return h.homeState
+	lang := catalog.LanguageOf(ctx)
+	if h.homeState[lang] == nil {
+		h.homeState[lang] = &homeCache{sections: make(map[string]*homeSectionState)}
+	}
+	return h.homeState[lang]
 }
 
 // staleSectionsLocked requires c.mu.
@@ -247,8 +251,8 @@ func (h *Handler) WarmHome() {
 }
 
 func (h *Handler) loadHome(ctx context.Context, defs []homeSectionDef) homeRefresh {
-	version := homeVersion + "-" + h.genres().version
-	hc := h.home()
+	version := homeVersion + "-" + h.genres(ctx).version
+	hc := h.home(ctx)
 	hc.mu.Lock()
 	if hc.version != version {
 		hc.version = version
@@ -278,7 +282,7 @@ func (h *Handler) loadHome(ctx context.Context, defs []homeSectionDef) homeRefre
 		if base == nil {
 			base = context.Background()
 		}
-		lookup, cancel := context.WithTimeout(base, homeBudget)
+		lookup, cancel := context.WithTimeout(catalog.WithLanguage(base, catalog.LanguageOf(ctx)), homeBudget)
 		defer cancel()
 		return hc.refresh(lookup, version, pending), nil
 	})
@@ -398,7 +402,7 @@ func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
 	defs := homeSectionDefs(h)
 	stats := h.loadHome(ctx, defs)
 	upstreamCalls, upstreamMs, failed := stats.calls, stats.ms, stats.failed
-	hc := h.home()
+	hc := h.home(ctx)
 
 	// Sections that were not refreshed keep their previous (possibly stale)
 	// contents; a section that never succeeded stays empty.
@@ -409,7 +413,9 @@ func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	payload := h.buildHomePayload(sections)
+	heroCtx, heroCalls := catalog.CountUpstream(ctx)
+	payload := h.buildHomePayload(heroCtx, sections)
+	upstreamCalls += heroCalls()
 
 	// Addon shelves are a SEPARATE step with their own sub-budget, and they report
 	// their cost back so the metrics below stay honest.
@@ -459,7 +465,7 @@ func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
 }
 
 // buildHomePayload assembles the response body from the cached sections.
-func (h *Handler) buildHomePayload(sections map[string][]catalog.MediaItem) map[string]any {
+func (h *Handler) buildHomePayload(ctx context.Context, sections map[string][]catalog.MediaItem) map[string]any {
 	payload := map[string]any{
 		// --- legacy contract: nine keys, unchanged names ---
 		secLatestMovies:    orEmpty(sections[secLatestMovies]),
@@ -475,13 +481,13 @@ func (h *Handler) buildHomePayload(sections map[string][]catalog.MediaItem) map[
 
 	topRated := h.deriveTopRated(sections)
 	payload["top_rated"] = topRated
-	payload["hero"] = h.deriveHero(sections)
-	payload["genres"] = h.visibleGenres()
-	payload["shelves"] = h.buildShelves(sections, topRated)
+	payload["hero"] = h.deriveHero(ctx, sections)
+	payload["genres"] = h.visibleGenres(ctx)
+	payload["shelves"] = h.buildShelves(ctx, sections, topRated)
 
 	// Warm the persistent metadata cache for the hero + top rated items so a
 	// later /similar or favourites view can render without upstream.
-	h.cacheMedia(pickSeedItems(sections, 12)...)
+	h.cacheMedia(ctx, pickSeedItems(sections, 12)...)
 
 	return payload
 }
@@ -570,11 +576,11 @@ func heroRating(it catalog.MediaItem) float64 {
 // an overview, then a readable title, then freshness, then enough votes. They are
 // preferences and not filters, so a thin day still has a banner; only the backdrop
 // is a hard requirement.
-func heroFitness(it catalog.MediaItem, latest bool) int {
+func heroFitness(ctx context.Context, it catalog.MediaItem, latest bool) int {
 	n := 0
 	for _, ok := range []bool{
 		strings.TrimSpace(it.Overview) != "",
-		it.Title != "" && !catalog.LacksLatin(it.Title),
+		it.Title != "" && !catalog.UnreadableTitle(ctx, it.Title),
 		latest,
 		it.VoteCount >= heroMinVotes,
 	} {
@@ -588,7 +594,7 @@ func heroFitness(it catalog.MediaItem, latest bool) int {
 
 // deriveHero picks the banner item. The newest films and series come first; the
 // other shelves only step in when none of those can fill the banner.
-func (h *Handler) deriveHero(sections map[string][]catalog.MediaItem) any {
+func (h *Handler) deriveHero(ctx context.Context, sections map[string][]catalog.MediaItem) any {
 	// A fixed order, and the first of equals wins, so identical sections always
 	// give the same banner. latest_episodes is left out: its rows describe an
 	// episode, not a title.
@@ -604,7 +610,7 @@ func (h *Handler) deriveHero(sections map[string][]catalog.MediaItem) any {
 			if it.Backdrop == "" {
 				continue
 			}
-			fitness := heroFitness(it, i < 2)
+			fitness := heroFitness(ctx, it, i < 2)
 			rating, bestRating := heroRating(it), heroRating(best)
 			// Without vote counts (unknown, not zero) every weighted rating is the
 			// prior, and the plain average is all there is to compare.
@@ -618,6 +624,15 @@ func (h *Handler) deriveHero(sections map[string][]catalog.MediaItem) any {
 	if bestFitness < 0 {
 		return nil
 	}
+	if strings.TrimSpace(best.Overview) == "" && catalog.LanguageOf(ctx) != "en" {
+		if lookup, ok := h.Catalog.(interface {
+			HeroOverview(context.Context, catalog.ID) string
+		}); ok {
+			if id, valid := catalog.ParseID(best.ID); valid {
+				best.Overview = lookup.HeroOverview(ctx, id)
+			}
+		}
+	}
 	return HeroOut{Item: best, Backdrop: best.Backdrop, Badge: "Öne Çıkan"}
 }
 
@@ -629,11 +644,11 @@ func (h *Handler) deriveHero(sections map[string][]catalog.MediaItem) any {
 // the items with the genre key returned nil for all five genre rows and the
 // empty-row filter below then silently deleted them from the page — a home page
 // with no genre shelves at all, and no error to explain it.
-func (h *Handler) buildShelves(sections map[string][]catalog.MediaItem, topRated []catalog.MediaItem) []Shelf {
+func (h *Handler) buildShelves(ctx context.Context, sections map[string][]catalog.MediaItem, topRated []catalog.MediaItem) []Shelf {
 	genreShelf := func(genreKey, sectionKey, variant, subtitle, mediaType string) Shelf {
 		return Shelf{
 			Key:      genreKey,
-			Title:    h.genreLabel(genreKey, genreKey),
+			Title:    h.genreLabel(ctx, genreKey, genreKey),
 			Subtitle: subtitle,
 			Variant:  variant,
 			Items:    orEmpty(sections[sectionKey]),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { makeHomeData, makeMediaItem, makeShelf } from '../../test/factories'
 import { pickHeroes } from './heroPicks'
+import { resetI18n, setLanguage } from '../../i18n/core'
 
 const item = (id: number, title: string, vote: number, extra = {}) =>
   makeMediaItem({ id: `tmdb:movie:${id}`, title, vote_average: vote, ...extra })
@@ -50,4 +51,13 @@ describe('pickHeroes', () => {
     const shelves = Array.from({ length: 9 }, (_, i) => makeShelf({ key: `s${i}`, items: [item(i + 1, `Film ${i}`, 8.137)] }))
     expect(pickHeroes(makeHomeData({ hero: null, shelves }))).toHaveLength(5)
   })
+})
+
+it('reads Cyrillic titles in Russian only', async () => {
+  const data = makeHomeData({ hero: null, shelves: [makeShelf({ items: [item(1, 'Брат', 8.137)] })] })
+  await setLanguage('en')
+  expect(pickHeroes(data, 2026)).toEqual([])
+  await setLanguage('ru')
+  expect(pickHeroes(data, 2026).map((pick) => pick.item.title)).toEqual(['Брат'])
+  resetI18n()
 })

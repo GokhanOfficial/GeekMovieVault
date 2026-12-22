@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Fragment, Suspense, useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
@@ -10,7 +10,7 @@ import AccountMenu from './AccountMenu'
 import BottomNav from './BottomNav'
 import Brand from './Brand'
 import SearchPalette from './SearchPalette'
-import { useT } from '../../i18n'
+import { useLanguage, useT } from '../../i18n'
 
 const HEADER_NAV = PRIMARY_NAV.filter((item) => item.path !== '/search')
 
@@ -23,6 +23,7 @@ export default function AppLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const t = useT()
+  const language = useLanguage()
   // Once the viewer is signed in and approved; the server decides if a sync is due.
   useTouchIntegrations(user && !user.pending_approval ? 'app' : null)
   const navigationType = useNavigationType()
@@ -146,7 +147,12 @@ export default function AppLayout() {
 
       <main id="main" className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
         <Suspense fallback={<div className="page py-12 text-muted-foreground" role="status">{t('common.loadingEllipsis')}</div>}>
-          <Outlet />
+          {/* A page fetched in the old language is mounted again: a slow dictionary or
+              a rolled-back save can switch after the viewer has left the settings.
+              The settings page itself stays, so the picker keeps focus. */}
+          <Fragment key={location.pathname === '/settings' ? 'settings' : language}>
+            <Outlet />
+          </Fragment>
         </Suspense>
       </main>
 
