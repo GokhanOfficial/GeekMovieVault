@@ -176,6 +176,8 @@ const NOT_A_GROUP =
 const FILE_EXTENSION = /\.(?:srt|vtt|ass|ssa|sub|smi|mkv|mp4|avi)$/
 /** What subtitle sites append after the release: "….x264-GROUP.HI.en". */
 const TRAILING_TAG = /[\s.]([a-z]{2,8})$/
+/** A corrected version of the same release: "… [GROUP] v2". */
+const REVISION = /[\s.]v\d$/
 const TAGS = new Set(['hi', 'sdh', 'cc', 'forced', 'turkish', 'english'])
 
 const plainText = (name: string) => name.toLowerCase().replace(/_/g, ' ').trim()
@@ -199,6 +201,7 @@ export function parseRelease(name: string): Release {
   for (let tag = TRAILING_TAG.exec(text); tag && (TAGS.has(tag[1]) || LANGUAGE_IDS[tag[1]]); tag = TRAILING_TAG.exec(text)) {
     text = text.slice(0, tag.index)
   }
+  text = text.replace(REVISION, '')
   for (const [pattern, joined] of COMPOUNDS) text = text.replace(pattern, joined)
   for (const { pattern } of EPISODE_MARKERS) text = text.replace(pattern, ' ')
   text = text.trim()
@@ -355,6 +358,8 @@ export function chooseSubtitle(input: SubtitleInput): string | null {
     return best(externalIn(lang), (track) => releaseSimilarity(reference, track.release))
   }
 
+  /** Signs in the picked language: only when the defaults have nothing either. */
+  let signs: string | null = null
   if (saved) {
     const embedded = saved.kind === 'embedded'
     const name = embedded ? playing.name : saved.release || saved.name
@@ -366,8 +371,8 @@ export function chooseSubtitle(input: SubtitleInput): string | null {
     if (!settled) return null
     const external = closestRelease(saved.lang, name)
     if (external && (special || !external.release.special)) return external.id
-    if (own) return embeddedKey(own)
-    if (external) return external.id
+    if (ownFits) return embeddedKey(own)
+    signs = own ? embeddedKey(own) : (external?.id ?? null)
   }
 
   const languages = wanted(input.defaults)
@@ -387,7 +392,7 @@ export function chooseSubtitle(input: SubtitleInput): string | null {
     if (own) return embeddedKey(own)
     if (external) return external.id
   }
-  return null
+  return signs
 }
 
 /** What to remember about a track the viewer picked. */
