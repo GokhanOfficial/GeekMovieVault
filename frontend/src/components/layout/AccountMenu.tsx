@@ -3,12 +3,14 @@ import { Link, useLocation } from 'react-router-dom'
 import { LogOut } from 'lucide-react'
 import type { User } from '../../api/auth'
 import { accountItemsFor } from '../../lib/nav'
+import { upper, useT } from '../../i18n'
 
 export default function AccountMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const location = useLocation()
+  const t = useT()
   const name = user.display_name || user.username
 
   useEffect(() => setOpen(false), [location.pathname])
@@ -39,10 +41,10 @@ export default function AccountMenu({ user, onLogout }: { user: User; onLogout: 
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls="account-menu"
-        aria-label={`Hesap menüsü: ${name}`}
+        aria-label={t('nav.accountMenu', { name })}
         className="flex h-11 w-11 items-center justify-center rounded-full bg-background/60 font-display text-xl font-bold shadow-[inset_0_0_0_1px_hsl(var(--foreground)/0.14)] backdrop-blur-md transition-colors hover:bg-background/80"
       >
-        {name.charAt(0).toLocaleUpperCase('tr-TR')}
+        {upper(name.charAt(0))}
       </button>
 
       {open && (
@@ -51,7 +53,7 @@ export default function AccountMenu({ user, onLogout }: { user: User; onLogout: 
           className="absolute right-0 top-full mt-2 w-60 animate-fade-in rounded-lg bg-popover p-2 shadow-panel"
         >
           <p className="truncate px-3 pb-2 pt-1.5 text-sm text-muted-foreground">{name}</p>
-          <nav aria-label="Hesap" className="flex flex-col">
+          <nav aria-label={t('nav.account')} className="flex flex-col">
             {accountItemsFor(Boolean(user.is_admin)).map((item) => {
               const Icon = item.icon
               return (
@@ -71,7 +73,7 @@ export default function AccountMenu({ user, onLogout }: { user: User; onLogout: 
               className="flex min-h-11 items-center gap-3 rounded-md px-3 text-left text-sm font-medium hover:bg-accent"
             >
               <LogOut className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Çıkış yap
+              {t('auth.logout')}
             </button>
           </nav>
         </div>

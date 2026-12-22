@@ -1,5 +1,6 @@
 import type { StreamSource } from '../api/media'
 import { parseSourceQuality } from './sourceQuality'
+import { t } from '../i18n/core'
 
 /**
  * The copy a source list renders.
@@ -27,13 +28,12 @@ export interface EmptySourceSummary {
  * instead of vague.
  */
 export function emptySourcesMessage(data: EmptySourceSummary | null): string {
-  if (!data) return 'Bu başlık için kaynak bulunamadı.'
-  if (!data.partial) return 'Bu başlık için kaynak bulunamadı.'
+  if (!data?.partial) return t('sources.notFound')
   const missing = data.missing_providers ?? []
   if (missing.length === 0) {
-    return 'Sağlayıcılar zamanında yanıt vermedi. Tekrar dene.'
+    return t('sources.timedOut')
   }
-  return `Sağlayıcılar zamanında yanıt vermedi (${missing.join(', ')}). Tekrar dene.`
+  return t('sources.timedOutNamed', { providers: missing.join(', ') })
 }
 
 /**
@@ -47,8 +47,8 @@ export function emptySourcesMessage(data: EmptySourceSummary | null): string {
 export function partialSourcesMessage(data: EmptySourceSummary): string {
   const missing = data.missing_providers ?? []
   return missing.length > 0
-    ? `Bazı sağlayıcılar zamanında yanıt vermedi (${missing.join(', ')}). Tekrar deneyerek daha fazla kaynak bulabilirsin.`
-    : 'Bazı sağlayıcılar zamanında yanıt vermedi. Tekrar deneyerek daha fazla kaynak bulabilirsin.'
+    ? t('sources.partialNamed', { providers: missing.join(', ') })
+    : t('sources.partial')
 }
 
 /**

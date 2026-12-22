@@ -1,4 +1,5 @@
 import type { BrowseOut } from '../api/media'
+import { t } from '../i18n/core'
 
 /**
  * What a browse response actually promises, as opposed to what was asked for.
@@ -56,7 +57,7 @@ export function readBrowse(
   const appliedType = data.applied_filters?.type
   const substituted =
     typeof appliedType === 'string' && appliedType !== requestedType
-      ? `Sunucu "${requestedType || 'tüm türler'}" yerine "${appliedType || 'tüm türler'}" türünü uyguladı.`
+      ? typeSubstitutedNotice(requestedType, appliedType)
       : ''
   return {
     totalExact: data.total_exact === true,
@@ -86,7 +87,12 @@ export function mergePagedBrowse(first: BrowseReading, next: BrowseReading): Bro
   }
 }
 
-const COUNT = new Intl.NumberFormat('tr-TR')
+function typeSubstitutedNotice(requested: string, applied: string): string {
+  return t('browse.typeSubstituted', {
+    requested: requested || t('browse.allTypes'),
+    applied: applied || t('browse.allTypes'),
+  })
+}
 
 /** The catalogue stops counting here; a larger total means "at least this many". */
 const COUNT_CEILING = 20_000
@@ -101,9 +107,11 @@ const COUNT_CEILING = 20_000
  */
 export function resultCountLabel(reading: BrowseReading): string {
   if (reading.total != null) {
-    return reading.total > COUNT_CEILING ? `${COUNT.format(COUNT_CEILING)}+ sonuç` : `${COUNT.format(reading.total)} sonuç`
+    return reading.total > COUNT_CEILING
+      ? t('browse.resultsOver', { count: COUNT_CEILING })
+      : t('browse.results', { count: reading.total })
   }
-  return `${COUNT.format(reading.loaded)} sonuç yüklendi`
+  return t('browse.resultsLoaded', { count: reading.loaded })
 }
 
 /**
@@ -125,11 +133,11 @@ export function resultCountLabel(reading: BrowseReading): string {
 export function appliedFilterNotice(data: BrowseOut, requested: { limit: number; type: string }): string {
   const appliedLimit = data.applied_filters?.limit
   if (typeof appliedLimit === 'number' && appliedLimit !== requested.limit) {
-    return `Sunucu sayfa boyutunu ${requested.limit} yerine ${appliedLimit} olarak uyguladı.`
+    return t('browse.limitChanged', { requested: requested.limit, applied: appliedLimit })
   }
   const appliedType = data.applied_filters?.type
   if (typeof appliedType === 'string' && appliedType !== requested.type) {
-    return `Sunucu "${requested.type || 'tüm türler'}" yerine "${appliedType || 'tüm türler'}" türünü uyguladı.`
+    return typeSubstitutedNotice(requested.type, appliedType)
   }
   return ''
 }

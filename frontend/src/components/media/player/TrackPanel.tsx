@@ -8,6 +8,7 @@ import {
   type HlsSubtitleItem,
   type SubtitleLook,
 } from './tracks'
+import { useT } from '../../../i18n'
 
 interface TrackPanelProps {
   audioTracks: AudioTrackItem[]
@@ -46,13 +47,16 @@ export default function TrackPanel({
   onClose,
 }: TrackPanelProps) {
   const rootRef = useRef<HTMLDivElement>(null)
-  const groups = useMemo(() => groupSubtitles(embedded, external), [embedded, external])
+  const t = useT()
+  // `t` is not called here, but its identity changes with the language and the group names do too.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const groups = useMemo(() => groupSubtitles(embedded, external), [embedded, external, t])
   const activeGroup = groups.find((group) => group.choices.some((choice) => choice.key === selectedSubtitle))
   const [pickedGroup, setPickedGroup] = useState<string | null>(null)
   const group =
     groups.find((entry) => entry.id === pickedGroup) ??
     activeGroup ??
-    groups.find((entry) => entry.name === 'Türkçe') ??
+    groups.find((entry) => entry.id === 'tr') ??
     groups[0]
 
   // ArtPlayer listens for hotkeys on the document, so Space on a focused option

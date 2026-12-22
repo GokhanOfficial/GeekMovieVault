@@ -1,5 +1,6 @@
 import { Bookmark, Compass, Home, Search, Settings, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { translateDynamic, type MessageKey } from '../i18n'
 
 export interface NavItem {
   path: string
@@ -12,15 +13,26 @@ export interface NavItem {
  * a fifth destination. The header shows search as a field instead of a tab; the
  * bottom bar shows all four.
  */
+/** `label` is read on access, so it follows the language of the render reading it. */
+function item(path: string, key: MessageKey, icon: LucideIcon): NavItem {
+  return {
+    path,
+    icon,
+    get label() {
+      return translateDynamic(key) ?? key
+    },
+  }
+}
+
 export const PRIMARY_NAV: NavItem[] = [
-  { path: '/home', label: 'Anasayfa', icon: Home },
-  { path: '/search', label: 'Ara', icon: Search },
-  { path: '/discover', label: 'Keşfet', icon: Compass },
-  { path: '/library', label: 'Kütüphane', icon: Bookmark },
+  item('/home', 'nav.home', Home),
+  item('/search', 'nav.search', Search),
+  item('/discover', 'nav.discover', Compass),
+  item('/library', 'nav.library', Bookmark),
 ]
 
-export const SETTINGS_NAV: NavItem = { path: '/settings', label: 'Ayarlar', icon: SlidersHorizontal }
-export const ADMIN_NAV: NavItem = { path: '/admin', label: 'Yönetim', icon: Settings }
+export const SETTINGS_NAV: NavItem = item('/settings', 'nav.settings', SlidersHorizontal)
+export const ADMIN_NAV: NavItem = item('/admin', 'nav.admin', Settings)
 
 /** What the account menu offers; the panel is only listed for admins. */
 export function accountItemsFor(isAdmin: boolean): NavItem[] {

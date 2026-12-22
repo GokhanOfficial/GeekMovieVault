@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getStreamToken } from '../api/auth'
+import { useT } from '../i18n'
 
 /**
  * Lazy stream token.
@@ -14,8 +15,6 @@ import { getStreamToken } from '../api/auth'
  * The token is therefore fetched on the click, where the user gesture that
  * needs it is unambiguous, and a failure is reported instead of hidden.
  */
-const TOKEN_ERROR = 'Oynatıcı bağlantısı oluşturulamadı: sunucudan yetkilendirme kodu alınamadı. Tekrar dene.'
-
 export interface StreamTokenController {
   /**
    * Resolves with a usable token, rejecting when the request failed. Concurrent
@@ -36,7 +35,8 @@ export interface StreamTokenController {
  */
 export function useStreamToken(): StreamTokenController {
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
+  const t = useT()
   const controllerRef = useRef<AbortController | null>(null)
   const inFlightRef = useRef<Promise<string> | null>(null)
   const tokenRef = useRef<string | null>(null)
@@ -51,7 +51,7 @@ export function useStreamToken(): StreamTokenController {
     const running = inFlightRef.current
     if (running) return running
 
-    setError('')
+    setFailed(false)
     setPending(true)
     const controller = new AbortController()
     controllerRef.current = controller
@@ -64,7 +64,7 @@ export function useStreamToken(): StreamTokenController {
       .catch((err: unknown) => {
         if (!controller.signal.aborted) {
           console.error('Stream token alınamadı', err)
-          setError(TOKEN_ERROR)
+          setFailed(true)
         }
         throw err
       })
@@ -86,5 +86,5 @@ export function useStreamToken(): StreamTokenController {
     return request
   }, [])
 
-  return { getToken, pending, error }
+  return { getToken, pending, error: failed ? t('sources.tokenFailed') : '' }
 }

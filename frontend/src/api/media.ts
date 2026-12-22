@@ -1,15 +1,22 @@
 import api from './client'
+import { t } from '../i18n/core'
 
 /** The only media types the backend accepts; anything else is a 400. */
 export type MediaType = 'movie' | 'serie' | 'anime'
 
 export const MEDIA_TYPES: readonly MediaType[] = ['movie', 'serie', 'anime']
 
-/** Turkish type label, used in badges and screen-reader text. */
+/** Type label for badges and screen-reader text, in the current language. */
 export const MEDIA_TYPE_LABEL: Record<MediaType, string> = {
-  movie: 'Film',
-  serie: 'Dizi',
-  anime: 'Anime',
+  get movie() {
+    return t('media.type.movie')
+  },
+  get serie() {
+    return t('media.type.serie')
+  },
+  get anime() {
+    return t('media.type.anime')
+  },
 }
 
 export function toMediaType(value?: string | null): MediaType {
@@ -492,6 +499,8 @@ export interface SubtitleTrack {
   id: string
   lang: string
   srclang: string
+  /** The full release name; empty when unknown, absent from older servers. */
+  release?: string
   label: string
   source: string
   /** Same-origin signed `/api/stream/subtitle?...` URL, never the upstream addon URL. */

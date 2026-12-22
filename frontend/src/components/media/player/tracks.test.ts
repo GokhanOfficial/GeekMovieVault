@@ -46,6 +46,32 @@ describe('groupSubtitles', () => {
   })
 })
 
+describe('groupSubtitles by language id', () => {
+  const external = (id: string, lang: string, srclang: string, label: string): SubtitleTrack => ({
+    id, lang, srclang, label, source: 'x', url: `/${id}`,
+  })
+
+  it('TestGroupsMergeEverySpellingUnderSrclang', () => {
+    const groups = groupSubtitles(
+      [{ id: 0, name: 'x', label: 'Türkçe' }],
+      [external('a', 'turkish', 'tr', 'Türkçe · A'), external('b', '', 'und', 'Altyazı · B')],
+    )
+    expect(groups.map((group) => [group.id, group.name, group.choices.length])).toEqual([
+      ['tr', 'Türkçe', 2],
+      ['und', 'Bilinmeyen', 1],
+    ])
+  })
+
+  it('TestLanguageNamesStayAsTheyWere', () => {
+    const codes = ['tr', 'en', 'de', 'fr', 'es', 'ja', 'ko', 'ru', 'it', 'ar', 'pt']
+    const groups = groupSubtitles([], codes.map((code) => external(code, code, code, 'x')))
+    expect(Object.fromEntries(groups.map((group) => [group.id, group.name]))).toEqual({
+      tr: 'Türkçe', en: 'İngilizce', de: 'Almanca', fr: 'Fransızca', es: 'İspanyolca', ja: 'Japonca',
+      ko: 'Korece', ru: 'Rusça', it: 'İtalyanca', ar: 'Arapça', pt: 'Portekizce',
+    })
+  })
+})
+
 describe('subtitle look', () => {
   afterEach(() => {
     vi.restoreAllMocks()

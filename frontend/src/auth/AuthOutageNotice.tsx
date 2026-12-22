@@ -1,6 +1,7 @@
 import { useAuth } from './AuthContext'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
+import { useT } from '../i18n'
 
 /**
  * Shared notice for a session bootstrap outage.
@@ -13,6 +14,7 @@ import { cn } from '../lib/utils'
  */
 export default function AuthOutageNotice({ className }: { className?: string }) {
   const { bootstrapError, retryBootstrap, loading } = useAuth()
+  const t = useT()
   if (!bootstrapError) return null
 
   return (
@@ -30,11 +32,11 @@ export default function AuthOutageNotice({ className }: { className?: string }) 
         {bootstrapError.detail}
       </p>
       <p className="mt-1 text-sm text-muted-foreground">
-        Hata kodu: <strong>{bootstrapError.status ?? 'Bağlantı yok'}</strong>
-        {bootstrapError.retryAfter ? `, ${bootstrapError.retryAfter} saniye sonra tekrar dene` : ''}
+        {t('auth.outage.errorCode')} <strong>{bootstrapError.status ?? t('auth.outage.noConnection')}</strong>
+        {bootstrapError.retryAfter ? t('auth.outage.retryAfter', { count: bootstrapError.retryAfter }) : ''}
       </p>
       <Button variant="secondary" size="sm" onClick={retryBootstrap} disabled={loading} className="mt-4">
-        {loading ? 'Deneniyor...' : 'Tekrar dene'}
+        {loading ? t('auth.outage.retrying') : t('common.retry')}
       </Button>
     </div>
   )

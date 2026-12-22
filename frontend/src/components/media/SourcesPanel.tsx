@@ -257,7 +257,8 @@ interface FilterOption {
 
 /** What a provider's free-text language tag promises, as far as it says. */
 function languageKinds(lang: string): string[] {
-  const value = lang.toLocaleLowerCase('tr-TR')
+  // Provider text, matched with ASCII-only patterns: no UI locale involved.
+  const value = lang.toLowerCase()
   const kinds: string[] = []
   if (/dubla?j|dub\b/.test(value)) kinds.push('dub')
   if (/altyaz|sub\b/.test(value)) kinds.push('sub')

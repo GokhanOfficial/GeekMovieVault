@@ -1,5 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { t } from '../i18n/core'
+import { formatDate, formatDuration, formatRelativeTime } from '../i18n/format'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -25,21 +27,19 @@ export function formatDateTime(value?: string | null, fallback = '—'): string 
   const date = parseDateTime(value)
   if (!date) return fallback
 
-  return new Intl.DateTimeFormat('tr-TR', {
+  return formatDate(date, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(date)
+  })
 }
 
 /** Runtime in minutes → "2s 14dk" / "48dk". 0 minutes means "unknown". */
 export function formatRuntime(minutes?: number | null): string {
   if (!minutes || minutes <= 0) return ''
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  return h > 0 ? `${h}s ${m}dk` : `${m}dk`
+  return formatDuration(minutes)
 }
 
 /**
@@ -55,14 +55,13 @@ export function formatRuntime(minutes?: number | null): string {
  */
 export function formatRelative(value?: string | null, now: Date = new Date()): string {
   const date = parseDateTime(value)
-  if (!date) return 'hiç denenmedi'
+  if (!date) return t('common.neverTried')
 
   const seconds = Math.round((date.getTime() - now.getTime()) / 1000)
   const abs = Math.abs(seconds)
-  const format = new Intl.RelativeTimeFormat('tr-TR', { numeric: 'auto' })
 
-  if (abs < 60) return format.format(Math.round(seconds), 'second')
-  if (abs < 3600) return format.format(Math.round(seconds / 60), 'minute')
-  if (abs < 86_400) return format.format(Math.round(seconds / 3600), 'hour')
-  return format.format(Math.round(seconds / 86_400), 'day')
+  if (abs < 60) return formatRelativeTime(Math.round(seconds), 'second')
+  if (abs < 3600) return formatRelativeTime(Math.round(seconds / 60), 'minute')
+  if (abs < 86_400) return formatRelativeTime(Math.round(seconds / 3600), 'hour')
+  return formatRelativeTime(Math.round(seconds / 86_400), 'day')
 }

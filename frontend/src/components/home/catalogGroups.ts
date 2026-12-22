@@ -1,5 +1,6 @@
 import type { AddonCatalogMeta, Genre } from '../../api/media'
 import { foldName, stripEmoji } from './text'
+import { compare, t } from '../../i18n'
 
 /** The addon's own genre words that TMDB's dictionary spells differently. */
 const GENRE_WORDS = [
@@ -12,6 +13,8 @@ const LIST_WORDS =
   /(?:^| )(?:filmler|filmleri|diziler|dizileri|popüler|popular|öneri|trend|en yüksek|yeni|öne çıkan|featured|top(?= |$))/
 
 export interface CatalogGroup {
+  /** Stable, unlike the translated label. */
+  id: 'lists' | 'genres' | 'themes'
   label: string
   items: AddonCatalogMeta[]
 }
@@ -36,11 +39,12 @@ export function groupCatalogs(catalogs: AddonCatalogMeta[], genres: Genre[] = []
     else if (LIST_WORDS.test(name)) lists.push(cat)
     else themes.push(cat)
   }
-  const collator = new Intl.Collator('tr', { numeric: true })
-  const byName = (a: AddonCatalogMeta, b: AddonCatalogMeta) => collator.compare(stripEmoji(a.name), stripEmoji(b.name))
-  return [
-    { label: 'Listeler', items: lists },
-    { label: 'Türler', items: kinds.sort(byName) },
-    { label: 'Temalar', items: themes.sort(byName) },
-  ].filter((group) => group.items.length > 0)
+  const byName = (a: AddonCatalogMeta, b: AddonCatalogMeta) =>
+    compare(stripEmoji(a.name), stripEmoji(b.name), { numeric: true })
+  const groups: CatalogGroup[] = [
+    { id: 'lists', label: t('home.catalogGroup.lists'), items: lists },
+    { id: 'genres', label: t('home.catalogGroup.genres'), items: kinds.sort(byName) },
+    { id: 'themes', label: t('home.catalogGroup.themes'), items: themes.sort(byName) },
+  ]
+  return groups.filter((group) => group.items.length > 0)
 }

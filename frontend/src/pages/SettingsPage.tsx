@@ -31,6 +31,7 @@ import { Button } from '../components/ui/button'
 import { Skeleton } from '../components/ui/skeleton'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { describeError } from '../lib/apiError'
+import { serverText } from '../i18n'
 import { parseDateTime } from '../lib/utils'
 
 export const oauthRedirect = {
@@ -241,7 +242,7 @@ export default function SettingsPage() {
         ...prev,
         [providerParam]: {
           kind: 'err',
-          text: reasonParam ? `Bağlantı kurulamadı: ${reasonParam}` : 'Bağlantı kurulamadı.',
+          text: reasonParam ? `Bağlantı kurulamadı: ${serverText(reasonParam, searchParams.get('reason_code') ?? reasonParam)}` : 'Bağlantı kurulamadı.',
         },
       }))
       setSetupOpen((prev) => ({ ...prev, [providerParam]: true }))
@@ -533,7 +534,7 @@ export default function SettingsPage() {
           ...prev,
           [provider]: {
             kind: 'err',
-            text: resp.message || 'Henüz onaylanmadı. Tarayıcıda kodu onayladıktan sonra tekrar doğrula.',
+            text: (resp.message && serverText(resp.message)) || 'Henüz onaylanmadı. Tarayıcıda kodu onayladıktan sonra tekrar doğrula.',
           },
         }))
       } else if (resp.status === 'expired' || resp.status === 'denied') {
@@ -542,7 +543,7 @@ export default function SettingsPage() {
           ...prev,
           [provider]: {
             kind: 'err',
-            text: resp.message || 'Yetkilendirme tamamlanamadı. Yeni kod oluşturup tekrar dene.',
+            text: (resp.message && serverText(resp.message)) || 'Yetkilendirme tamamlanamadı. Yeni kod oluşturup tekrar dene.',
           },
         }))
       } else {

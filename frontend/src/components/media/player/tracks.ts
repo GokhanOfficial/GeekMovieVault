@@ -1,4 +1,6 @@
 import type { SubtitleTrack } from '../../../api/media'
+import { compare, languageDisplayName } from '../../../i18n/format'
+import { t } from '../../../i18n/core'
 
 export interface AudioTrackItem {
   id: number
@@ -13,37 +15,48 @@ export interface HlsSubtitleItem {
   label?: string
 }
 
-export const LANGUAGE_LABELS: Record<string, string> = {
-  tr: 'Türkçe',
-  tur: 'Türkçe',
-  en: 'İngilizce',
-  eng: 'İngilizce',
-  de: 'Almanca',
-  deu: 'Almanca',
-  ger: 'Almanca',
-  fr: 'Fransızca',
-  fra: 'Fransızca',
-  fre: 'Fransızca',
-  es: 'İspanyolca',
-  spa: 'İspanyolca',
-  ja: 'Japonca',
-  jpn: 'Japonca',
-  ko: 'Korece',
-  kor: 'Korece',
-  ru: 'Rusça',
-  rus: 'Rusça',
-  it: 'İtalyanca',
-  ita: 'İtalyanca',
-  ar: 'Arapça',
-  ara: 'Arapça',
-  pt: 'Portekizce',
-  por: 'Portekizce',
-  und: 'Bilinmeyen',
+/** Every spelling of a language a stream or addon uses, to the id subtitles are grouped by. */
+const LANGUAGE_IDS: Record<string, string> = {
+  tr: 'tr', tur: 'tr',
+  en: 'en', eng: 'en',
+  de: 'de', deu: 'de', ger: 'de',
+  fr: 'fr', fra: 'fr', fre: 'fr',
+  es: 'es', spa: 'es',
+  ja: 'ja', jpn: 'ja',
+  ko: 'ko', kor: 'ko',
+  ru: 'ru', rus: 'ru',
+  it: 'it', ita: 'it',
+  ar: 'ar', ara: 'ar',
+  pt: 'pt', por: 'pt',
+  und: 'und',
+}
+
+const codeOf = (lang?: string) => (lang ?? '').trim().toLowerCase()
+
+function nameOfId(id: string): string {
+  if (id === 'und') return t('player.unknownLanguage')
+  return languageDisplayName(id) ?? id.toUpperCase()
 }
 
 export function languageName(lang?: string): string {
-  const raw = (lang ?? '').trim().toLowerCase()
-  return LANGUAGE_LABELS[raw] ?? (raw ? raw.toUpperCase() : '')
+  const raw = codeOf(lang)
+  const id = LANGUAGE_IDS[raw]
+  return id ? nameOfId(id) : raw.toUpperCase()
+}
+
+/** Loose comparison for language names written by different sources. */
+const foldLanguage = (value: string) => value.toLocaleLowerCase('tr').replace(/ı/g, 'i')
+
+function intlName(locale: string, id: string): string {
+  return id === 'und' ? '' : (new Intl.DisplayNames([locale], { type: 'language' }).of(id) ?? '')
+}
+
+/** A stream that names a language in words but gives no usable code. */
+function idFromName(name: string): string | undefined {
+  const wanted = foldLanguage(name)
+  return [...new Set(Object.values(LANGUAGE_IDS))].find((id) =>
+    [nameOfId(id), intlName('tr', id), intlName(id, id)].some((known) => foldLanguage(known) === wanted),
+  )
 }
 
 export function formatTrackLabel(
@@ -79,51 +92,58 @@ export interface SubtitleGroup {
  * apart (it has to match the cut being watched), so it leads and the rest
  * becomes the second line.
  */
-function describe(label: string, language: string): Pick<SubtitleChoice, 'label' | 'detail'> {
+function describe(label: string, group: SubtitleGroup): Pick<SubtitleChoice, 'label' | 'detail'> {
   const parts = label
     .split(' · ')
     .map((part) => part.trim().replace(/^\[(.+)\]$/, '$1'))
     .filter(Boolean)
-  const fold = (value: string) => value.toLocaleLowerCase('tr')
-  if (parts.length > 1 && fold(parts[0]) === fold(language)) parts.shift()
+  // The server writes the leading language name in Turkish, whatever the UI shows.
+  const leading = [group.name, LANGUAGE_IDS[group.id] ? intlName('tr', group.id) : '']
+  if (parts.length > 1 && leading.some((name) => foldLanguage(name) === foldLanguage(parts[0]))) parts.shift()
   const main = parts.pop() ?? label
   return parts.length > 0 ? { label: main, detail: parts.join(', ') } : { label: main }
 }
 
 /**
- * One group per language: Turkish, English, then the rest by name. Inside a
- * group the film's own tracks come first (they are timed to this exact cut),
- * then the addons' in the server's order.
+ * One group per language id: Turkish, English, then the rest by name. A language
+ * with no known id is grouped by its displayed name. Inside a group the film's
+ * own tracks come first (they are timed to this exact cut), then the addons' in
+ * the server's order.
  */
 export function groupSubtitles(embedded: HlsSubtitleItem[], external: SubtitleTrack[]): SubtitleGroup[] {
   const byLanguage = new Map<string, SubtitleGroup>()
-  const groupFor = (name: string) => {
-    let group = byLanguage.get(name)
+  const groupFor = (id: string, name: string) => {
+    let group = byLanguage.get(id)
     if (!group) {
-      group = { id: name, name, choices: [] }
-      byLanguage.set(name, group)
+      group = { id, name, choices: [] }
+      byLanguage.set(id, group)
     }
     return group
   }
 
   for (const track of embedded) {
-    const code = (track.lang ?? '').trim().toLowerCase()
-    // An unmapped code ("st") reads worse than the stream's own label ("Sesotho").
-    const name = LANGUAGE_LABELS[code] ?? (track.label?.trim() || languageName(code) || 'Diğer')
+    const code = codeOf(track.lang)
     const label = track.label?.trim()
-    groupFor(name).choices.push({
+    // An unmapped code ("st") reads worse than the stream's own label ("Sesotho").
+    const own = label || code.toUpperCase() || 'Diğer'
+    const id = LANGUAGE_IDS[code] ?? idFromName(own)
+    const group = id ? groupFor(id, nameOfId(id)) : groupFor(own, own)
+    group.choices.push({
       key: `hls:${track.id}`,
       label: 'Filmin kendi altyazısı',
-      detail: label && label.toLocaleLowerCase('tr') !== name.toLocaleLowerCase('tr') ? label : undefined,
+      detail: label && foldLanguage(label) !== foldLanguage(group.name) ? label : undefined,
     })
   }
   for (const track of external) {
-    const name = languageName(track.lang || track.srclang) || 'Diğer'
-    groupFor(name).choices.push({ key: track.id, ...describe(track.label, name) })
+    // `srclang` is the server's language id; the addon's raw tag only backs it up.
+    const id = LANGUAGE_IDS[codeOf(track.srclang)] ?? LANGUAGE_IDS[codeOf(track.lang)]
+    const own = codeOf(track.lang || track.srclang).toUpperCase() || 'Diğer'
+    const group = id ? groupFor(id, nameOfId(id)) : groupFor(own, own)
+    group.choices.push({ key: track.id, ...describe(track.label, group) })
   }
 
-  const rank = (name: string) => (name === 'Türkçe' ? 0 : name === 'İngilizce' ? 1 : 2)
-  return [...byLanguage.values()].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'tr'))
+  const rank = (id: string) => (id === 'tr' ? 0 : id === 'en' ? 1 : 2)
+  return [...byLanguage.values()].sort((a, b) => rank(a.id) - rank(b.id) || compare(a.name, b.name))
 }
 
 export type SubtitleSize = 'small' | 'medium' | 'large' | 'huge'

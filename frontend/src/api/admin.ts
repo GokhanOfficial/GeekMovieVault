@@ -1,4 +1,6 @@
 import api from './client'
+import { t } from '../i18n/core'
+import { serverText } from '../i18n/errors'
 
 export interface AdminUserMetric {
   id: number
@@ -72,6 +74,8 @@ export interface ManifestProvider {
   formats: string[]
   loaded: boolean
   load_error: string
+  /** Stable id of `load_error`; absent from older servers. */
+  load_error_code?: string
   /**
    * The digest of the bytes the sidecar last ran, empty until it has reported one.
    *
@@ -133,6 +137,7 @@ export interface Manifest {
   last_ok_at: string | null
   next_check_at: string | null
   last_error: string
+  last_error_code?: string
   providers: ManifestProvider[]
   catalogs: ManifestCatalog[]
 }
@@ -161,6 +166,8 @@ export interface ManifestSyncResult {
   providers: ManifestProvider[]
   catalogs: ManifestCatalog[]
   error?: string
+  /** Stable id of `error`. */
+  code?: string
 }
 
 /**
@@ -275,10 +282,10 @@ export async function syncManifest(id: string): Promise<ManifestSyncResult> {
     // writes on success (the handler sets `error` only on failure). An empty string
     // in an unusable envelope cannot occur, so testing usability second is safe.
     error: typeof envelope.error === 'string' && envelope.error
-      ? envelope.error
+      ? serverText(envelope.error, envelope.code)
       : usable
         ? undefined
-        : 'Sunucudan beklenmeyen bir yanıt geldi',
+        : t('admin.unexpectedResponse'),
   }
 }
 

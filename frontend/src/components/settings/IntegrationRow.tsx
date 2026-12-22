@@ -9,6 +9,7 @@ import { PROVIDER_META, type ProviderFormState } from './integrations'
 import { OwnAppSection } from './OwnAppSection'
 import { Switch } from './Switch'
 import { SyncStatusCard } from './SyncStatusCard'
+import { serverText, useT } from '../../i18n'
 
 export interface IntegrationRowProps {
   provider: IntegrationProvider
@@ -98,6 +99,7 @@ function statusSentence(status: IntegrationStatus): React.ReactNode {
 
 export function IntegrationRow(props: IntegrationRowProps) {
   const { provider, status, message, busy, setupOpen, syncing, cooldown } = props
+  useT() // re-render when the server's messages change language
   const meta = PROVIDER_META[provider]
   const isOAuth = provider !== 'mdblist'
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -179,7 +181,7 @@ export function IntegrationRow(props: IntegrationRowProps) {
       {/* Connected services show the error in the status card. */}
       {!status.connected && status.last_error && message?.kind !== 'err' && (
         <p role="note" className="mt-3 max-w-[60ch] text-sm text-destructive">
-          Son hata: {status.last_error}
+          Son hata: {serverText(status.last_error, status.last_error_code, status.last_error_params)}
         </p>
       )}
 

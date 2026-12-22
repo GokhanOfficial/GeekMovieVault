@@ -1,0 +1,15 @@
+export default {
+  home: 'Anasayfa',
+  search: 'Ara',
+  discover: 'Keşfet',
+  library: 'Kütüphane',
+  settings: 'Ayarlar',
+  admin: 'Yönetim',
+  homeLink: 'Movie Archive ana sayfa',
+  main: 'Ana gezinme',
+  bottom: 'Alt gezinme',
+  skipToContent: 'İçeriğe geç',
+  searchButton: 'Film, dizi, anime ara',
+  account: 'Hesap',
+  accountMenu: 'Hesap menüsü: {name}',
+} as const

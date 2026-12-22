@@ -7,6 +7,7 @@ import { Button } from '../ui/button'
 import { hostOf } from './format'
 import { ManifestCatalogs } from './ManifestCatalogs'
 import { ManifestProviders } from './ManifestProviders'
+import { serverText, useT } from '../../i18n'
 
 export interface ManifestSectionProps {
   manifest: Manifest
@@ -41,6 +42,7 @@ export function ManifestSection(props: ManifestSectionProps) {
   const [open, setOpen] = useState(false)
   const panelId = useId()
   const name = manifest.label || hostOf(manifest.url)
+  useT()
   const refused = manifest.providers.filter((p) => Boolean(p.load_error)).length
   const failing = manifest.consecutive_failures > 0 || Boolean(manifest.last_error)
 
@@ -136,7 +138,7 @@ export function ManifestSection(props: ManifestSectionProps) {
 
         {manifest.last_error && (
           <p className="-mt-2 max-w-[90ch] break-words pb-6 text-sm text-destructive" role="note">
-            {manifest.last_error}
+            {serverText(manifest.last_error, manifest.last_error_code)}
           </p>
         )}
 

@@ -7,6 +7,8 @@ export interface User {
   is_admin: boolean
   pending_approval?: boolean
   telegram_chat_id: string | null
+  /** Absent from a server that predates per-user preferences. */
+  ui_language?: string | null
   created_at: string
 }
 
