@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import VideoPlayer, { HLS_CONFIG, sanitizeVttText } from './VideoPlayer'
 import { registerLocale, resetI18n, setLanguage } from '../../i18n'
 import tr from '../../i18n/locales/tr'
+import type { TrackChoice } from '../../api/preferences'
+import type { TrackSetup } from './player/trackSession'
 
 interface FakeHlsInstance {
   config: Record<string, unknown> | undefined
@@ -922,5 +924,224 @@ describe('VideoPlayer language change', () => {
     act(() => art.controls.items.get('tracks')!.click!())
     panel = screen.getByRole('dialog', { name: '~Ses ve altyazı' })
     expect(within(panel).getByRole('button', { name: /^B/ })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('VideoPlayer opening tracks', () => {
+  afterEach(() => act(() => resetI18n()))
+
+  const AUDIO = [
+    { id: 0, name: 'English', lang: 'eng' },
+    { id: 1, name: 'Turkish', lang: 'tur' },
+  ]
+  const SUBTITLES = [
+    { id: 2, name: 'English', lang: 'eng' },
+    { id: 3, name: 'Turkish', lang: 'tur' },
+  ]
+  const external = (id: string, release: string) => ({
+    id, lang: 'tur', srclang: 'tr', release, label: `Türkçe · ${release}`, source: 'addon-1', url: `/${id}`,
+  })
+  const LIST = [external('disc', 'Some.Show.S01E02.1080p.BluRay-GRPB'), external('web', 'Some.Show.S01E02.10bit.WEBRip-GRPA')]
+  const onPick = vi.fn()
+  const setup = (patch: Partial<TrackSetup> = {}, choice: TrackChoice = {}): TrackSetup => ({
+    ready: true,
+    defaults: { audio: ['tr', 'en'], subtitle: ['tr', ''] },
+    choice,
+    playing: { name: '1080p', audioLang: '', season: 1, episode: 2 },
+    onPick,
+    ...patch,
+  })
+
+  beforeEach(() => {
+    onPick.mockClear()
+    vi.spyOn(HTMLVideoElement.prototype, 'canPlayType').mockReturnValue('')
+  })
+
+  /** What hls.js does: the manifest, then both lists, and its own default only when none was set. */
+  async function announce(audio = AUDIO, subtitles = SUBTITLES) {
+    const hls = mockState.hlsInstance!
+    await act(async () => {
+      hls.audioTrack = -1
+      hls.emit('hlsManifestParsed', { levels: [], audioTracks: audio, subtitleTracks: subtitles })
+      hls.subtitleTracks = subtitles
+      hls.emit('hlsSubtitleTracksUpdated', { subtitleTracks: subtitles })
+      if (audio.length > 0) {
+        hls.audioTracks = audio
+        hls.emit('hlsAudioTracksUpdated', { audioTracks: audio })
+        if (hls.audioTrack === -1) hls.audioTrack = 0
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 5))
+    })
+    return hls
+  }
+  const mounted = async () => {
+    await waitFor(() => expect(mockState.hlsInstance).not.toBeNull())
+    return mockState.artInstance!
+  }
+  const pressed = (region: string) =>
+    within(within(screen.getByRole('dialog')).getByRole('region', { name: region }))
+      .getAllByRole('button', { pressed: true })
+      .map((button) => button.textContent)
+
+  it('opens in the preferred audio, chosen before hls.js loads another, with subtitles off', async () => {
+    render(<VideoPlayer src="/play" format="hls" title="T" tracks={setup()} subtitles={LIST} />)
+    const art = await mounted()
+    const hls = mockState.hlsInstance!
+    let atEvent = -2
+    const listen = hls.on as unknown as (event: string, run: () => void) => void
+    listen('hlsAudioTracksUpdated', () => (atEvent = hls.audioTrack))
+    await announce()
+    expect(atEvent).toBe(1)
+    expect(hls.audioTrack).toBe(1)
+    expect(hls.subtitleTrack).toBe(-1)
+    expect(art.subtitle.switch).not.toHaveBeenCalled()
+    openTracks()
+    expect(pressed('Ses')).toEqual(['Turkish (Türkçe)'])
+    expect(pressed('Altyazı')).toContain('Kapalı')
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it('opens in the second language with subtitles, shown as selected and without a notice', async () => {
+    render(<VideoPlayer src="/play" format="hls" title="T" tracks={setup()} subtitles={LIST} subtitlesSettled={false} />)
+    const art = await mounted()
+    const hls = await announce([AUDIO[0]])
+    expect(hls.subtitleTrack).toBe(1)
+    expect(art.notice.show).toBe('')
+    expect(art.subtitleOffset).toBe(0)
+    openTracks()
+    expect(pressed('Altyazı').some((text) => text?.startsWith('Gömülü'))).toBe(true)
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('waits for the external list (arrives before the tracks: %s)', async (early) => {
+    const choice: TrackChoice = {
+      subtitle: { kind: 'external', lang: 'tr', name: '', release: 'Some.Show.S01E01.10bit.WEBRip-GRPA', source: '' },
+    }
+    const player = (settled: boolean) => (
+      <VideoPlayer src="/play" format="hls" title="T" tracks={setup({}, choice)} subtitles={settled ? LIST : []} subtitlesSettled={settled} />
+    )
+    const { rerender } = render(player(false))
+    const art = await mounted()
+    if (early) rerender(player(true))
+    await announce()
+    if (!early) {
+      expect(art.subtitle.switch).not.toHaveBeenCalled()
+      expect(mockState.hlsInstance!.subtitleTrack).toBe(-1)
+      rerender(player(true))
+    }
+    expect(art.subtitle.switch).toHaveBeenCalledTimes(1)
+    expect(art.subtitle.switch).toHaveBeenCalledWith('/web', expect.anything())
+    expect(art.subtitle.show).toBe(true)
+    expect(art.notice.show).toBe('')
+  })
+
+  it('keeps a pick made before the list and the preferences arrive', async () => {
+    const player = (settled: boolean) => (
+      <VideoPlayer src="/play" format="hls" title="T" tracks={setup({ ready: settled })} subtitles={settled ? LIST : []} subtitlesSettled={settled} />
+    )
+    const { rerender } = render(player(false))
+    const art = await mounted()
+    const hls = await announce()
+    const panel = openTracks()
+    fireEvent.click(within(panel).getByRole('button', { name: /^English \(/ }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Kapalı' }))
+    rerender(player(true))
+    expect(hls.audioTrack).toBe(0)
+    expect(hls.subtitleTrack).toBe(-1)
+    expect(art.subtitle.switch).not.toHaveBeenCalled()
+    expect(onPick.mock.calls).toEqual([
+      [{ audio: { lang: 'en', name: 'English' } }],
+      [{ subtitle: expect.objectContaining({ kind: 'off' }) }],
+    ])
+  })
+
+  it('starts as the stream does without preferences or without a setup', async () => {
+    const none = { audio: ['', ''], subtitle: ['', ''] } as TrackSetup['defaults']
+    for (const tracks of [undefined, setup({ defaults: none })]) {
+      const { unmount } = render(<VideoPlayer src="/play" format="hls" title="T" tracks={tracks} subtitles={LIST} />)
+      const art = await mounted()
+      const hls = await announce()
+      expect(hls.audioTrack).toBe(0)
+      expect(hls.subtitleTrack).toBe(-1)
+      expect(art.subtitle.switch).not.toHaveBeenCalled()
+      unmount()
+      mockState.hlsInstance = null
+    }
+  })
+
+  it('puts automatic and picked tracks back after a language change, saving nothing', async () => {
+    const choice: TrackChoice = { audio: { lang: 'en', name: 'English' } }
+    render(<VideoPlayer src="/play" format="hls" title="T" tracks={setup({}, choice)} subtitles={LIST} />)
+    await mounted()
+    const first = await announce()
+    expect([first.audioTrack, first.subtitleTrack]).toEqual([0, 1])
+    fireEvent.click(within(openTracks()).getByRole('button', { name: /^Turkish \(/ }))
+    expect([first.audioTrack, first.subtitleTrack]).toEqual([1, 1])
+    onPick.mockClear()
+
+    registerLocale('en', async () => ({ default: tr }))
+    await act(async () => {
+      await setLanguage('en')
+    })
+    await waitFor(() => expect(mockState.hlsInstance).not.toBe(first))
+    const second = await announce()
+    expect([second.audioTrack, second.subtitleTrack]).toEqual([1, 1])
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it('chooses again for another source, with other track numbers', async () => {
+    const choice: TrackChoice = { audio: { lang: 'en', name: 'English' } }
+    const player = (src: string) => <VideoPlayer src={src} format="hls" title="T" tracks={setup({}, choice)} subtitles={LIST} />
+    const { rerender } = render(player('/one'))
+    await mounted()
+    const first = await announce()
+    rerender(player('/two'))
+    await waitFor(() => expect(mockState.hlsInstance).not.toBe(first))
+    const second = await announce([...AUDIO].reverse(), [...SUBTITLES].reverse())
+    expect([second.audioTrack, second.subtitleTrack]).toEqual([1, 0])
+  })
+
+  it('resumes at the saved position with its notice while tracks are chosen', async () => {
+    render(<VideoPlayer src="/play" format="hls" title="T" tracks={setup()} subtitles={LIST} initialTime={300} />)
+    const art = await mounted()
+    expect(mockState.hlsInstance!.config?.startPosition).toBe(300)
+    act(() => art.emit('video:loadedmetadata'))
+    const notice = art.notice.show
+    expect(notice).not.toBe('')
+    await announce([AUDIO[0]])
+    expect(art.currentTime).toBe(300)
+    expect(art.notice.show).toBe(notice)
+  })
+
+  it('applies an external default to a plain file', async () => {
+    render(<VideoPlayer src="/file" format="mp4" title="T" tracks={setup()} subtitles={LIST} />)
+    await waitFor(() => expect(mockState.artInstance).not.toBeNull())
+    const art = mockState.artInstance!
+    act(() => art.emit('video:loadedmetadata'))
+    await waitFor(() => expect(art.subtitle.switch).toHaveBeenCalledTimes(1))
+  })
+
+  it('uses the tracks a native HLS browser exposes, and a late one does not switch them off', async () => {
+    delete (window as { MediaSource?: unknown }).MediaSource
+    vi.spyOn(HTMLVideoElement.prototype, 'canPlayType').mockReturnValue('maybe')
+    render(<VideoPlayer src="/play" format="hls" title="T" tracks={setup()} />)
+    await waitFor(() => expect(mockState.artInstance).not.toBeNull())
+    const { video } = mockState.artInstance!
+    const audioTracks = [
+      { label: 'English', language: 'en', enabled: true },
+      { label: 'Deutsch', language: 'de', enabled: false },
+    ]
+    const textTracks = [
+      { kind: 'subtitles', label: 'English', language: 'en', mode: 'disabled' },
+      { kind: 'subtitles', label: 'Türkçe', language: 'tr', mode: 'disabled' },
+    ]
+    Object.defineProperty(video, 'audioTracks', { value: audioTracks })
+    Object.defineProperty(video, 'textTracks', { value: textTracks })
+    Object.defineProperty(video, 'readyState', { value: 1 })
+    act(() => void video.dispatchEvent(new Event('loadedmetadata')))
+    await waitFor(() => expect(textTracks[1].mode).toBe('showing'))
+    expect(audioTracks.map((entry) => entry.enabled)).toEqual([true, false])
+    act(() => void video.dispatchEvent(new Event('loadedmetadata')))
+    expect(textTracks.map((entry) => entry.mode)).toEqual(['disabled', 'showing'])
   })
 })

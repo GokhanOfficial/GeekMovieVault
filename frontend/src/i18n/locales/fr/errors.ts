@@ -103,6 +103,8 @@ export default {
   invalid_source_id: 'Identifiant de source invalide. Actualise la liste des sources.',
   invalid_source_request: 'Requête de source invalide.',
   invalid_subtitle_link: 'Lien de sous-titres invalide. Actualise la page et réessaie.',
+  invalid_track_choice: 'Impossible de lire le choix audio ou de sous-titres envoyé.',
+  invalid_track_language: 'La langue audio ou de sous-titres choisie n’est pas prise en charge.',
   invalid_watch_action: 'Action invalide pour le statut «\u00a0Vu\u00a0».',
   legacy_media_unavailable: 'Cette entrée provient de l’ancienne archive et ne peut plus être ouverte.',
   link_expired: 'Le lien a expiré. Relance la lecture.',

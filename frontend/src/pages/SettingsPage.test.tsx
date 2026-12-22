@@ -48,6 +48,11 @@ async function openSetup(provider: IntegrationStatus['provider']) {
 
 beforeEach(() => {
   resetApiMock()
+  replyWith('get', '/user/preferences', {
+    ui_language: null,
+    remember_tracks: true,
+    playback: { movie: { audio: ['', ''], subtitle: ['', ''] }, series: { audio: ['', ''], subtitle: ['', ''] } },
+  })
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 

@@ -18,6 +18,7 @@ import {
 import { useAuth } from '../auth/AuthContext'
 import { IntegrationRow } from '../components/settings/IntegrationRow'
 import { LanguageSection } from '../components/settings/LanguageSection'
+import { PlaybackSection } from '../components/settings/PlaybackSection'
 import {
   PROVIDERS,
   buildCallbackUri,
@@ -584,6 +585,8 @@ export default function SettingsPage() {
       <h1 className="page-title mb-10 lg:mb-14">{t('settings.title')}</h1>
 
       <LanguageSection />
+
+      <PlaybackSection />
 
       <SettingsSection
         id="settings-connections"

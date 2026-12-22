@@ -106,6 +106,8 @@ export default {
   invalid_source_id: 'ID de fonte inválido. Atualize a lista de fontes.',
   invalid_source_request: 'Solicitação de fonte inválida.',
   invalid_subtitle_link: 'Link de legenda inválido. Recarregue a página e tente novamente.',
+  invalid_track_choice: 'Não foi possível ler a escolha de áudio ou legenda enviada.',
+  invalid_track_language: 'O idioma de áudio ou legenda selecionado não é suportado.',
   invalid_watch_action: 'Ação de assistido inválida.',
   legacy_media_unavailable: 'Este registro é de um acervo antigo e não pode mais ser aberto.',
   link_expired: 'O link expirou. Reinicie a reprodução.',

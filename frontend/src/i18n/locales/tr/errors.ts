@@ -112,6 +112,8 @@ export default {
   invalid_source_id: 'Geçersiz kaynak kimliği. Kaynak listesini yenile.',
   invalid_source_request: 'Geçersiz kaynak isteği.',
   invalid_subtitle_link: 'Altyazı bağlantısı geçersiz. Sayfayı yenileyip tekrar dene.',
+  invalid_track_choice: 'Gönderilen ses veya altyazı seçimi okunamadı.',
+  invalid_track_language: 'Seçilen ses veya altyazı dili desteklenmiyor.',
   invalid_watch_action: 'Geçersiz izlendi işlemi.',
   legacy_media_unavailable: 'Bu kayıt eski arşivden kalma ve artık açılamıyor.',
   link_expired: 'Bağlantının süresi doldu. Oynatmayı yeniden başlat.',

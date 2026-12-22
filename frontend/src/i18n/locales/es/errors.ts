@@ -106,6 +106,8 @@ export default {
   invalid_source_id: 'ID de fuente no válido. Actualiza la lista de fuentes.',
   invalid_source_request: 'Solicitud de fuente no válida.',
   invalid_subtitle_link: 'El enlace de subtítulos no es válido. Recarga la página e inténtalo de nuevo.',
+  invalid_track_choice: 'No se pudo leer la elección de audio o subtítulos enviada.',
+  invalid_track_language: 'El idioma de audio o subtítulos seleccionado no es compatible.',
   invalid_watch_action: 'Acción de visto no válida.',
   legacy_media_unavailable: 'Este registro pertenece a un archivo anterior y ya no se puede abrir.',
   link_expired: 'El enlace caducó. Reinicia la reproducción.',

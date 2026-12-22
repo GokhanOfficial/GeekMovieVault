@@ -92,6 +92,8 @@ export default {
   invalid_source_id: 'Ungültige Quellen-ID. Aktualisiere die Quellenliste.',
   invalid_source_request: 'Ungültige Quellenanfrage.',
   invalid_subtitle_link: 'Ungültiger Untertitellink. Lade die Seite neu und versuche es erneut.',
+  invalid_track_choice: 'Die gesendete Ton- oder Untertitel-Auswahl konnte nicht gelesen werden.',
+  invalid_track_language: 'Die gewählte Ton- oder Untertitelsprache wird nicht unterstützt.',
   invalid_watch_action: 'Ungültige Gesehen-Aktion.',
   legacy_media_unavailable: 'Dieser Eintrag stammt aus dem alten Archiv und lässt sich nicht mehr öffnen.',
   link_expired: 'Der Link ist abgelaufen. Starte die Wiedergabe neu.',
