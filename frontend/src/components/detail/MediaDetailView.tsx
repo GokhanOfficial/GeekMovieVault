@@ -14,10 +14,13 @@ import { useAuth } from '../../auth/AuthContext'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useSourceStream } from '../../hooks/useSourceStream'
 import { useStreamToken } from '../../hooks/useStreamToken'
+import { useTrackMemory } from '../../hooks/useTrackMemory'
 import { downloadUrl, playUrl, shareableUrl } from '../../lib/stream'
 import Ambient from '../layout/Ambient'
 import SourcesPanel from '../media/SourcesPanel'
 import VideoPlayer from '../media/VideoPlayer'
+import { sourceAudioLanguage } from '../media/player/trackChoice'
+import type { TrackSetup } from '../media/player/trackSession'
 import CastRail from './CastRail'
 import Credits from './Credits'
 import DetailStage from './DetailStage'
@@ -49,6 +52,16 @@ interface MediaDetailViewProps {
   wantedEpisode: number
 }
 
+type Selection = Target & { source: StreamSource }
+
+/** External subtitles and what they were loaded for, so one episode's never reach another's player. */
+interface LoadedSubtitles {
+  selection: Selection | null
+  tracks: SubtitleTrack[]
+}
+
+const NO_SUBTITLES: SubtitleTrack[] = []
+
 const sameTarget = (a: Target, b: Target) => a.season === b.season && a.episode === b.episode
 
 /**
@@ -79,9 +92,9 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
   }, [location.search, location.state])
 
   const [pending, setPending] = useState<Target>({})
-  const [selection, setSelection] = useState<(Target & { source: StreamSource }) | null>(null)
+  const [selection, setSelection] = useState<Selection | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([])
+  const [loadedSubtitles, setLoadedSubtitles] = useState<LoadedSubtitles>({ selection: null, tracks: NO_SUBTITLES })
   const [segments, setSegments] = useState<SkipSegment[]>([])
   const [playerFailed, setPlayerFailed] = useState(false)
 
@@ -126,28 +139,51 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
   useEffect(() => cancelTargetedFetch, [cancelTargetedFetch])
 
   useEffect(() => {
-    if (!signedIn || !selection) {
-      setSubtitles([])
-      return
-    }
+    if (!signedIn || !selection) return
     const controller = new AbortController()
     getSubtitles(data.id, { type, season: selection.season, episode: selection.episode }, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return
-        setSubtitles(Array.isArray(res.data?.subtitles) ? res.data.subtitles : [])
+        setLoadedSubtitles({
+          selection,
+          tracks: Array.isArray(res.data?.subtitles) ? res.data.subtitles : NO_SUBTITLES,
+        })
       })
       .catch(() => {
-        if (!controller.signal.aborted) setSubtitles([])
+        if (!controller.signal.aborted) setLoadedSubtitles({ selection, tracks: NO_SUBTITLES })
       })
     return () => controller.abort()
   }, [data.id, selection, signedIn, type])
+  const subtitlesSettled = selection != null && loadedSubtitles.selection === selection
+  const subtitles = subtitlesSettled ? loadedSubtitles.tracks : NO_SUBTITLES
+
+  const trackMemory = useTrackMemory(
+    user?.id,
+    data.id,
+    isSeries ? 'series' : 'movie',
+    selection ? `${selection.season ?? 0}:${selection.episode ?? 0}` : '',
+  )
+  const trackSetup = useMemo<TrackSetup | undefined>(
+    () =>
+      signedIn && selection
+        ? {
+            ...trackMemory,
+            playing: {
+              name: `${selection.source.quality} ${selection.source.info?.videoCodec ?? ''}`,
+              audioLang: sourceAudioLanguage(selection.source),
+              season: selection.season,
+              episode: selection.episode,
+            },
+          }
+        : undefined,
+    [selection, signedIn, trackMemory],
+  )
 
   // Skip segments are a nicety: any failure just means no Atla button.
   useEffect(() => {
-    if (!signedIn || !selection) {
-      setSegments([])
-      return
-    }
+    // The previous episode's times are wrong for this one.
+    setSegments([])
+    if (!signedIn || !selection) return
     const controller = new AbortController()
     getSegments(data.id, { type, season: selection.season, episode: selection.episode }, controller.signal)
       .then((res) => {
@@ -528,6 +564,8 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
             subtitle={episodeLine}
             poster={data.backdrop || data.poster || undefined}
             subtitles={subtitles}
+            subtitlesSettled={subtitlesSettled}
+            tracks={trackSetup}
             segments={segments}
             initialTime={resumeInitialTime}
             onProgress={handlePlayerProgress}

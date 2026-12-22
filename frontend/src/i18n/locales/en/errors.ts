@@ -102,6 +102,8 @@ export default {
   invalid_source_id: 'Invalid source ID. Refresh the source list.',
   invalid_source_request: 'Invalid source request.',
   invalid_subtitle_link: 'Invalid subtitle link. Refresh the page and try again.',
+  invalid_track_choice: 'Couldn’t read the submitted audio or subtitle selection.',
+  invalid_track_language: 'The selected audio or subtitle language isn’t supported.',
   invalid_watch_action: 'Invalid watched action.',
   legacy_media_unavailable: 'This entry is from an older archive and can no longer be opened.',
   link_expired: 'This link has expired. Start playback again.',

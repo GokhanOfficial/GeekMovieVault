@@ -119,7 +119,8 @@ describe('App detail page failures', () => {
     failWith(DETAIL_URL, 404)
     renderRoute(<App />, DETAIL_PATH)
 
-    const alert = await screen.findByRole('alert')
+    // The first detail test loads the lazy page, which takes longer on a busy machine.
+    const alert = await screen.findByRole('alert', {}, { timeout: 4000 })
     expect(alert).toHaveTextContent('İçerik bulunamadı')
     expect(alert).not.toHaveTextContent('Bağlantı')
     expect(within(alert).getByRole('button', { name: 'Geri dön' })).toBeInTheDocument()

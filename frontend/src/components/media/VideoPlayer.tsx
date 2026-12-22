@@ -11,9 +11,12 @@ import TrackPanel from './player/TrackPanel'
 import { findActiveSegment, readSkipPrefs, resolveSkipAction, shouldAutoSkip } from './player/skipSegments'
 import { PLAYER_ICONS, controlButton } from './player/icons'
 import { useTouchGestures } from './player/useTouchGestures'
+import type { StreamTrack } from './player/trackChoice'
+import { TrackSession, type TrackSetup } from './player/trackSession'
 import {
   formatTrackLabel,
   readSubtitleLook,
+  trackLanguage,
   writeSubtitleLook,
   type SubtitleLook,
 } from './player/tracks'
@@ -59,6 +62,10 @@ export interface VideoPlayerProps {
   poster?: string
   /** Optional same-origin WebVTT subtitle tracks resolved from enabled Stremio subtitle addons. */
   subtitles?: SubtitleTrack[]
+  /** False while `subtitles` is still being loaded. */
+  subtitlesSettled?: boolean
+  /** Default languages and remembered picks; without it the stream's own defaults stand. */
+  tracks?: TrackSetup
   /** Optional intro/recap/outro spans; the active one gets a skip button. */
   segments?: SkipSegment[]
   /** Optional initial resume position in seconds. */
@@ -88,7 +95,21 @@ interface RawSubtitleTrack {
   id: number
   lang?: string
   label?: string
+  forced?: boolean
 }
+
+const audioFacts = (track: RawAudioTrack): StreamTrack => ({
+  id: track.id,
+  lang: trackLanguage(track),
+  name: track.name ?? '',
+})
+
+const subtitleFacts = (track: RawSubtitleTrack): StreamTrack => ({
+  id: track.id,
+  lang: trackLanguage({ lang: track.lang, name: track.label }),
+  name: track.label ?? '',
+  forced: track.forced,
+})
 
 type PlaybackError = 'player.error.hlsUnsupported' | 'player.error.loadFailed' | 'player.error.playbackFailed'
 
@@ -268,6 +289,8 @@ export default function VideoPlayer({
   onClose,
   poster,
   subtitles = NO_SUBTITLES,
+  subtitlesSettled = true,
+  tracks,
   segments = NO_SEGMENTS,
   initialTime,
   onProgress,
@@ -323,7 +346,12 @@ export default function VideoPlayer({
   const [rawSubtitles, setHlsSubtitles] = useState<RawSubtitleTrack[]>([])
   // `tr` is not passed in, but its identity changes with the language and the names do too.
   const audioTracks = useMemo(
-    () => rawAudio.map((track) => ({ id: track.id, name: formatTrackLabel(track, track.id, 'audio') })),
+    () =>
+      rawAudio.map((track) => ({
+        id: track.id,
+        name: formatTrackLabel(track, track.id, 'audio'),
+        lang: trackLanguage(track),
+      })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rawAudio, tr],
   )
@@ -337,7 +365,7 @@ export default function VideoPlayer({
     [rawSubtitles, tr],
   )
   // On-demand subtitle selection: start disabled ('') so ZERO external subtitle
-  // URLs are fetched until the user explicitly chooses one.
+  // URLs are fetched until one is chosen, by the viewer or by their preferences.
   const [selectedSubtitleKey, setSelectedSubtitleKey] = useState('')
   const [subtitleOffset, setSubtitleOffset] = useState(0)
   const [look, setLook] = useState<SubtitleLook>(readSubtitleLook)
@@ -349,9 +377,9 @@ export default function VideoPlayer({
   const [host, setHost] = useState<HTMLElement | null>(null)
 
   const offsetRef = useRef(0)
-  /** What the viewer picked, so a playlist refresh can put it back. */
+  /** What was picked, by hand or automatically, so a playlist refresh can put it back. */
   const chosenRef = useRef<{ audio: number; level: number; subtitle: string }>({ audio: -1, level: -1, subtitle: '' })
-  const applySubtitleRef = useRef<(key: string) => void>(() => undefined)
+  const applySubtitleRef = useRef<(key: string, quiet?: boolean) => void>(() => undefined)
   /** The stream's own subtitle track while ArtPlayer's layer is drawing it. */
   const embeddedRef = useRef<{ track: TextTrack; release: () => void } | null>(null)
   const onNextRef = useRef(onNext)
@@ -427,7 +455,8 @@ export default function VideoPlayer({
   }, [])
 
   const applySubtitleSelection = useCallback(
-    (key: string) => {
+    // Quiet for an automatic choice: its notice would cover the one about resuming.
+    (key: string, quiet = false) => {
       setSelectedSubtitleKey(key)
       chosenRef.current.subtitle = key
       const art = artRef.current
@@ -487,7 +516,7 @@ export default function VideoPlayer({
           }
         }
         const match = hlsSubtitles.find((t) => t.id === idx)
-        if (art && match) {
+        if (art && match && !quiet) {
           art.notice.show = t('player.notice.subtitle', { label: match.name })
         }
         return
@@ -503,7 +532,7 @@ export default function VideoPlayer({
       if (art?.subtitle) {
         void art.subtitle.switch(track.url, { name: track.label, type: 'vtt' })
         art.subtitle.show = true
-        art.notice.show = t('player.notice.subtitle', { label: track.label })
+        if (!quiet) art.notice.show = t('player.notice.subtitle', { label: track.label })
       }
     },
     [hlsSubtitles, subtitles],
@@ -529,6 +558,32 @@ export default function VideoPlayer({
   useEffect(() => {
     applySubtitleRef.current = applySubtitleSelection
   }, [applySubtitleSelection])
+
+  const [session] = useState(
+    () =>
+      new TrackSession({
+        audio: (id) => applyAudioTrack(id),
+        subtitle: (key) => applySubtitleRef.current(key, true),
+      }),
+  )
+  // After the effect above: a choice made here is applied with these subtitles.
+  useEffect(() => session.setExternal(subtitles, subtitlesSettled), [session, subtitles, subtitlesSettled])
+  useEffect(() => session.setSetup(tracks ?? null), [session, tracks])
+
+  const pickAudio = useCallback(
+    (id: number, label: string) => {
+      applyAudioTrack(id, label)
+      session.pickAudio(id)
+    },
+    [applyAudioTrack, session],
+  )
+  const pickSubtitle = useCallback(
+    (key: string) => {
+      applySubtitleSelection(key)
+      session.pickSubtitle(key)
+    },
+    [applySubtitleSelection, session],
+  )
 
   // Reset selected external subtitle if the available list changes and drops it.
   useEffect(() => {
@@ -561,6 +616,7 @@ export default function VideoPlayer({
       setSubtitleOffset(0)
       setEnded(false)
     }
+    session.restart(Boolean(restore))
     embeddedRef.current?.release()
     embeddedRef.current = null
     setPanelOpen(false)
@@ -581,6 +637,16 @@ export default function VideoPlayer({
       if (cancelled) return
       setFailed({ src, format, key })
       onErrorRef.current?.(t(key))
+    }
+
+    let streamAudio: RawAudioTrack[] = []
+    let streamSubtitles: RawSubtitleTrack[] = []
+    /** Tells the session what the stream has, once this round of track events is over. */
+    const announceTracks = (playing: () => number) => {
+      window.setTimeout(() => {
+        if (cancelled) return
+        session.setStream(streamAudio.map(audioFacts), streamSubtitles.map(subtitleFacts), playing())
+      }, 0)
     }
 
     /** After a rebuild, once the new player knows its tracks. */
@@ -721,19 +787,21 @@ export default function VideoPlayer({
               video.src = url
               const syncNativeTracks = () => {
                 if (cancelled) return
+                let playing = -1
                 const nativeAudio = (video as HTMLVideoElement & {
                   audioTracks?: ArrayLike<{ label?: string; language?: string; enabled?: boolean }>
                 }).audioTracks
                 if (nativeAudio && nativeAudio.length > 0) {
                   const list: RawAudioTrack[] = []
-                  let activeIdx = 0
+                  playing = 0
                   for (let i = 0; i < nativeAudio.length; i += 1) {
                     const t = nativeAudio[i]
                     list.push({ id: i, name: t.label, lang: t.language })
-                    if (t.enabled) activeIdx = i
+                    if (t.enabled) playing = i
                   }
+                  streamAudio = list
                   setAudioTracks(list)
-                  setCurrentAudioTrack(activeIdx)
+                  setCurrentAudioTrack(playing)
                 }
                 const nativeSubs = video.textTracks
                 if (nativeSubs && nativeSubs.length > 0) {
@@ -741,11 +809,15 @@ export default function VideoPlayer({
                   for (let i = 0; i < nativeSubs.length; i += 1) {
                     const t = nativeSubs[i]
                     if (t.kind === 'metadata' || t.kind === 'chapters') continue
-                    t.mode = 'disabled'
+                    // A track that arrives late must not switch off the one being shown.
+                    if (chosenRef.current.subtitle !== `hls:${i}`) t.mode = 'disabled'
                     list.push({ id: i, lang: t.language, label: t.label })
                   }
+                  streamSubtitles = list
                   setHlsSubtitles(list)
                 }
+                // Before the metadata the lists are still incomplete.
+                if (video.readyState > 0) announceTracks(() => playing)
               }
               video.addEventListener('loadedmetadata', syncNativeTracks)
               video.textTracks?.addEventListener?.('addtrack', syncNativeTracks)
@@ -841,6 +913,7 @@ export default function VideoPlayer({
               const syncAudioTracks = (tracks: Array<{ id?: number; name?: string; lang?: string }> | undefined) => {
                 if (cancelled || !tracks) return
                 const list = tracks.map((track, idx) => ({ id: idx, name: track.name, lang: track.lang }))
+                streamAudio = list
                 setAudioTracks(list)
                 const activeIdx =
                   typeof hlsInstance.audioTrack === 'number' &&
@@ -852,10 +925,16 @@ export default function VideoPlayer({
               }
 
               const syncSubtitleTracks = (
-                tracks: Array<{ id?: number; name?: string; lang?: string }> | undefined,
+                tracks: Array<{ id?: number; name?: string; lang?: string; forced?: boolean }> | undefined,
               ) => {
                 if (cancelled || !tracks) return
-                const list = tracks.map((track, idx) => ({ id: idx, lang: track.lang, label: track.name }))
+                const list = tracks.map((track, idx) => ({
+                  id: idx,
+                  lang: track.lang,
+                  label: track.name,
+                  forced: track.forced,
+                }))
+                streamSubtitles = list
                 setHlsSubtitles(list)
               }
 
@@ -970,12 +1049,18 @@ export default function VideoPlayer({
                   hlsInstance.subtitleDisplay = false
                   // After the tracks are announced, so the chosen ones exist.
                   if (restore) window.setTimeout(restorePlayer, 0)
+                  announceTracks(() => hlsInstance.audioTrack)
                 })
               }
 
               if (HlsCtor.Events.AUDIO_TRACKS_UPDATED) {
                 hlsInstance.on(HlsCtor.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
                   syncAudioTracks(data?.audioTracks ?? hlsInstance.audioTracks)
+                  if (cancelled) return
+                  // hls.js picks its own default only after this event, and only
+                  // when none is set: choosing now loads a single audio track.
+                  session.setAudio(streamAudio.map(audioFacts))
+                  announceTracks(() => hlsInstance.audioTrack)
                 })
               }
 
@@ -983,6 +1068,7 @@ export default function VideoPlayer({
                 hlsInstance.on(HlsCtor.Events.AUDIO_TRACK_SWITCHED, (_event, data) => {
                   if (!cancelled && typeof data?.id === 'number' && data.id >= 0) {
                     setCurrentAudioTrack(data.id)
+                    session.audioStarted(data.id)
                   }
                 })
               }
@@ -990,6 +1076,7 @@ export default function VideoPlayer({
               if (HlsCtor.Events.SUBTITLE_TRACKS_UPDATED) {
                 hlsInstance.on(HlsCtor.Events.SUBTITLE_TRACKS_UPDATED, (_event, data) => {
                   syncSubtitleTracks(data?.subtitleTracks ?? hlsInstance.subtitleTracks)
+                  announceTracks(() => hlsInstance.audioTrack)
                 })
               }
 
@@ -1065,6 +1152,8 @@ export default function VideoPlayer({
       // hls.js restores from its manifest instead; native tracks exist one tick later.
       instance.on('video:loadedmetadata', () => {
         if (!hlsRef.current) window.setTimeout(restorePlayer, 0)
+        // A plain file: its tracks are not exposed, external subtitles still apply.
+        if (format === 'mp4') announceTracks(() => -1)
       })
       instance.on('setting', (state) => {
         if (state) setPanelOpen(false)
@@ -1155,7 +1244,7 @@ export default function VideoPlayer({
         }
       }
     }
-  }, [src, format, language, applyAudioTrack])
+  }, [src, format, language, applyAudioTrack, session])
 
   // Sync ArtPlayer Settings menu for Quality (`Kalite`).
   useEffect(() => {
@@ -1295,11 +1384,11 @@ export default function VideoPlayer({
     <TrackPanel
     audioTracks={audioTracks}
     currentAudioTrack={currentAudioTrack}
-    onAudio={applyAudioTrack}
+    onAudio={pickAudio}
     embedded={hlsSubtitles}
     external={subtitles}
     selectedSubtitle={selectedSubtitleKey}
-    onSubtitle={applySubtitleSelection}
+    onSubtitle={pickSubtitle}
     canShift={!selectedSubtitleKey.startsWith('hls:')}
     offset={subtitleOffset}
     onOffset={applySubtitleOffset}

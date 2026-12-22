@@ -2,10 +2,37 @@ export default {
   language: {
     title: 'Langue',
     description:
-      'Choisis la langue de l’interface. Ton choix est enregistré sur ton compte et appliqué sur tous tes appareils.',
+      'Choisis la langue de l’interface ainsi que des titres, descriptions et genres de films et séries (l’anglais est utilisé si une traduction manque). Ton choix est enregistré sur ton compte et appliqué sur tous tes appareils.',
     label: 'Langue de l’interface',
     saveFailed: 'Impossible d’enregistrer la langue. Réessaie.',
     loadFailed: 'Impossible de charger le pack de langue sélectionné. Vérifie ta connexion et réessaie.',
+  },
+  playback: {
+    title: 'Audio et sous-titres',
+    description:
+      'Les titres s’ouvrent dans tes langues préférées lorsqu’elles sont disponibles. Un choix manuel dans le lecteur prime toujours.',
+    groups: {
+      movie: 'Films',
+      series: 'Séries et animes',
+    },
+    audioPrimary: '1re langue audio',
+    audioSecondary: '2e langue audio',
+    subtitlePrimary: '1re langue de sous-titres',
+    subtitleSecondary: '2e langue de sous-titres',
+    none: 'Aucune préférence',
+    subtitleHint: 'Si l’audio est déjà dans ta langue de sous-titres préférée, les sous-titres démarrent désactivés.',
+    remember: 'Mémoriser mes choix',
+    rememberDescription:
+      'L’audio et les sous-titres choisis dans le lecteur sont mémorisés par titre, pour que l’épisode suivant ou une reprise s’ouvre de la même façon.',
+    clear: 'Supprimer les choix mémorisés',
+    clearConfirm: 'Supprimer les choix audio et sous-titres mémorisés pour tous les titres\u00a0?',
+    clearAction: 'Supprimer',
+    clearCancel: 'Annuler',
+    cleared: 'Choix mémorisés supprimés.',
+    clearFailed: 'Impossible de supprimer les choix mémorisés. Réessaie.',
+    saveFailed: 'Impossible d’enregistrer cette préférence. Réessaie.',
+    loadFailed: 'Impossible de charger les préférences de lecture. Réessaie.',
+    retry: 'Réessayer',
   },
   documentTitle: 'Paramètres',
   title: 'Paramètres',

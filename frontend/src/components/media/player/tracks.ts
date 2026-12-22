@@ -1,10 +1,13 @@
 import type { SubtitleTrack } from '../../../api/media'
 import { compare, languageDisplayName } from '../../../i18n/format'
 import { getLanguage, t } from '../../../i18n/core'
+import { LANGUAGE_IDS, TRACK_LANGUAGES } from '../../../lib/trackLanguages'
 
 export interface AudioTrackItem {
   id: number
   name: string
+  /** Language id, see `trackLanguage`. */
+  lang: string
 }
 
 export interface HlsSubtitleItem {
@@ -13,22 +16,6 @@ export interface HlsSubtitleItem {
   /** The track's language tag and label as the stream declares them. */
   lang?: string
   label?: string
-}
-
-/** Every spelling of a language a stream or addon uses, to the id subtitles are grouped by. */
-const LANGUAGE_IDS: Record<string, string> = {
-  tr: 'tr', tur: 'tr',
-  en: 'en', eng: 'en',
-  de: 'de', deu: 'de', ger: 'de',
-  fr: 'fr', fra: 'fr', fre: 'fr',
-  es: 'es', spa: 'es',
-  ja: 'ja', jpn: 'ja',
-  ko: 'ko', kor: 'ko',
-  ru: 'ru', rus: 'ru',
-  it: 'it', ita: 'it',
-  ar: 'ar', ara: 'ar',
-  pt: 'pt', por: 'pt',
-  und: 'und',
 }
 
 const codeOf = (lang?: string) => (lang ?? '').trim().toLowerCase()
@@ -54,9 +41,40 @@ function intlName(locale: string, id: string): string {
 /** A stream that names a language in words but gives no usable code. */
 function idFromName(name: string): string | undefined {
   const wanted = foldLanguage(name)
-  return [...new Set(Object.values(LANGUAGE_IDS))].find((id) =>
+  return [...TRACK_LANGUAGES, 'und'].find((id) =>
     [nameOfId(id), intlName('tr', id), intlName(id, id)].some((known) => foldLanguage(known) === wanted),
   )
+}
+
+let namesToId: Map<string, string> | undefined
+
+/** Language names as streams write them: in English, in Turkish and in the language itself. */
+function knownNames(): Map<string, string> {
+  namesToId ??= new Map(
+    TRACK_LANGUAGES.flatMap((id) => ['en', 'tr', id].map((locale) => [foldLanguage(intlName(locale, id)), id] as const)),
+  )
+  return namesToId
+}
+
+/**
+ * The language a track is in, for comparing tracks: a known id ('pt' for
+ * "pt-BR", "por" or a track named "Portuguese 5.1"), else the stream's own code,
+ * '' when it says nothing. Does not depend on the UI language.
+ */
+export function trackLanguage(track: { lang?: string; name?: string }): string {
+  const code = codeOf(track.lang)
+  const known = LANGUAGE_IDS[code] ?? LANGUAGE_IDS[code.split(/[-_]/)[0]] ?? knownNames().get(foldLanguage(code))
+  if (known && known !== 'und') return known
+  for (const word of foldLanguage(track.name ?? '').split(/[^\p{L}]+/u)) {
+    const id = knownNames().get(word)
+    if (id) return id
+  }
+  return known ? '' : code
+}
+
+/** The same for an add-on's subtitle: the server's id, or the add-on's own tag when it could not tell. */
+export function externalLanguage(track: SubtitleTrack): string {
+  return trackLanguage({ lang: track.srclang }) || trackLanguage({ lang: track.lang })
 }
 
 export function formatTrackLabel(

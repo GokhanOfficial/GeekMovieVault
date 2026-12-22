@@ -2,10 +2,37 @@ export default {
   language: {
     title: 'Lingua',
     description:
-      'Scegli la lingua dell’interfaccia. La preferenza viene salvata sul tuo account e applicata su tutti i tuoi dispositivi.',
+      'Scegli la lingua dell’interfaccia e di titoli, descrizioni e generi di film e serie (in mancanza di traduzione viene usato l’inglese). La preferenza viene salvata sul tuo account e applicata su tutti i tuoi dispositivi.',
     label: 'Lingua dell’interfaccia',
     saveFailed: 'Impossibile salvare la lingua. Riprova.',
     loadFailed: 'Impossibile caricare il pacchetto lingua selezionato. Controlla la connessione e riprova.',
+  },
+  playback: {
+    title: 'Audio e sottotitoli',
+    description:
+      'I titoli si aprono nelle lingue scelte quando sono disponibili. Una scelta manuale nel player ha sempre la precedenza.',
+    groups: {
+      movie: 'Film',
+      series: 'Serie e anime',
+    },
+    audioPrimary: '1ª lingua audio',
+    audioSecondary: '2ª lingua audio',
+    subtitlePrimary: '1ª lingua sottotitoli',
+    subtitleSecondary: '2ª lingua sottotitoli',
+    none: 'Nessuna preferenza',
+    subtitleHint: 'Se l’audio è già nella lingua scelta per i sottotitoli, i sottotitoli partono disattivati.',
+    remember: 'Ricorda le mie scelte',
+    rememberDescription:
+      'Audio e sottotitoli scelti nel player vengono memorizzati per ogni titolo, così il prossimo episodio o la ripresa si aprono allo stesso modo.',
+    clear: 'Elimina scelte memorizzate',
+    clearConfirm: 'Eliminare le scelte di audio e sottotitoli memorizzate per tutti i titoli?',
+    clearAction: 'Elimina',
+    clearCancel: 'Annulla',
+    cleared: 'Scelte memorizzate eliminate.',
+    clearFailed: 'Impossibile eliminare le scelte memorizzate. Riprova.',
+    saveFailed: 'Impossibile salvare la preferenza. Riprova.',
+    loadFailed: 'Impossibile caricare le preferenze di riproduzione. Riprova.',
+    retry: 'Riprova',
   },
   documentTitle: 'Impostazioni',
   title: 'Impostazioni',

@@ -65,6 +65,8 @@ const (
 	CodeInvalidFavoritesSort          = "invalid_favorites_sort"
 	CodeInvalidFilePath               = "invalid_file_path"
 	CodeInvalidLanguage               = "invalid_language"
+	CodeInvalidTrackLanguage          = "invalid_track_language"
+	CodeInvalidTrackChoice            = "invalid_track_choice"
 	CodeInvalidLink                   = "invalid_link"
 	CodeInvalidListId                 = "invalid_list_id"
 	CodeInvalidListName               = "invalid_list_name"
