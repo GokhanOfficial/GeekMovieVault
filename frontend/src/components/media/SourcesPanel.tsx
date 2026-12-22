@@ -6,6 +6,7 @@ import { emptySourcesMessage, partialSourcesMessage, sourceLabel } from '../../l
 import { parseSourceQuality } from '../../lib/sourceQuality'
 import { directUrl, downloadUrl } from '../../lib/stream'
 import { bodyText } from '../../i18n/errors'
+import { formatNumber } from '../../i18n/format'
 import { useT } from '../../i18n/react'
 import { t as translate } from '../../i18n/core'
 import type { SourceStreamState } from '../../hooks/useSourceStream'
@@ -137,7 +138,7 @@ export default function SourcesPanel({
               </div>
               {running && state.providers.length > 0 && (
                 <span className="shrink-0 tabular-nums">
-                  {t('sources.panel.answered', { answered, count: state.providers.length })}
+                  {t('sources.panel.answered', { answered: formatNumber(answered), count: state.providers.length })}
                 </span>
               )}
             </div>

@@ -29,7 +29,7 @@ import { Input } from '../../components/ui/input'
 import { Skeleton } from '../../components/ui/skeleton'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { describeError } from '../../lib/apiError'
-import { useT } from '../../i18n'
+import { formatNumber, useT } from '../../i18n'
 import { withNode } from '../../components/settings/withNode'
 
 /** Outcomes as facts; the sentences are written at render. */
@@ -269,7 +269,7 @@ export default function ManifestsPage() {
   const approvalText =
     approval &&
     (approval.total > 0
-      ? t('admin.manifests.loadedProviders', { name: approval.name, loaded: approval.loaded, count: approval.total })
+      ? t('admin.manifests.loadedProviders', { name: approval.name, loaded: formatNumber(approval.loaded), count: approval.total })
       : t('admin.manifests.approvedAndReloaded', { name: approval.name }))
 
   if (loading) {

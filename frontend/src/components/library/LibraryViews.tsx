@@ -19,7 +19,7 @@ import { useT, type Translate } from '../../i18n'
 export type LibraryTab = 'continue' | 'watchlist' | 'watched' | 'collections' | 'favorites'
 
 /** The built-in lists are stored under Turkish names; theirs follow the UI language. */
-function listName(list: UserList, t: Translate): string {
+export function listName(list: UserList, t: Translate): string {
   if (list.source === 'local' && (list.slug === 'watchlist' || list.slug === 'watched')) {
     return t(`library.defaultList.${list.slug}`)
   }

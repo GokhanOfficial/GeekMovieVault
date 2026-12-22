@@ -23,6 +23,7 @@ import {
   ListItemsGrid,
   SettingsButton,
   TabSkeleton,
+  listName,
   type LibraryTab,
 } from '../components/library/LibraryViews'
 import { useCollectionPosters } from '../components/library/useCollectionPosters'
@@ -476,7 +477,7 @@ export default function LibraryPage() {
         <DialogHeader>
           <DialogTitle>{t('library.collection.deleteTitle')}</DialogTitle>
           <DialogDescription>
-            {t('library.collection.deleteText', { name: pendingDelete?.name ?? '' })}
+            {t('library.collection.deleteText', { name: pendingDelete ? listName(pendingDelete, t) : '' })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-6">
