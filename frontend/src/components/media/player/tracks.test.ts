@@ -62,6 +62,11 @@ describe('groupSubtitles by language id', () => {
     ])
   })
 
+  it('TestGroupsUseTheAddonTagWhenTheServerCouldNotTell', () => {
+    const groups = groupSubtitles([], [external('a', 'tr', 'und', 'A'), external('b', 'xx', 'und', 'B')])
+    expect(groups.map((group) => group.name)).toEqual(['Türkçe', 'XX'])
+  })
+
   it('TestLanguageNamesStayAsTheyWere', () => {
     const codes = ['tr', 'en', 'de', 'fr', 'es', 'ja', 'ko', 'ru', 'it', 'ar', 'pt']
     const groups = groupSubtitles([], codes.map((code) => external(code, code, code, 'x')))

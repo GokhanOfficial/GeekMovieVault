@@ -7,6 +7,9 @@ import (
 )
 
 func TestProviderErrorCodes(t *testing.T) {
+	if got := providerLoadCode("exports no usable getStreams (has: getMeta)"); got != "missing_stream_export" {
+		t.Fatalf("detailed missing export code = %q", got)
+	}
 	if providerLoadCode("bundle hash changed") != "bundle_hash_changed" || providerLoadCode("") != "" {
 		t.Fatal("incorrect provider load code")
 	}

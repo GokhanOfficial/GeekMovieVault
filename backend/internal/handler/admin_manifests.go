@@ -801,6 +801,10 @@ func (h *Handler) UpdateManifestProvider(w http.ResponseWriter, r *http.Request)
 }
 
 func providerLoadCode(message string) string {
+	// The runner appends what the bundle does export.
+	if strings.Contains(message, "no usable getStreams") {
+		return httputil.CodeMissingStreamExport
+	}
 	switch message {
 	case "":
 		return ""
@@ -808,8 +812,6 @@ func providerLoadCode(message string) string {
 		return httputil.CodeBundleDownloadFailed
 	case "invalid bundle filename":
 		return httputil.CodeInvalidBundleFilename
-	case "no usable getStreams":
-		return httputil.CodeMissingStreamExport
 	case "bundle hash changed":
 		return httputil.CodeBundleHashChanged
 	default:

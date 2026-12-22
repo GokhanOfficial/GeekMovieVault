@@ -135,8 +135,10 @@ export function groupSubtitles(embedded: HlsSubtitleItem[], external: SubtitleTr
     })
   }
   for (const track of external) {
-    // `srclang` is the server's language id; the addon's raw tag only backs it up.
-    const id = LANGUAGE_IDS[codeOf(track.srclang)] ?? LANGUAGE_IDS[codeOf(track.lang)]
+    // `srclang` is the server's language id; the addon's raw tag backs it up when
+    // the server could not tell ('und').
+    const known = codeOf(track.srclang) === 'und' ? undefined : LANGUAGE_IDS[codeOf(track.srclang)]
+    const id = known ?? LANGUAGE_IDS[codeOf(track.lang || track.srclang)]
     const own = codeOf(track.lang || track.srclang).toUpperCase() || 'Diğer'
     const group = id ? groupFor(id, nameOfId(id)) : groupFor(own, own)
     group.choices.push({ key: track.id, ...describe(track.label, group) })
