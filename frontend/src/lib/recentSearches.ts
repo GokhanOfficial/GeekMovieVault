@@ -24,7 +24,8 @@ function write(list: string[]): string[] {
   return list
 }
 
-const fold = (value: string) => lower(value)
+// A dotted capital I folds to a plain "i" in every language, not only in Turkish.
+const fold = (value: string) => lower(value.replace(/\u0130/g, 'i'))
 
 export function addRecentSearch(term: string): string[] {
   const value = term.trim().replace(/\s+/g, ' ')

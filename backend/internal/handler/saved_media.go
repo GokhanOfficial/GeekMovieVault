@@ -12,12 +12,16 @@ import (
 	"geekmovievault/internal/models"
 )
 
-// This budget covers the entire display pass, including the SQLite reads.
+// This budget covers the display pass, including the SQLite reads.
 // Detail can fan out to seasons, so also cap how many misses one page starts.
 const (
 	savedBudget      = 300 * time.Millisecond
 	savedLookups     = 16
 	savedConcurrency = 4
+
+	// favoritesBudget bounds the lookups for favourites that have no name in any
+	// language yet.
+	favoritesBudget = 5 * time.Second
 )
 
 type savedKey struct{ id, kind string }
@@ -32,8 +36,12 @@ type savedOptions struct {
 }
 
 // savedMedia decorates response copies only. Favourites have no stored title
-// of their own, so keep an older language as a last resort for those rows.
+// of their own, so keep an older language as a last resort for those rows, and
+// give one known in no language at all the whole favourites budget: without the
+// lookup it would be reported as unavailable.
 func (h *Handler) savedMedia(ctx context.Context, keys []savedKey, opts savedOptions) (map[savedKey]catalog.MediaItem, int) {
+	full, cancelFull := context.WithTimeout(ctx, favoritesBudget)
+	defer cancelFull()
 	ctx, cancel := context.WithTimeout(ctx, savedBudget)
 	defer cancel()
 	missing := make(map[savedKey]bool)
@@ -44,14 +52,19 @@ func (h *Handler) savedMedia(ctx context.Context, keys []savedKey, opts savedOpt
 			missing[key] = true
 		}
 	}
-	items := h.readSavedCache(ctx, ids, missing, opts.favorites)
+	readCtx := ctx
+	if opts.favorites {
+		readCtx = full
+	}
+	items := h.readSavedCache(readCtx, ids, missing, opts.favorites)
 	type lookup struct {
 		key     savedKey
 		id      catalog.ID
+		ctx     context.Context
 		started bool
 		item    catalog.MediaItem
 	}
-	var pending []lookup
+	var pending, unnamed []lookup
 	var fresh []catalog.MediaItem
 	for _, key := range keys {
 		if !missing[key] {
@@ -65,23 +78,27 @@ func (h *Handler) savedMedia(ctx context.Context, keys []savedKey, opts savedOpt
 			}
 			continue
 		}
-		if h.Catalog == nil || len(pending) >= savedLookups {
+		id, ok := catalog.ParseID(key.id)
+		if h.Catalog == nil || !ok {
 			continue
 		}
-		if id, ok := catalog.ParseID(key.id); ok {
-			pending = append(pending, lookup{key: key, id: id})
+		if _, named := items[key]; opts.favorites && !named {
+			unnamed = append(unnamed, lookup{key: key, id: id, ctx: full})
+		} else if len(pending) < savedLookups {
+			pending = append(pending, lookup{key: key, id: id, ctx: ctx})
 		}
 	}
+	pending = append(unnamed, pending...)
 	var g errgroup.Group
 	g.SetLimit(savedConcurrency)
 	for i := range pending {
 		g.Go(func() error {
-			if ctx.Err() != nil {
+			job := &pending[i]
+			if job.ctx.Err() != nil {
 				return nil
 			}
-			job := &pending[i]
 			job.started = true
-			detail, err := h.Catalog.Detail(ctx, job.id)
+			detail, err := h.Catalog.Detail(job.ctx, job.id)
 			if err == nil {
 				job.item = displayMetadata(job.id, &detail)
 			}

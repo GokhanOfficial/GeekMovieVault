@@ -275,3 +275,30 @@ func TestSavedLookupLimit(t *testing.T) {
 		t.Errorf("started=%d reported=%d peak=%d", got, calls, peak.Load())
 	}
 }
+
+// A favourite has no stored title, so one known in no language must be looked up
+// however many there are, and even when the catalogue needs longer than the
+// display budget.
+func TestFavouritesUnknownInEveryLanguageAreAllResolved(t *testing.T) {
+	h, f := newTestHandler(t)
+	keys := make([]savedKey, savedLookups+4)
+	for i := range keys {
+		keys[i] = savedKey{mediaID(i+1, "movie"), "movie"}
+	}
+	var slow atomic.Bool
+	slow.Store(true)
+	f.detailFn = func(ctx context.Context, id catalog.ID) (catalog.Detail, error) {
+		if slow.CompareAndSwap(true, false) {
+			select {
+			case <-time.After(savedBudget + 100*time.Millisecond):
+			case <-ctx.Done():
+				return catalog.Detail{}, ctx.Err()
+			}
+		}
+		return catalog.Detail{MediaItem: catalog.MediaItem{Title: "Film"}}, nil
+	}
+	items, calls := h.savedMedia(catalog.WithLanguage(t.Context(), "de"), keys, savedOptions{favorites: true})
+	if len(items) != len(keys) || calls != len(keys) {
+		t.Errorf("resolved %d of %d with %d calls", len(items), len(keys), calls)
+	}
+}
