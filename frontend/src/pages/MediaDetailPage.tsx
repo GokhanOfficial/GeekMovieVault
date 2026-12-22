@@ -7,6 +7,7 @@ import DetailSkeleton from '../components/detail/DetailSkeleton'
 import MediaDetailView from '../components/detail/MediaDetailView'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useTouchIntegrations } from '../hooks/useTouchIntegrations'
+import { useT } from '../i18n'
 
 const MEDIA_ID_PATTERN = /^tmdb:(movie|serie|anime):[1-9]\d{0,9}$/
 
@@ -26,15 +27,10 @@ function failureOf(err: unknown): Failure {
   return status == null ? 'network' : 'server'
 }
 
-const FAILURE_COPY: Record<Exclude<Failure, 'missing'>, string> = {
-  busy: 'Kısa sürede çok fazla istek gönderildi. Birkaç dakika bekleyip tekrar dene.',
-  server: 'Sunucu bu yapımın bilgilerini şu anda veremiyor. Birazdan tekrar dene.',
-  network: 'Sunucuya ulaşılamadı. Bağlantını kontrol edip tekrar dene.',
-}
-
 type Result = { key: string; data: MediaDetail } | { key: string; failure: Failure }
 
 export default function MediaDetailPage() {
+  const t = useT()
   const { mediaId } = useParams<{ mediaId: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -68,11 +64,13 @@ export default function MediaDetailPage() {
   }, [attempt, key, mediaIdValue, type])
 
   const failure = mediaIdValue === null ? 'missing' : current != null && 'failure' in current ? current.failure : null
-  useDocumentTitle(failure === null ? null : failure === 'missing' ? 'İçerik bulunamadı' : 'İçerik yüklenemedi')
+  useDocumentTitle(
+    failure === null ? null : failure === 'missing' ? t('detail.page.notFoundTitle') : t('detail.page.loadFailedTitle'),
+  )
 
   const back = (
     <Button variant="secondary" onClick={() => navigate(-1)}>
-      Geri dön
+      {t('detail.page.back')}
     </Button>
   )
   const discover = (
@@ -80,7 +78,7 @@ export default function MediaDetailPage() {
       to="/discover"
       className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground"
     >
-      Keşfet'e git
+      {t('detail.page.goDiscover')}
     </Link>
   )
 
@@ -90,8 +88,8 @@ export default function MediaDetailPage() {
         <EmptyState
           as="h1"
           role="alert"
-          title="Geçersiz içerik bağlantısı"
-          description="Bu adres arşivdeki bir yapımı göstermiyor. Adresi kontrol edip tekrar dene ya da aramayı kullan."
+          title={t('detail.page.invalidTitle')}
+          description={t('detail.page.invalidDescription')}
           action={
             <>
               {discover}
@@ -112,15 +110,15 @@ export default function MediaDetailPage() {
         <EmptyState
           as="h1"
           role="alert"
-          title={missing ? 'İçerik bulunamadı' : 'İçerik yüklenemedi'}
+          title={missing ? t('detail.page.notFoundTitle') : t('detail.page.loadFailedTitle')}
           description={
             current.failure === 'missing'
-              ? 'Bu yapım arşivden kaldırılmış ya da hiç eklenmemiş olabilir.'
-              : FAILURE_COPY[current.failure]
+              ? t('detail.page.missing')
+              : t(`detail.page.${current.failure}`)
           }
           action={
             <>
-              {missing ? discover : <Button onClick={() => setAttempt((n) => n + 1)}>Tekrar dene</Button>}
+              {missing ? discover : <Button onClick={() => setAttempt((n) => n + 1)}>{t('common.retry')}</Button>}
               {back}
             </>
           }

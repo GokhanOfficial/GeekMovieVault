@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, ListPlus, Plus } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import type { TitleLibrary } from './useTitleLibrary'
+import { useT } from '../../i18n'
 
 interface CollectionMenuProps {
   library: TitleLibrary
@@ -10,6 +11,7 @@ interface CollectionMenuProps {
 }
 
 export default function CollectionMenu({ library, buttonClassName }: CollectionMenuProps) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
@@ -52,19 +54,21 @@ export default function CollectionMenu({ library, buttonClassName }: CollectionM
         className={cn(buttonClassName, 'flex-1', count > 0 && 'text-primary')}
       >
         <ListPlus className="h-5 w-5" aria-hidden="true" />
-        <span>Koleksiyon{count > 0 ? ` (${count})` : ''}</span>
+        <span>
+          {count > 0 ? t('detail.collections.buttonCount', { total: count }) : t('detail.collections.button')}
+        </span>
       </button>
 
       {open && (
         <div
           id="collection-menu"
           role="group"
-          aria-label="Koleksiyonlarım"
+          aria-label={t('detail.collections.mine')}
           className="absolute bottom-full right-0 z-30 mb-2 w-full min-w-64 max-w-80 animate-fade-in rounded-lg bg-popover p-2 text-left shadow-panel"
         >
           {library.collections.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">
-              Henüz koleksiyonun yok. Bir ad ver, bu yapım ilk parçası olsun.
+              {t('detail.collections.empty')}
             </p>
           ) : (
             <ul className="max-h-60 overflow-y-auto overscroll-contain">
@@ -102,15 +106,15 @@ export default function CollectionMenu({ library, buttonClassName }: CollectionM
               type="text"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Yeni koleksiyon"
-              aria-label="Yeni koleksiyon adı"
+              placeholder={t('detail.collections.placeholder')}
+              aria-label={t('detail.collections.nameLabel')}
               maxLength={80}
               className="h-11 min-w-0 flex-1 rounded-md bg-foreground/[0.07] px-3 text-base placeholder:text-muted-foreground md:text-sm"
             />
             <button
               type="submit"
               disabled={!name.trim() || library.busy === 'collection-create'}
-              aria-label="Koleksiyon oluştur"
+              aria-label={t('detail.collections.create')}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-foreground text-background transition-opacity disabled:opacity-30"
             >
               <Plus className="h-5 w-5" aria-hidden="true" />

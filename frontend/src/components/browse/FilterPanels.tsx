@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Star } from 'lucide-react'
 import type { BrowseSort, Genre } from '../../api/media'
+import { t, useT } from '../../i18n'
 import { genreLabel } from '../../lib/genres'
 import { cn } from '../../lib/utils'
 
@@ -23,10 +24,11 @@ export function GenrePanel({
   onToggle: (key: string) => void
   onClear: () => void
 }) {
+  const t = useT()
   if (failed) {
-    return <p className="text-sm text-muted-foreground">Tür listesi yüklenemedi. Diğer filtreleri kullanabilirsin.</p>
+    return <p className="text-sm text-muted-foreground">{t('browse.genreListFailed')}</p>
   }
-  if (groups.length === 0) return <p className="text-sm text-muted-foreground">Tür listesi yükleniyor</p>
+  if (groups.length === 0) return <p className="text-sm text-muted-foreground">{t('browse.genreListLoading')}</p>
 
   return (
     <>
@@ -46,7 +48,7 @@ export function GenrePanel({
                     type="button"
                     onClick={() => onToggle(genre.key)}
                     aria-pressed={active}
-                    aria-label={`${label} türünü aç/kapat`}
+                    aria-label={t('browse.genreToggle', { genre: label })}
                     className={cn(
                       'inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors',
                       'md:-mx-2 md:flex md:min-h-9 md:w-[calc(100%+1rem)] md:rounded-md md:px-2 md:text-base md:font-medium',
@@ -66,7 +68,7 @@ export function GenrePanel({
       </div>
       <div className="flex min-h-11 items-center justify-between gap-4 text-sm">
         <span className="text-muted-foreground" aria-live="polite">
-          {selected.length > 0 ? `${selected.length} tür seçili` : 'Birden fazla tür seçersen hepsini taşıyanlar listelenir.'}
+          {selected.length > 0 ? t('browse.genresSelected', { count: selected.length }) : t('browse.genreHint')}
         </span>
         <button
           type="button"
@@ -74,7 +76,7 @@ export function GenrePanel({
           disabled={selected.length === 0}
           className="min-h-11 shrink-0 rounded-full px-3 font-semibold hover:text-primary disabled:hidden"
         >
-          Temizle
+          {t('browse.clear')}
         </button>
       </div>
     </>
@@ -92,20 +94,24 @@ export function ScorePanel({
   step: number
   onChange: (value: number) => void
 }) {
+  const t = useT()
+  // The number is set large; the sentence around it keeps the language's word order.
+  const [before, after] = t('browse.andAbove', { value: '\u0000' }).split('\u0000').map((part) => part.trim())
   return (
     <>
       <label htmlFor="min-vote" className="text-sm text-muted-foreground max-md:sr-only">
-        Minimum puan
+        {t('browse.minScore')}
       </label>
       <div className="mb-3 mt-1 flex min-h-12 items-baseline gap-2" aria-hidden="true">
         {value > 0 ? (
           <>
             <Star className="h-6 w-6 fill-primary text-primary" />
+            {before && <span className="text-muted-foreground">{before}</span>}
             <span className="font-display text-5xl font-bold leading-none tabular-nums">{value.toFixed(1)}</span>
-            <span className="text-muted-foreground">ve üzeri</span>
+            {after && <span className="text-muted-foreground">{after}</span>}
           </>
         ) : (
-          <span className="font-display text-5xl font-bold leading-none">Hepsi</span>
+          <span className="font-display text-5xl font-bold leading-none">{t('browse.anyScore')}</span>
         )}
       </div>
       <input
@@ -118,7 +124,7 @@ export function ScorePanel({
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
         className="w-full rounded-full"
-        aria-valuetext={value > 0 ? `${value} ve üzeri` : 'Puan filtresi yok'}
+        aria-valuetext={value > 0 ? t('browse.andAbove', { value }) : t('browse.noScoreFilter')}
       />
       <div className="mt-1 flex justify-between px-1 text-xs tabular-nums text-muted-foreground" aria-hidden="true">
         {[0, 2, 4, 6, 8, 10].map((tick) => (
@@ -126,7 +132,7 @@ export function ScorePanel({
         ))}
       </div>
       <p className="sr-only" aria-live="polite">
-        {value > 0 ? `${value} ve üzeri` : 'Puan filtresi yok'}
+        {value > 0 ? t('browse.andAbove', { value }) : t('browse.noScoreFilter')}
       </p>
     </>
   )
@@ -156,6 +162,7 @@ function YearField({
   onCommit: (value: number) => void
   initialFocus?: boolean
 }) {
+  const t = useT()
   const applied = value > 0 ? String(value) : ''
   const [draft, setDraft] = useState(applied)
   useEffect(() => setDraft(applied), [applied])
@@ -199,22 +206,15 @@ function YearField({
       />
       {invalid && (
         <p id={`${id}-hint`} role="status" className="mt-1 text-xs text-destructive">
-          {lower} ile {upper} arasında olmalı
+          {t('browse.yearOutOfRange', { lower, upper })}
         </p>
       )}
     </div>
   )
 }
 
-/** "2010'lar", "90'lar": the vowel of the suffix follows the spoken number. */
-const DECADES: Array<{ label: string; from: number }> = [
-  { label: "2020'ler", from: 2020 },
-  { label: "2010'lar", from: 2010 },
-  { label: "2000'ler", from: 2000 },
-  { label: "90'lar", from: 1990 },
-  { label: "80'ler", from: 1980 },
-  { label: "70'ler", from: 1970 },
-]
+/** Decade shortcuts; each label is its own entry, because Turkish suffixes follow the spoken number. */
+const DECADES = [2020, 2010, 2000, 1990, 1980, 1970] as const
 
 export function YearPanel({
   min,
@@ -231,6 +231,7 @@ export function YearPanel({
   onMax: (value: number) => void
   onRange: (min: number, max: number) => void
 }) {
+  const t = useT()
   const latest = options[0]
   const earliest = options[options.length - 1]
   return (
@@ -238,8 +239,8 @@ export function YearPanel({
       <div className="flex items-start gap-4">
         <YearField
           id="year-min"
-          label="En eski yıl"
-          placeholder="İlk film"
+          label={t('browse.oldestYear')}
+          placeholder={t('browse.firstFilm')}
           value={min}
           lower={earliest}
           upper={max > 0 ? max : latest}
@@ -251,8 +252,8 @@ export function YearPanel({
         </span>
         <YearField
           id="year-max"
-          label="En yeni yıl"
-          placeholder="Bugün"
+          label={t('browse.newestYear')}
+          placeholder={t('browse.today')}
           value={max}
           lower={min > 0 ? min : earliest}
           upper={latest}
@@ -260,19 +261,19 @@ export function YearPanel({
         />
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="On yıla göre">
-        {DECADES.map((decade) => {
-          const to = Math.min(decade.from + 9, latest)
-          const active = min === decade.from && max === to
+      <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label={t('browse.byDecade')}>
+        {DECADES.map((from) => {
+          const to = Math.min(from + 9, latest)
+          const active = min === from && max === to
           return (
             <button
-              key={decade.from}
+              key={from}
               type="button"
               aria-pressed={active}
-              onClick={() => (active ? onRange(0, 0) : onRange(decade.from, to))}
+              onClick={() => (active ? onRange(0, 0) : onRange(from, to))}
               className="chip justify-center px-2 max-md:min-h-11"
             >
-              {decade.label}
+              {t(`browse.decade.d${from}`)}
             </button>
           )
         })}
@@ -292,35 +293,32 @@ export function YearPanel({
 
 /** The range in words, with an unset side left open. */
 export function yearEcho(min: number, max: number): string {
-  if (min > 0 && max > 0) return min === max ? `Yalnızca ${min}` : `${min} ve ${max} arası`
-  if (min > 0) return `${min} ve sonrası, günümüze kadar`
-  return `${max} ve öncesi`
+  if (min > 0 && max > 0) {
+    return min === max ? t('browse.yearEcho.only', { year: min }) : t('browse.yearEcho.range', { min, max })
+  }
+  if (min > 0) return t('browse.yearEcho.after', { min })
+  return t('browse.yearEcho.before', { max })
 }
 
 /** The same range, short enough for a chip. */
 export function yearChip(min: number, max: number): string {
-  if (min > 0 && max > 0) return min === max ? String(min) : `${min}–${max}`
-  return min > 0 ? `${min} ve sonrası` : `${max} ve öncesi`
+  if (min > 0 && max > 0) return min === max ? String(min) : t('browse.yearChip.range', { min, max })
+  return min > 0 ? t('browse.yearChip.after', { min }) : t('browse.yearChip.before', { max })
 }
 
 /**
  * `year` is the same order as `newest` on the server, so it is not offered
  * twice; a link that still carries it keeps working under the same name.
  */
-const SORT_LABELS: Record<BrowseSort, string> = {
-  newest: 'En yeni',
-  rating: 'En yüksek puan',
-  year: 'En yeni',
-  title: 'A’dan Z’ye',
+export function sortLabel(sort: BrowseSort): string {
+  return t(`browse.sort.${sort}`)
 }
 
 const SORT_CHOICES: BrowseSort[] = ['newest', 'rating', 'title']
 
-export function sortLabel(sort: BrowseSort): string {
-  return SORT_LABELS[sort]
-}
-
 export function SortMenu({ value, onSelect }: { value: BrowseSort; onSelect: (value: BrowseSort) => void }) {
+  // Subscribes to language changes: the labels below are translated.
+  useT()
   return (
     <>
       {SORT_CHOICES.map((key) => {
@@ -338,7 +336,7 @@ export function SortMenu({ value, onSelect }: { value: BrowseSort; onSelect: (va
               active && 'text-primary',
             )}
           >
-            {SORT_LABELS[key]}
+            {sortLabel(key)}
             {active && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
           </button>
         )

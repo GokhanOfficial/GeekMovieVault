@@ -5,6 +5,7 @@ import { cn } from '../../lib/utils'
 import EpisodeRow from './EpisodeRow'
 import { isUpcoming, seasonLabel, seasonSubtitle } from './detailCopy'
 import { watchKey } from './watchedState'
+import { useT } from '../../i18n'
 
 /** Past this a season is split into ranges; a thousand rows is not a list, it is a wait. */
 const RANGE_SIZE = 50
@@ -38,6 +39,7 @@ export default function EpisodeBrowser({
   current,
   onOpen,
 }: EpisodeBrowserProps) {
+  const t = useT()
   const season = seasons[selectedSeason]
   const switcherRef = useRef<HTMLDivElement>(null)
   const [rangeChoice, setRangeChoice] = useState<{ season: number; index: number } | null>(null)
@@ -103,10 +105,10 @@ export default function EpisodeBrowser({
     <section aria-labelledby="episodes-title" className="gutter scroll-mt-28">
       <div className="mb-5 flex flex-wrap items-end gap-x-5 gap-y-1">
         <h2 id="episodes-title" className="section-title">
-          Bölümler
+          {t('detail.episodes.heading')}
         </h2>
         <p className="text-muted-foreground">
-          {[subtitle, `${episodes.length} bölüm`, year].filter(Boolean).join(', ')}
+          {[subtitle, t('detail.episodes.count', { count: episodes.length }), year].filter(Boolean).join(', ')}
         </p>
       </div>
 
@@ -114,7 +116,7 @@ export default function EpisodeBrowser({
         <div
           ref={switcherRef}
           role="group"
-          aria-label="Sezonlar"
+          aria-label={t('detail.episodes.seasons')}
           className="no-scrollbar relative -mx-[var(--gutter)] mb-6 flex gap-2 overflow-x-auto overscroll-x-contain px-[var(--gutter)] py-1"
         >
           {seasons.map((s, index) => (
@@ -132,14 +134,18 @@ export default function EpisodeBrowser({
       )}
 
       {onMark && aired.length > 0 && (
-        <div role="group" aria-label={`${seasonLabel(season)} işlemleri`} className="-ml-3 mb-4 flex flex-wrap gap-1">
+        <div role="group" aria-label={
+          seasonNumber === 0
+            ? t('detail.episodes.specialsActions')
+            : t('detail.episodes.seasonActions', { season: seasonNumber })
+        } className="-ml-3 mb-4 flex flex-wrap gap-1">
           <button
             type="button"
             disabled={watchedAired === aired.length}
             onClick={() => onMark({ action: 'mark', scope: 'season', season: seasonNumber })}
             className="min-h-11 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40 disabled:hover:text-muted-foreground"
           >
-            Sezonu izlendi işaretle
+            {t('detail.episodes.markSeason')}
           </button>
           <button
             type="button"
@@ -147,13 +153,13 @@ export default function EpisodeBrowser({
             onClick={() => onMark({ action: 'unmark', scope: 'season', season: seasonNumber })}
             className="min-h-11 rounded-md px-3 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40 disabled:hover:text-muted-foreground"
           >
-            İzlenmedi yap
+            {t('detail.episodes.unmarkSeason')}
           </button>
         </div>
       )}
 
       {ranges.length > 0 && (
-        <div role="group" aria-label="Bölüm aralığı" className="-ml-3 mb-6 flex flex-wrap gap-1">
+        <div role="group" aria-label={t('detail.episodes.ranges')} className="-ml-3 mb-6 flex flex-wrap gap-1">
           {ranges.map((r, index) => (
             <button
               key={r.from}
@@ -174,7 +180,7 @@ export default function EpisodeBrowser({
       )}
 
       {episodes.length === 0 ? (
-        <p className="text-muted-foreground">Bu sezonun bölüm listesi henüz yok.</p>
+        <p className="text-muted-foreground">{t('detail.episodes.empty')}</p>
       ) : (
         <ol
           className={cn(
@@ -183,7 +189,11 @@ export default function EpisodeBrowser({
               ? 'gap-x-5 gap-y-1 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] sm:gap-y-7'
               : 'gap-x-12 gap-y-1 xl:grid-cols-2',
           )}
-          aria-label={`${seasonLabel(season)} bölümleri`}>
+          aria-label={
+            seasonNumber === 0
+              ? t('detail.episodes.specialsList')
+              : t('detail.episodes.seasonList', { season: seasonNumber })
+          }>
           {visible.map((ep) => {
             const isWanted = wanted?.season === seasonNumber && wanted.episode === ep.episode_number
             const isWatched = watchedKeys.has(watchKey(seasonNumber, ep.episode_number))

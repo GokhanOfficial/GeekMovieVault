@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { useT } from '../../i18n'
 import { cn } from '../../lib/utils'
 
 interface RailProps {
@@ -39,6 +40,7 @@ export default function Rail({
   className,
   children,
 }: RailProps) {
+  const t = useT()
   const scroller = useRef<HTMLElement | null>(null)
   const [edges, setEdges] = useState({ start: true, end: false })
   const List = ordered ? 'ol' : 'ul'
@@ -98,10 +100,10 @@ export default function Rail({
         >
           {children}
         </List>
-        <Arrow side="left" label={`${title}, önceki öğeler`} disabled={edges.start} onClick={() => move(-1)} />
+        <Arrow side="left" label={t('home.rail.previous', { title })} disabled={edges.start} onClick={() => move(-1)} />
         <Arrow
           side="right"
-          label={`${title}, sonraki öğeler`}
+          label={t('home.rail.next', { title })}
           disabled={!canNext}
           loading={loading && edges.end}
           onClick={() => move(1)}

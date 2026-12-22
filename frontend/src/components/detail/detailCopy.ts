@@ -1,24 +1,27 @@
 import type { CrewMember, Season } from '../../api/media'
+import { getLanguage, t } from '../../i18n/core'
+import { formatDate } from '../../i18n/format'
 import { formatRuntime } from '../../lib/utils'
 
 /** The words and measures of the detail page, kept pure so they can be tested alone. */
 
-/** TMDB's status strings. Anything new is shown as sent rather than hidden. */
-const STATUS_TR: Record<string, string> = {
-  Released: 'Yayında',
-  'Returning Series': 'Devam ediyor',
-  Ended: 'Tamamlandı',
-  Canceled: 'İptal edildi',
-  Cancelled: 'İptal edildi',
-  'In Production': 'Yapım aşamasında',
-  'Post Production': 'Kurgu aşamasında',
-  Planned: 'Planlandı',
-  Pilot: 'Pilot bölüm',
-  Rumored: 'Söylenti',
-}
+/** TMDB's status values. Anything new is shown as sent rather than hidden. */
+const STATUS_KEYS = {
+  Released: 'released',
+  'Returning Series': 'returning',
+  Ended: 'ended',
+  Canceled: 'canceled',
+  Cancelled: 'canceled',
+  'In Production': 'inProduction',
+  'Post Production': 'postProduction',
+  Planned: 'planned',
+  Pilot: 'pilot',
+  Rumored: 'rumored',
+} as const
 
 export function statusLabel(status: string): string {
-  return STATUS_TR[status] ?? status
+  if (!Object.prototype.hasOwnProperty.call(STATUS_KEYS, status)) return status
+  return t(`detail.productionStatus.${STATUS_KEYS[status as keyof typeof STATUS_KEYS]}`)
 }
 
 /** Seconds as "1:02:03" / "23:10". */
@@ -31,10 +34,10 @@ export function formatClock(seconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
 
-/** "1s 12dk kaldı", or '' when the player never learned the length. */
+/** Time left, or '' when the player never learned the length. */
 export function remainingLabel(position: number, duration: number): string {
   const minutes = Math.round((duration - position) / 60)
-  return minutes > 0 ? `${formatRuntime(minutes)} kaldı` : ''
+  return minutes > 0 ? t('detail.remaining', { time: formatRuntime(minutes) }) : ''
 }
 
 /**
@@ -45,7 +48,7 @@ export function formatAirDate(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2}/.test(value)) return value
   const date = new Date(`${value.slice(0, 10)}T00:00:00Z`)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date)
+  return formatDate(date, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
 /** A day that has not come yet. Calendar strings compare correctly as text. */
@@ -67,13 +70,22 @@ export function accusative(n: number): string {
 }
 
 export function episodeCode(season: number, episode: number): string {
-  return `S${season} B${episode}`
+  return t('detail.episode.code', { season, episode })
+}
+
+/**
+ * "Watch S1 B4". Turkish inflects the number after its spoken form; every other
+ * language gets the bare number.
+ */
+export function watchEpisodeLabel(season: number, episode: number): string {
+  return t('detail.action.watchEpisode', { season, episode: getLanguage() === 'tr' ? accusative(episode) : episode })
 }
 
 /** "2. sezon 5. bölüm: Ad", for headings and the player's title bar. */
 export function episodeTitle(season: number, episode: number, name?: string): string {
-  const place = `${season}. sezon ${episode}. bölüm`
-  return name && !isGenericEpisodeName(name) ? `${place}: ${name}` : place
+  return name && !isGenericEpisodeName(name)
+    ? t('detail.episode.titleNamed', { season, episode, name })
+    : t('detail.episode.title', { season, episode })
 }
 
 /** TMDB's filler for an untranslated episode: printing it beside its number says it twice. */
@@ -82,7 +94,7 @@ export function isGenericEpisodeName(name: string): boolean {
 }
 
 export function seasonLabel(season: Pick<Season, 'season_number'>): string {
-  return season.season_number === 0 ? 'Özel bölümler' : `Sezon ${season.season_number}`
+  return season.season_number === 0 ? t('detail.season.specials') : t('detail.season.label', { season: season.season_number })
 }
 
 /** A season's own name, when it has one ("Kitap bir: Su"). */
@@ -103,25 +115,25 @@ export function titleSizeClass(title: string): string {
   return 'text-[clamp(2.5rem,4.6vw,4.75rem)]'
 }
 
-/** Job titles worth a line in the credit block, in billing order. */
-const CREDIT_JOBS: [label: string, jobs: string[]][] = [
-  ['Yönetmen', ['Director', 'Series Director', 'Chief Director']],
-  ['Yaratıcı', ['Creator']],
-  ['Senaryo', ['Screenplay', 'Writer', 'Teleplay', 'Series Composition']],
-  ['Özgün eser', ['Novel', 'Book', 'Comic Book', 'Original Story', 'Original Concept', 'Story', 'Characters']],
-  ['Yapımcı', ['Producer']],
-  ['Yürütücü yapımcı', ['Executive Producer']],
-  ['Ortak yürütücü yapımcı', ['Co-Executive Producer']],
-  ['Görüntü yönetmeni', ['Director of Photography', 'Cinematography']],
-  ['Kurgu', ['Editor']],
-  ['Müzik', ['Original Music Composer', 'Music']],
-  ['Yapım tasarımı', ['Production Design']],
-  ['Karakter tasarımı', ['Character Designer']],
-  ['Sanat yönetimi', ['Art Direction', 'Art Designer']],
-  ['Kostüm tasarımı', ['Costume Design']],
-  ['Ses yönetmeni', ['Sound Director']],
-  ['Oyuncu seçimi', ['Casting']],
-]
+/** TMDB job names worth a line in the credit block, in billing order. */
+const CREDIT_JOBS = [
+  ['director', ['Director', 'Series Director', 'Chief Director']],
+  ['creator', ['Creator']],
+  ['screenplay', ['Screenplay', 'Writer', 'Teleplay', 'Series Composition']],
+  ['sourceMaterial', ['Novel', 'Book', 'Comic Book', 'Original Story', 'Original Concept', 'Story', 'Characters']],
+  ['producer', ['Producer']],
+  ['executiveProducer', ['Executive Producer']],
+  ['coExecutiveProducer', ['Co-Executive Producer']],
+  ['photography', ['Director of Photography', 'Cinematography']],
+  ['editor', ['Editor']],
+  ['music', ['Original Music Composer', 'Music']],
+  ['productionDesign', ['Production Design']],
+  ['characterDesign', ['Character Designer']],
+  ['artDirection', ['Art Direction', 'Art Designer']],
+  ['costumeDesign', ['Costume Design']],
+  ['soundDirector', ['Sound Director']],
+  ['casting', ['Casting']],
+] as const
 
 export interface Credit {
   label: string
@@ -131,14 +143,15 @@ export interface Credit {
 /** The crew as a poster prints it: a few roles, a few names each. */
 export function creditLines(crew: CrewMember[], maxLines = 9, maxNames = 3): Credit[] {
   const lines: Credit[] = []
-  for (const [label, jobs] of CREDIT_JOBS) {
-    const names = [...new Set(crew.filter((c) => jobs.includes(c.job)).map((c) => c.name))]
-    if (names.length > 0) lines.push({ label, names: names.slice(0, maxNames) })
+  for (const [role, jobs] of CREDIT_JOBS) {
+    const wanted: readonly string[] = jobs
+    const names = [...new Set(crew.filter((c) => wanted.includes(c.job)).map((c) => c.name))]
+    if (names.length > 0) lines.push({ label: t(`detail.credit.${role}`), names: names.slice(0, maxNames) })
   }
   return lines.slice(0, maxLines)
 }
 
-/** TMDB marks animation roles "(voice)"; a Turkish page says it in Turkish. */
+/** TMDB marks animation roles "(voice)"; the page says it in the UI language. */
 export function characterLabel(character: string): string {
-  return character.replace(/\(voice\)/gi, '(ses)').replace(/\(uncredited\)/gi, '').trim()
+  return character.replace(/\(voice\)/gi, () => `(${t('detail.voice')})`).replace(/\(uncredited\)/gi, '').trim()
 }

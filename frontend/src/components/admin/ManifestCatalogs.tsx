@@ -1,8 +1,13 @@
 import type { Manifest, ManifestCatalog } from '../../api/admin'
+import { lower, useT } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { Switch } from '../settings/Switch'
 
-const TYPE_LABEL: Record<string, string> = { movie: 'Film', serie: 'Dizi', anime: 'Anime' }
+const KNOWN_TYPES = {
+  movie: { heading: 'admin.mediaType.movie', list: 'admin.catalogs.movieList' },
+  serie: { heading: 'admin.mediaType.series', list: 'admin.catalogs.seriesList' },
+  anime: { heading: 'admin.mediaType.anime', list: 'admin.catalogs.animeList' },
+} as const
 const TYPE_ORDER = ['movie', 'serie', 'anime']
 
 function groupByType(catalogs: ManifestCatalog[]): [string, ManifestCatalog[]][] {
@@ -22,14 +27,24 @@ interface ManifestCatalogsProps {
 
 export function ManifestCatalogs({ manifest, busy, onToggle }: ManifestCatalogsProps) {
   const name = manifest.label || manifest.url
+  const t = useT()
+  const known = (type: string) => (Object.prototype.hasOwnProperty.call(KNOWN_TYPES, type) ? KNOWN_TYPES[type as keyof typeof KNOWN_TYPES] : null)
+  const headingOf = (type: string) => {
+    const entry = known(type)
+    return entry ? t(entry.heading) : type
+  }
+  const listLabelOf = (type: string) => {
+    const entry = known(type)
+    return entry ? t(entry.list, { name }) : t('admin.catalogs.otherList', { name, type: lower(type) })
+  }
   return (
-    <section aria-label={`${name} katalog listesi`}>
+    <section aria-label={t('admin.catalogs.sectionLabel', { name })}>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2">
-        <h4 className="font-display text-2xl font-bold">Kataloglar</h4>
+        <h4 className="font-display text-2xl font-bold">{t('admin.catalogs.title')}</h4>
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span aria-hidden="true">Anasayfada göster</span>
+          <span aria-hidden="true">{t('admin.catalogs.showOnHome')}</span>
           <Switch
-            label={`${name} anasayfa katalogları`}
+            label={t('admin.catalogs.homeSwitch', { name })}
             checked={manifest.catalogs.some((c) => c.enabled)}
             disabled={busy}
             onCheckedChange={onToggle}
@@ -41,10 +56,10 @@ export function ManifestCatalogs({ manifest, busy, onToggle }: ManifestCatalogsP
         {groupByType(manifest.catalogs).map(([type, catalogs]) => (
           <div key={type}>
             <h5 className="border-t border-border/50 pt-3 text-sm font-semibold text-muted-foreground">
-              {TYPE_LABEL[type] ?? type} ({catalogs.length})
+              {headingOf(type)} ({catalogs.length})
             </h5>
             <ul
-              aria-label={`${name} ${(TYPE_LABEL[type] ?? type).toLocaleLowerCase('tr-TR')} katalogları`}
+              aria-label={listLabelOf(type)}
               className="mt-2 gap-x-12 sm:columns-2 xl:columns-3"
             >
               {catalogs.map((catalog) => (

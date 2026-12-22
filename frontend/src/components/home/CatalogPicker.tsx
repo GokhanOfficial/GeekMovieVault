@@ -99,7 +99,7 @@ export default function CatalogPicker({ catalogs, genres, selectedKey, onSelect,
       >
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 pb-4 pt-5 md:px-8 md:pt-7">
           <h2 id={titleId} className="section-title">
-            Kataloglar
+            {t('home.catalogs.title')}
           </h2>
           <div className="relative order-last w-full md:order-none md:ml-auto md:w-72">
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -108,15 +108,15 @@ export default function CatalogPicker({ catalogs, genres, selectedKey, onSelect,
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Tür ya da tema ara"
-              aria-label="Tür ya da tema ara"
+              placeholder={t('home.catalogs.search')}
+              aria-label={t('home.catalogs.search')}
               className="h-11 w-full rounded-full bg-foreground/10 pl-11 pr-4 text-base outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-search-cancel-button]:appearance-none"
             />
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Kapat"
+            aria-label={t('home.catalogs.close')}
             className="ml-auto flex h-11 w-11 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/10 hover:text-foreground md:ml-0"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -125,10 +125,10 @@ export default function CatalogPicker({ catalogs, genres, selectedKey, onSelect,
 
         <div className="flex-1 overflow-y-auto overscroll-contain px-5 pb-8 md:px-8">
           <p className="sr-only" role="status">
-            {searching ? `${matches.length} katalog bulundu` : ''}
+            {searching ? t('home.catalogs.found', { count: matches.length }) : ''}
           </p>
           {matches.length === 0 ? (
-            <p className="py-10 text-muted-foreground">“{query.trim()}” adında bir katalog yok.</p>
+            <p className="py-10 text-muted-foreground">{t('home.catalogs.noMatch', { query: query.trim() })}</p>
           ) : (
             groups.map((group) => (
               <div key={group.label || 'matches'} className="pb-6">

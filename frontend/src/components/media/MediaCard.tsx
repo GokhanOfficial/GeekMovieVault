@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Star } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { MEDIA_TYPE_LABEL, type MediaItem, type MediaType } from '../../api/media'
+import { useT } from '../../i18n/react'
 
 export function mediaHref(item: Pick<MediaItem, 'id' | 'type'>): string {
   return `/media/${item.id}?type=${item.type}`
@@ -21,6 +22,7 @@ export function episodeHref(item: Pick<MediaItem, 'id' | 'type'>, season: number
  * whole grid and each blurred layer is real GPU work on a phone.
  */
 export function RatingBadge({ value, className }: { value: number; className?: string }) {
+  const t = useT()
   if (!(value > 0)) return null
   return (
     <span
@@ -31,12 +33,14 @@ export function RatingBadge({ value, className }: { value: number; className?: s
     >
       <Star className="h-3 w-3 fill-primary text-primary" aria-hidden="true" />
       {value.toFixed(1)}
-      <span className="sr-only">puan</span>
+      <span className="sr-only">{t('media.rating')}</span>
     </span>
   )
 }
 
 export function TypeBadge({ type, className }: { type: MediaType; className?: string }) {
+  // The label is read from the current language; this re-renders when it changes.
+  useT()
   return (
     <span className={cn('rounded-sm bg-black/75 px-1.5 py-0.5 text-xs font-medium text-white', className)}>
       {MEDIA_TYPE_LABEL[type]}
@@ -76,6 +80,7 @@ function plateHue(title: string): number {
 
 /** A title with no artwork gets a typographic poster instead of an empty box. */
 function NoArt({ title, poster }: { title: string; poster: boolean }) {
+  const t = useT()
   const hue = plateHue(title)
   // Set as large as the plate allows: total length decides, the longest word caps.
   const longest = Math.max(...title.split(/\s+/).map((word) => word.length))
@@ -98,7 +103,7 @@ function NoArt({ title, poster }: { title: string; poster: boolean }) {
           style={{ fontSize: `${size}cqw` }}
           aria-hidden="true"
         />
-        <span className="text-2xs opacity-75">{poster ? 'Poster yok' : 'Görsel yok'}</span>
+        <span className="text-2xs opacity-75">{poster ? t('media.noPoster') : t('media.noImage')}</span>
       </div>
     </div>
   )
@@ -142,6 +147,7 @@ export default function MediaCard({
   actions,
   className,
 }: MediaCardProps) {
+  const t = useT()
   const isPoster = variant === 'poster'
   const image = isPoster ? tmdbSize(item.poster, 'w342') : item.backdrop || item.poster
   const dimensions = isPoster ? { width: 400, height: 600 } : { width: 640, height: 360 }
@@ -172,7 +178,7 @@ export default function MediaCard({
       <Link
         to={to ?? mediaHref(item)}
         className="group/link block focus-visible:outline-none"
-        aria-label={`${item.title} — ${MEDIA_TYPE_LABEL[item.type]} detaylarını aç`}
+        aria-label={t(`media.openDetails.${item.type}`, { title: item.title })}
       >
         <div
           className={cn(
@@ -227,7 +233,7 @@ export default function MediaCard({
               <span className="ml-auto inline-flex shrink-0 items-baseline gap-1 tabular-nums">
                 <Star className="h-3 w-3 translate-y-px fill-primary text-primary" aria-hidden="true" />
                 {rating.toFixed(1)}
-                <span className="sr-only">puan</span>
+                <span className="sr-only">{t('media.rating')}</span>
               </span>
             )}
           </div>

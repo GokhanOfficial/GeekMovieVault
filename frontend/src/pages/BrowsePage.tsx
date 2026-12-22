@@ -37,6 +37,7 @@ import {
   type BrowseReading,
 } from '../lib/browse'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { compare, useT } from '../i18n'
 import { useIntersectionObserver } from '../hooks/useIntersectionObserver'
 
 /**
@@ -52,11 +53,7 @@ import { useIntersectionObserver } from '../hooks/useIntersectionObserver'
  * `korean_series` shelf, which is a curated row rather than a browse category,
  * still exists and still renders it.
  */
-const TYPE_TABS: Array<{ key: MediaType; label: string }> = [
-  { key: 'movie', label: 'Filmler' },
-  { key: 'serie', label: 'Diziler' },
-  { key: 'anime', label: 'Anime' },
-]
+const TYPE_TABS = ['movie', 'serie', 'anime'] as const satisfies readonly MediaType[]
 
 /** Rating floor as a slider: 0.5 steps, so every position is a real filter. */
 const RATING_STEP = 0.5
@@ -146,11 +143,27 @@ const YEAR_OPTIONS: number[] = (() => {
   return options
 })()
 
+/** What one response said it applied, kept so the notices are worded at render. */
+interface Applied {
+  filters: BrowseOut['applied_filters']
+  /** The type that request asked for. */
+  type: MediaType
+}
+
+const asResponse = (applied: Applied) => ({ applied_filters: applied.filters }) as BrowseOut
+
+/** Accessible names that carry the year range, one whole entry per shape. */
+function yearShape(min: number, max: number) {
+  if (min > 0 && max > 0) return min === max ? 'only' : 'range'
+  return min > 0 ? 'after' : 'before'
+}
+
 /** Must match the header the bar docks under; see `--header-h`. */
 const HEADER_HEIGHT = 72
 
 export default function BrowsePage() {
-  useDocumentTitle('Keşfet')
+  const t = useT()
+  useDocumentTitle(t('nav.discover'))
   const [searchParams, setSearchParams] = useSearchParams()
 
   // The filter state is read through a memo keyed on `searchParams.toString()`
@@ -201,13 +214,15 @@ export default function BrowsePage() {
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(false)
   // A load-more that failed. Separate from `error` on purpose: a paging failure
   // must be visible without hiding the rows the user already has, and `error`
   // replaces the grid wholesale.
-  const [moreError, setMoreError] = useState('')
+  const [moreError, setMoreError] = useState(false)
   const [reading, setReading] = useState<BrowseReading>(EMPTY_READING)
-  const [appliedNotice, setAppliedNotice] = useState('')
+  const [firstApplied, setFirstApplied] = useState<Applied | null>(null)
+  /** The latest response that answered with another type than the one asked for. */
+  const [substituted, setSubstituted] = useState<Applied | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [docked, setDocked] = useState(false)
   const dockRef = useRef<HTMLDivElement>(null)
@@ -276,8 +291,10 @@ export default function BrowsePage() {
       // headings have to read in Turkish order, and `sort` on a raw key would
       // put "Belgesel ve tarih" under B in a different place than it belongs.
       // The catch-all closes the list.
-      .sort((a, b) => Number(a.group === 'diger') - Number(b.group === 'diger') || a.label.localeCompare(b.label, 'tr'))
-  }, [pickableGenres])
+      .sort((a, b) => Number(a.group === 'diger') - Number(b.group === 'diger') || compare(a.label, b.label))
+    // The group labels and their order follow the language, which `t` stands for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickableGenres, t])
 
   const request = useCallback(
     (nextPage: number, signal: AbortSignal) =>
@@ -309,7 +326,7 @@ export default function BrowsePage() {
     setLoadingMore(true)
     // Cleared on every attempt, so a retry that succeeds does not leave a stale
     // failure banner next to a grid that just grew.
-    setMoreError('')
+    setMoreError(false)
     const nextPage = page + 1
     try {
       const res = await request(nextPage, controller.signal)
@@ -361,6 +378,9 @@ export default function BrowsePage() {
         const merged = mergePagedBrowse(prev, readBrowse(res.data, rows || undefined, urlType))
         return { ...merged, loaded: rows || prev.loaded }
       })
+      if (readBrowse(res.data, undefined, urlType).typeMismatch) {
+        setSubstituted({ filters: res.data.applied_filters, type: urlType })
+      }
     } catch (err) {
       if (controller.signal.aborted || requestKey !== filterKeyRef.current) return
       // Only `console.error` before: the failure set `hasMore` false, which
@@ -369,7 +389,7 @@ export default function BrowsePage() {
       // already on screen are kept.
       console.error('Daha fazla sonuç yüklenemedi', err)
       setHasMore(false)
-      setMoreError('Daha fazla sonuç yüklenemedi. Yukarıdakiler hâlâ geçerli.')
+      setMoreError(true)
     } finally {
       // Identity check: a newer page may already own the flags, and this run
       // must not clear its spinner.
@@ -419,9 +439,9 @@ export default function BrowsePage() {
     // changed the filter set.
     const requestKey = filterKey
     setLoading(true)
-    setError('')
-    setAppliedNotice('')
-    setMoreError('')
+    setError(false)
+    setFirstApplied(null)
+    setMoreError(false)
     setPage(1)
 
     request(1, controller.signal)
@@ -435,7 +455,9 @@ export default function BrowsePage() {
         setPage(1)
         setHasMore(res.data.has_next)
         setReading(readBrowse(res.data, undefined, urlType))
-        setAppliedNotice(appliedFilterNotice(res.data, { limit: PAGE_SIZE, type: urlType }))
+        const applied = { filters: res.data.applied_filters, type: urlType }
+        setFirstApplied(applied)
+        setSubstituted(readBrowse(res.data, undefined, urlType).typeMismatch ? applied : null)
       })
       .catch((err) => {
         if (controller.signal.aborted) return
@@ -445,7 +467,8 @@ export default function BrowsePage() {
         setItems([])
         setHasMore(false)
         setReading(EMPTY_READING)
-        setError('Sonuçlar yüklenemedi. Bağlantını kontrol edip tekrar dene.')
+        setSubstituted(null)
+        setError(true)
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -582,35 +605,86 @@ export default function BrowsePage() {
   const genreName = (key: string) => genreLabel(key, genres.find((genre) => genre.key === key)?.label_tr)
   const hasYears = urlYearMin > 0 || urlYearMax > 0
   const hasFilters = urlGenres.length > 0 || urlMinVote > 0 || hasYears
+  const removeYearsLabel = () => {
+    switch (yearShape(urlYearMin, urlYearMax)) {
+      case 'only':
+        return t('browse.removeYears.only', { year: urlYearMin })
+      case 'range':
+        return t('browse.removeYears.range', { min: urlYearMin, max: urlYearMax })
+      case 'after':
+        return t('browse.removeYears.after', { min: urlYearMin })
+      default:
+        return t('browse.removeYears.before', { max: urlYearMax })
+    }
+  }
   const chips = [
-    ...urlGenres.map((key) => ({ id: key, label: genreName(key), remove: () => setGenre(key) })),
-    ...(urlMinVote > 0 ? [{ id: 'vote', label: `${urlMinVote} ve üzeri puan`, remove: clearVote }] : []),
-    ...(hasYears ? [{ id: 'years', label: yearChip(urlYearMin, urlYearMax), remove: () => setYears(0, 0) }] : []),
+    ...urlGenres.map((key) => ({
+      id: key,
+      label: genreName(key),
+      removeLabel: t('browse.removeGenre', { genre: genreName(key) }),
+      remove: () => setGenre(key),
+    })),
+    ...(urlMinVote > 0
+      ? [
+          {
+            id: 'vote',
+            label: t('browse.scoreChip', { value: urlMinVote }),
+            removeLabel: t('browse.removeScore', { value: urlMinVote }),
+            remove: clearVote,
+          },
+        ]
+      : []),
+    ...(hasYears
+      ? [
+          {
+            id: 'years',
+            label: yearChip(urlYearMin, urlYearMax),
+            removeLabel: removeYearsLabel(),
+            remove: () => setYears(0, 0),
+          },
+        ]
+      : []),
   ]
   // Both checks can notice the same substitution; it is said once.
-  const notices = [...new Set([reading.typeMismatch, appliedNotice].filter(Boolean))]
-  const resultText = loading ? 'Yükleniyor' : error || resultCountLabel(reading)
+  const typeMismatch = substituted ? readBrowse(asResponse(substituted), 0, substituted.type).typeMismatch : ''
+  const appliedNotice = firstApplied
+    ? appliedFilterNotice(asResponse(firstApplied), { limit: PAGE_SIZE, type: firstApplied.type })
+    : ''
+  const notices = [...new Set([typeMismatch, appliedNotice].filter(Boolean))]
+  const resultText = loading ? t('common.loading') : error ? t('browse.loadFailed') : resultCountLabel(reading)
+  const yearTrigger = () => {
+    switch (yearShape(urlYearMin, urlYearMax)) {
+      case 'only':
+        return t('browse.yearTrigger.only', { year: urlYearMin })
+      case 'range':
+        return t('browse.yearTrigger.range', { min: urlYearMin, max: urlYearMax })
+      case 'after':
+        return t('browse.yearTrigger.after', { min: urlYearMin })
+      default:
+        return t('browse.yearTrigger.before', { max: urlYearMax })
+    }
+  }
 
   return (
     <div className="page">
       {!loading && <Ambient src={items[0]?.backdrop || items[0]?.poster} strength={0.28} />}
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-10 gap-y-2">
-        <h1 className="page-title">Keşfet</h1>
+        <h1 className="page-title">{t('nav.discover')}</h1>
         <p className="text-sm text-muted-foreground md:order-last" role="status" aria-live="polite">
           {error ? '' : resultText}
           {error && <span className="sr-only">{resultText}</span>}
         </p>
-        <div className="flex w-full gap-6 md:mr-auto md:w-auto" role="group" aria-label="Türe göre filtrele">
-          {TYPE_TABS.map((tab) => (
+        <div className="flex w-full gap-6 md:mr-auto md:w-auto" role="group" aria-label={t('browse.typeFilter')}>
+          {TYPE_TABS.map((key) => (
             <button
-              key={tab.key}
+              key={key}
               type="button"
-              onClick={() => setType(tab.key)}
-              className={wordTab(urlType === tab.key)}
-              aria-pressed={urlType === tab.key}
+              onClick={() => setType(key)}
+              className={wordTab(urlType === key)}
+              aria-pressed={urlType === key}
             >
-              {tab.label}
+              {t(`browse.tabs.${key}`)}
             </button>
           ))}
         </div>
@@ -627,27 +701,27 @@ export default function BrowsePage() {
           <FilterPopover
             label={
               <>
-                Tür
+                {t('browse.genre')}
                 {urlGenres.length > 0 && <span className="tabular-nums text-primary">{urlGenres.length}</span>}
               </>
             }
-            triggerLabel={urlGenres.length > 0 ? `Tür, ${urlGenres.length} seçili` : 'Tür'}
-            title="Türler"
+            triggerLabel={urlGenres.length > 0 ? t('browse.genreSelected', { count: urlGenres.length }) : t('browse.genre')}
+            title={t('browse.genresTitle')}
             active={urlGenres.length > 0}
             panelClassName="w-[min(44rem,calc(100vw-2*var(--gutter)))] pb-3"
-            doneLabel="Sonuçları gör"
+            doneLabel={t('browse.done')}
           >
             {() => (
               <GenrePanel groups={groups} failed={genresError} selected={urlGenres} onToggle={setGenre} onClear={clearGenres} />
             )}
           </FilterPopover>
           <FilterPopover
-            label="Puan"
-            triggerLabel={draftVote > 0 ? `Puan, en az ${draftVote}` : 'Puan'}
-            title="Minimum puan"
+            label={t('browse.score')}
+            triggerLabel={draftVote > 0 ? t('browse.scoreAtLeast', { value: draftVote }) : t('browse.score')}
+            title={t('browse.minScore')}
             active={draftVote > 0}
             panelClassName="w-80"
-            doneLabel="Sonuçları gör"
+            doneLabel={t('browse.done')}
           >
             {() => (
               <ScorePanel
@@ -659,12 +733,12 @@ export default function BrowsePage() {
             )}
           </FilterPopover>
           <FilterPopover
-            label="Yıl"
-            triggerLabel={hasYears ? `Yıl, ${yearChip(urlYearMin, urlYearMax)}` : 'Yıl'}
-            title="Yıl aralığı"
+            label={t('browse.year')}
+            triggerLabel={hasYears ? yearTrigger() : t('browse.year')}
+            title={t('browse.yearRange')}
             active={hasYears}
             panelClassName="w-80"
-            doneLabel="Sonuçları gör"
+            doneLabel={t('browse.done')}
           >
             {() => (
               <YearPanel
@@ -682,8 +756,8 @@ export default function BrowsePage() {
             kind="menu"
             align="end"
             label={<span className="max-sm:hidden">{sortLabel(urlSort)}</span>}
-            triggerLabel={`Sıralama: ${sortLabel(urlSort)}`}
-            title="Sıralama"
+            triggerLabel={t(`browse.sortTrigger.${urlSort}`)}
+            title={t('browse.sortTitle')}
             icon={<ArrowUpDown className="-ml-1 h-4 w-4 opacity-70" aria-hidden="true" />}
             className="ml-auto lg:order-last"
             panelClassName="w-56"
@@ -706,7 +780,7 @@ export default function BrowsePage() {
                   key={chip.id}
                   type="button"
                   onClick={chip.remove}
-                  aria-label={`${chip.label} filtresini kaldır`}
+                  aria-label={chip.removeLabel}
                   className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-primary/15 pl-4 pr-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/25"
                 >
                   {chip.label}
@@ -718,7 +792,7 @@ export default function BrowsePage() {
                 onClick={resetAll}
                 className="min-h-11 shrink-0 rounded-full px-3 text-sm font-semibold text-foreground/75 transition-colors hover:text-foreground"
               >
-                Filtreleri sıfırla
+                {t('browse.reset')}
               </button>
             </div>
           )}
@@ -737,17 +811,17 @@ export default function BrowsePage() {
       {!loading && error && (
         <EmptyState
           role="alert"
-          title="Perde açılmadı"
-          description={error}
-          action={<Button onClick={() => setAttempt((value) => value + 1)}>Tekrar dene</Button>}
+          title={t('browse.loadFailedTitle')}
+          description={t('browse.loadFailed')}
+          action={<Button onClick={() => setAttempt((value) => value + 1)}>{t('common.retry')}</Button>}
         />
       )}
 
       {!loading && !error && items.length === 0 && (
         <EmptyState
-          title={urlGenres.length > 0 ? 'Seçtiğin filtrelere uyan içerik bulunamadı.' : 'Bu filtrelere uyan içerik bulunamadı.'}
-          description="Bir filtreyi kaldırmak ya da yıl aralığını genişletmek genelde yeter."
-          action={hasFilters && <Button onClick={resetAll}>Tüm filtreleri kaldır</Button>}
+          title={urlGenres.length > 0 ? t('browse.emptyWithGenres') : t('browse.empty')}
+          description={t('browse.emptyHint')}
+          action={hasFilters && <Button onClick={resetAll}>{t('browse.removeAll')}</Button>}
         />
       )}
 
@@ -767,7 +841,7 @@ export default function BrowsePage() {
             {loadingMore && (
               <>
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
-                <span className="sr-only">Daha fazla sonuç yükleniyor</span>
+                <span className="sr-only">{t('browse.loadingMore')}</span>
               </>
             )}
           </div>
@@ -778,9 +852,9 @@ export default function BrowsePage() {
               the alternative is a grid that quietly stops growing. */}
           {moreError && !loadingMore && (
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2" role="alert">
-              <p className="text-sm text-destructive">{moreError}</p>
+              <p className="text-sm text-destructive">{t('browse.moreFailed')}</p>
               <Button variant="secondary" size="sm" className="min-h-11" onClick={() => void loadMore(true)}>
-                Yeniden dene
+                {t('browse.retryMore')}
               </Button>
             </div>
           )}
@@ -794,7 +868,7 @@ export default function BrowsePage() {
                   void loadMore()
                 }}
               >
-                Daha fazla göster
+                {t('browse.showMore')}
               </Button>
             </div>
           )}

@@ -5,6 +5,7 @@ import type { ProgressItem } from '../../api/tracking'
 import { tmdbSize } from '../../lib/image'
 import { cn, formatRuntime } from '../../lib/utils'
 import { episodeCode, formatAirDate, isGenericEpisodeName, isUpcoming } from './detailCopy'
+import { useT } from '../../i18n'
 
 interface EpisodeRowProps {
   episode: Episode
@@ -25,6 +26,7 @@ interface EpisodeRowProps {
 
 /** The "⋯" menu: what the check alone cannot say. */
 function RowMenu({ label, onThrough }: { label: string; onThrough: () => void }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -56,7 +58,7 @@ function RowMenu({ label, onThrough }: { label: string; onThrough: () => void })
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${label} — diğer işlemler`}
+        aria-label={t('detail.row.menu', { label })}
         onClick={() => setOpen((value) => !value)}
         className="-mr-1.5 -mt-1.5 flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground aria-expanded:bg-foreground/10 aria-expanded:opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 [@media(hover:none)]:opacity-100"
       >
@@ -65,7 +67,7 @@ function RowMenu({ label, onThrough }: { label: string; onThrough: () => void })
       {open && (
         <div
           role="menu"
-          aria-label={`${label} işlemleri`}
+          aria-label={t('detail.row.menuList', { label })}
           className="absolute right-0 top-full z-20 mt-1 w-max animate-fade-in rounded-lg bg-popover p-1 shadow-panel"
         >
           <button
@@ -79,7 +81,7 @@ function RowMenu({ label, onThrough }: { label: string; onThrough: () => void })
             }}
             className="flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm font-medium transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10"
           >
-            Buraya kadar izlendi
+            {t('detail.row.watchedThrough')}
           </button>
         </div>
       )}
@@ -95,10 +97,11 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
   { episode, seasonNumber, stacked, playing, wanted, progress, watched, onToggleWatched, onWatchedThrough, onOpen },
   ref,
 ) {
+  const t = useT()
   const percent = progress ? Math.min(100, Math.max(0, Math.round(progress.progress_percent))) : 0
   // TMDB names repeat or are empty, so the code is what says which episode this is.
   const code = episodeCode(seasonNumber, episode.episode_number)
-  const label = episode.name ? `${code}: ${episode.name}` : code
+  const label = episode.name ? t('detail.episode.codeNamed', { code, name: episode.name }) : code
   const started = !watched && !progress?.completed && percent > 0
   const generic = isGenericEpisodeName(episode.name)
   const upcoming = isUpcoming(episode.air_date)
@@ -157,7 +160,7 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
           <button
             type="button"
             aria-pressed={watched}
-            aria-label={`${label} — izlendi`}
+            aria-label={t('detail.row.watchedToggle', { label })}
             onClick={onToggleWatched}
             className={cn(
               'absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full transition-opacity after:absolute after:-inset-2.5 after:content-[""]',
@@ -182,7 +185,7 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
             aria-valuenow={percent}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-label={`${episode.name} izleme ilerlemesi`}
+            aria-label={t('detail.row.progress', { name: episode.name })}
           >
             <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
           </div>
@@ -193,7 +196,7 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
         <div className="flex items-start justify-between gap-2">
           <h3 className="font-semibold leading-snug">
             <span className="sr-only">
-              Sezon {seasonNumber}, Bölüm {episode.episode_number}:{' '}
+              {t('detail.row.position', { season: seasonNumber, episode: episode.episode_number })}{' '}
             </span>
             {!generic && (
               <span className="mr-2 font-display text-xl font-bold leading-none text-foreground/60" aria-hidden="true">
@@ -205,12 +208,13 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
           {markable && onWatchedThrough && <RowMenu label={label} onThrough={onWatchedThrough} />}
         </div>
         <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
-          {playing && <span className="font-semibold text-primary">Şimdi oynuyor</span>}
-          {watched && !playing && <span>İzlendi</span>}
+          {playing && <span className="font-semibold text-primary">{t('detail.row.playing')}</span>}
+          {watched && !playing && <span>{t('detail.row.watched')}</span>}
           {episode.air_date && (
             <span>
-              {formatAirDate(episode.air_date)}
-              {upcoming && ' (yayınlanacak)'}
+              {upcoming
+                ? t('detail.row.upcoming', { date: formatAirDate(episode.air_date) })
+                : formatAirDate(episode.air_date)}
             </span>
           )}
           {runtime && <span>{runtime}</span>}
@@ -223,7 +227,7 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`${label} — izle`}
+        aria-label={t('detail.row.play', { label })}
         className="absolute inset-0 rounded-lg"
       />
     </li>

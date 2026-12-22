@@ -5,6 +5,7 @@ import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
+import { useT } from '../../i18n'
 import { PROVIDER_META, buildCallbackUri, validateOwnApp, type ProviderFormState } from './integrations'
 
 export interface OwnAppSectionProps {
@@ -29,18 +30,21 @@ export interface OwnAppSectionProps {
 export function OwnAppSection(props: OwnAppSectionProps) {
   const { provider, status, form, busy } = props
   const meta = PROVIDER_META[provider]
+  const t = useT()
   const source = status.credential_source
   // With the shared app it stays out of the way; otherwise it is where the viewer works.
   const [open, setOpen] = useState(source !== 'server')
   const [confirm, setConfirm] = useState<'save' | 'revert' | null>(null)
-  const [fieldError, setFieldError] = useState('')
+  // Whether the last save attempt was refused; the reason is worked out at render.
+  const [refused, setRefused] = useState(false)
   const locked = busy !== null
   const sectionId = `${provider}-own-app`
   const callbackUri = buildCallbackUri(provider)
+  const fieldError = refused ? validateOwnApp(provider, form, source) : null
 
   const requestSave = () => {
     const problem = validateOwnApp(provider, form, source)
-    setFieldError(problem ?? '')
+    setRefused(problem !== null)
     if (problem) return
     // A new secret alone leaves the client ID, and so the connection, as it is.
     const changesClient = form.api_key.trim() !== ''
@@ -68,12 +72,12 @@ export function OwnAppSection(props: OwnAppSectionProps) {
         onClick={() => setOpen((value) => !value)}
         className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground"
       >
-        Kendi uygulamanı kullan
+        {t('integrations.ownApp.toggle')}
         <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
       </button>
       {source === 'user' && (
         <span className="ml-3 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
-          Kendi uygulaman
+          {t('integrations.ownApp.badge')}
         </span>
       )}
 
@@ -81,15 +85,13 @@ export function OwnAppSection(props: OwnAppSectionProps) {
         {open && (
           <div className="mt-3 space-y-6">
             <p className="max-w-[60ch] text-sm text-muted-foreground">
-              Ortak uygulama yerine kendi {meta.title} uygulamanla bağlanabilirsin. Uygulamayı {meta.title}{' '}
-              sitesinde sen oluşturursun; anahtarların yalnızca hesabına kaydedilir.
+              {t('integrations.ownApp.intro', { service: meta.title })}
             </p>
 
             <ol className="list-decimal space-y-4 pl-5 text-sm text-muted-foreground">
               <li className="space-y-2 pl-1">
                 <span className="block">
-                  {meta.title} sitesinde yeni bir uygulama oluştur ve Redirect URI alanına bu adresi birebir
-                  yapıştır:
+                  {t('integrations.ownApp.createStep', { service: meta.title })}
                 </span>
                 <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                   <code
@@ -100,18 +102,18 @@ export function OwnAppSection(props: OwnAppSectionProps) {
                   </code>
                   <Button
                     variant="secondary"
-                    aria-label={`${meta.title} Callback URI kopyala`}
+                    aria-label={t('integrations.ownApp.copyLabel', { service: meta.title })}
                     onClick={() => props.onCopyCallback(callbackUri)}
                   >
                     {props.copied ? (
                       <>
                         <Check className="mr-2 h-4 w-4 text-positive" aria-hidden="true" />
-                        Kopyalandı
+                        {t('integrations.ownApp.copied')}
                       </>
                     ) : (
                       <>
                         <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
-                        Kopyala
+                        {t('integrations.ownApp.copy')}
                       </>
                     )}
                   </Button>
@@ -122,23 +124,20 @@ export function OwnAppSection(props: OwnAppSectionProps) {
                   rel="noopener noreferrer"
                   className="inline-flex min-h-11 items-center gap-2 rounded-md font-semibold text-primary underline-offset-4 hover:underline"
                 >
-                  {meta.consoleLabel}
+                  {t(`integrations.${provider}.consoleLabel`)}
                   <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 </a>
                 {provider === 'trakt' ? (
                   <ul className="list-disc space-y-1 pl-5">
-                    <li>Trakt artık secret vermiyor olabilir; Client ID yeterli.</li>
-                    <li>
-                      Development modundaki uygulamanda kendi kullanıcı adını Members listesine ekle, yoksa giriş
-                      yapamazsın.
-                    </li>
+                    <li>{t('integrations.ownApp.traktNoSecret')}</li>
+                    <li>{t('integrations.ownApp.traktMembers')}</li>
                   </ul>
                 ) : (
-                  <p>SIMKL için Client ID ve Client Secret birlikte gerekli.</p>
+                  <p>{t('integrations.ownApp.simklBoth')}</p>
                 )}
               </li>
               <li className="space-y-3 pl-1">
-                <span className="block">Uygulamanın anahtarlarını gir ve kaydet.</span>
+                <span className="block">{t('integrations.ownApp.keysStep')}</span>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <label htmlFor={`${provider}-api-key`} className="text-sm text-muted-foreground">
@@ -149,11 +148,15 @@ export function OwnAppSection(props: OwnAppSectionProps) {
                       type="password"
                       autoComplete="off"
                       required={source !== 'user'}
-                      placeholder={status.api_key_masked ? `Kayıtlı: ${status.api_key_masked}` : undefined}
+                      placeholder={
+                        status.api_key_masked
+                          ? t('integrations.setup.savedValue', { value: status.api_key_masked })
+                          : undefined
+                      }
                       value={form.api_key}
                       disabled={locked}
                       onChange={(e) => {
-                        setFieldError('')
+                        setRefused(false)
                         props.onFormChange({ api_key: e.target.value })
                       }}
                     />
@@ -168,17 +171,17 @@ export function OwnAppSection(props: OwnAppSectionProps) {
                       autoComplete="off"
                       required={provider === 'simkl'}
                       aria-describedby={provider === 'trakt' ? `${provider}-secret-optional` : undefined}
-                      placeholder={status.has_api_secret ? 'Kayıtlı' : undefined}
+                      placeholder={status.has_api_secret ? t('integrations.setup.saved') : undefined}
                       value={form.api_secret}
                       disabled={locked}
                       onChange={(e) => {
-                        setFieldError('')
+                        setRefused(false)
                         props.onFormChange({ api_secret: e.target.value })
                       }}
                     />
                     {provider === 'trakt' && (
                       <p id={`${provider}-secret-optional`} className="text-xs text-muted-foreground">
-                        İsteğe bağlı
+                        {t('integrations.ownApp.optional')}
                       </p>
                     )}
                   </div>
@@ -191,19 +194,19 @@ export function OwnAppSection(props: OwnAppSectionProps) {
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <Button variant="secondary" disabled={locked} onClick={requestSave}>
                     {busy === 'save-app' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                    Kaydet
+                    {t('integrations.ownApp.save')}
                   </Button>
                   {source === 'user' && status.server_credentials && (
                     <Button variant="ghost" disabled={locked} onClick={requestRevert}>
                       {busy === 'revert-app' && (
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
                       )}
-                      Ortak uygulamaya dön
+                      {t('integrations.ownApp.revert')}
                     </Button>
                   )}
                 </div>
               </li>
-              <li className="pl-1">Kaydettikten sonra yukarıdaki “Bağla” ile kendi uygulamanla giriş yap.</li>
+              <li className="pl-1">{t('integrations.ownApp.signInStep')}</li>
             </ol>
           </div>
         )}
@@ -212,20 +215,20 @@ export function OwnAppSection(props: OwnAppSectionProps) {
       <Dialog open={confirm !== null} onOpenChange={(next) => !next && setConfirm(null)}>
         <DialogHeader>
           <DialogTitle>
-            {confirm === 'revert' ? 'Ortak uygulamaya dönülsün mü?' : 'Uygulama değiştirilsin mi?'}
+            {confirm === 'revert' ? t('integrations.ownApp.revertTitle') : t('integrations.ownApp.changeTitle')}
           </DialogTitle>
           <DialogDescription>
             {confirm === 'revert'
-              ? 'Ortak uygulamaya dönünce mevcut bağlantı kesilir ve yeniden giriş yapman gerekir.'
-              : 'Uygulama bilgileri değişirse mevcut bağlantı kesilir ve yeniden giriş yapman gerekir.'}
+              ? t('integrations.ownApp.revertDescription')
+              : t('integrations.ownApp.changeDescription')}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-6">
           <Button variant="outline" onClick={() => setConfirm(null)}>
-            Vazgeç
+            {t('common.cancel')}
           </Button>
           <Button variant="destructive" onClick={confirmed}>
-            {confirm === 'revert' ? 'Evet, dön' : 'Değiştir'}
+            {confirm === 'revert' ? t('integrations.ownApp.revertConfirm') : t('integrations.ownApp.changeConfirm')}
           </Button>
         </DialogFooter>
       </Dialog>

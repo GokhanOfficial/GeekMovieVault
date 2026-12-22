@@ -14,6 +14,7 @@ import ContinueWatchingRow from '../components/media/ContinueWatchingRow'
 import { Button } from '../components/ui/button'
 import { EmptyState } from '../components/ui/empty-state'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useT } from '../i18n'
 import { cn } from '../lib/utils'
 
 /**
@@ -26,9 +27,10 @@ const EMPTY_ADDON_CATALOGS: AddonCatalogMeta[] = []
 
 export default function HomePage() {
   useDocumentTitle()
+  const t = useT()
   const [data, setData] = useState<HomeData | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
 
   const load = useCallback(() => {
@@ -36,13 +38,13 @@ export default function HomePage() {
     const controller = new AbortController()
     controllerRef.current = controller
     setLoading(true)
-    setError('')
+    setError(false)
     getHome(controller.signal)
       .then((res) => setData(res.data))
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Anasayfa yüklenemedi', err)
-        setError('Anasayfa yüklenemedi')
+        setError(true)
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -56,7 +58,9 @@ export default function HomePage() {
 
   // useMemo pins the identity. Without it the rows would be a fresh array on
   // every render and every row's reset effect would re-fire forever.
-  const rows = useMemo(() => (data ? buildRows(data) : []), [data])
+  // Row titles are translated inside buildRows, so a language change (a new `t`) rebuilds them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => (data ? buildRows(data) : []), [data, t])
   const heroes = useMemo(() => (data ? pickHeroes(data) : []), [data])
   const addonShelves = useMemo(
     () => (data?.addon_shelves ?? EMPTY_ADDON_SHELVES).filter((s) => s.items.length > 0),
@@ -84,9 +88,9 @@ export default function HomePage() {
         <EmptyState
           as="h1"
           role="alert"
-          title={error}
-          description="Bağlantını kontrol edip tekrar dene."
-          action={<Button onClick={load}>Tekrar dene</Button>}
+          title={t('home.loadFailed')}
+          description={t('home.checkConnection')}
+          action={<Button onClick={load}>{t('common.retry')}</Button>}
         />
       </div>
     )
@@ -97,18 +101,18 @@ export default function HomePage() {
       <div className="page">
         <EmptyState
           as="h1"
-          title="Perde henüz boş"
+          title={t('home.empty.title')}
           description={
             data?.meta.degraded
-              ? 'İçerik kaynağına şu anda ulaşılamıyor. Katalog yenilendiğinde burada görünecek.'
-              : 'Şu anda gösterilecek bir başlık yok. Keşfet sayfasından arşive göz atabilirsin.'
+              ? t('home.empty.degraded')
+              : t('home.empty.none')
           }
           action={
             <Link
               to="/search"
               className="inline-flex min-h-11 items-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[hsl(37_100%_79%)]"
             >
-              Keşfet
+              {t('nav.discover')}
             </Link>
           }
         />
@@ -120,7 +124,7 @@ export default function HomePage() {
 
   return (
     <div className="pb-16" aria-busy={loading}>
-      {loading ? <HeroSkeleton /> : heroes.length > 0 ? <Hero picks={heroes} /> : <h1 className="sr-only">Anasayfa</h1>}
+      {loading ? <HeroSkeleton /> : heroes.length > 0 ? <Hero picks={heroes} /> : <h1 className="sr-only">{t('nav.home')}</h1>}
 
       {/* The first row climbs into the hero's dissolve: the two are one scene. */}
       <div className={cn('relative space-y-12 md:space-y-16', hasHero ? 'md:-mt-14' : 'pt-[calc(var(--header-h)+2rem)]')}>
@@ -162,7 +166,7 @@ export default function HomePage() {
 
         {data?.meta.degraded && (
           <p className="gutter text-sm text-muted-foreground" role="status">
-            Bazı içerik kaynakları yanıt vermedi; liste kısmen eksik olabilir.
+            {t('home.partial')}
           </p>
         )}
       </div>

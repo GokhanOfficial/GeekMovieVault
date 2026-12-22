@@ -8,7 +8,7 @@ export function useAddonCatalog() {
   const [page, setPage] = useState(1)
   const [hasNext, setHasNext] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
 
   const load = useCallback((cat: AddonCatalogMeta, nextPage: number, append: boolean) => {
@@ -16,7 +16,7 @@ export function useAddonCatalog() {
     const controller = new AbortController()
     controllerRef.current = controller
     setLoading(true)
-    setError('')
+    setError(false)
     getAddonCatalog(
       { manifest_id: cat.manifest_id, catalog_id: cat.catalog_id, type: cat.type, page: nextPage },
       controller.signal,
@@ -35,7 +35,7 @@ export function useAddonCatalog() {
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Katalog yüklenemedi', err)
-        setError('Katalog yüklenemedi')
+        setError(true)
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -47,7 +47,7 @@ export function useAddonCatalog() {
   const select = useCallback(
     (cat: AddonCatalogMeta | null) => {
       setSelected(cat)
-      setError('')
+      setError(false)
       setItems([])
       setPage(1)
       setHasNext(false)

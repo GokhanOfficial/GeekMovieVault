@@ -1,5 +1,6 @@
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import type { AddonCard, AddonCatalogMeta } from '../../api/media'
+import { useT } from '../../i18n'
 import AddonCardTile from '../media/AddonCard'
 import { Button } from '../ui/button'
 import { EmptyState } from '../ui/empty-state'
@@ -11,7 +12,7 @@ interface CatalogGridProps {
   items: AddonCard[]
   hasNext: boolean
   loading: boolean
-  error: string
+  error: boolean
   onBack: () => void
   onMore: () => void
   onRetry: () => void
@@ -19,6 +20,7 @@ interface CatalogGridProps {
 
 /** The chosen catalogue, in the shelves' place. */
 export default function CatalogGrid({ catalog, items, hasNext, loading, error, onBack, onMore, onRetry }: CatalogGridProps) {
+  const t = useT()
   const name = stripEmoji(catalog.name)
   return (
     <section className="gutter" aria-label={name} aria-busy={loading}>
@@ -29,7 +31,7 @@ export default function CatalogGrid({ catalog, items, hasNext, loading, error, o
         </div>
         <Button variant="secondary" onClick={onBack}>
           <ArrowLeft className="mr-2 h-4 w-4" aria-hidden="true" />
-          Öne çıkanlara dön
+          {t('home.catalog.back')}
         </Button>
       </div>
 
@@ -44,16 +46,16 @@ export default function CatalogGrid({ catalog, items, hasNext, loading, error, o
           </ul>
           {error ? (
             <div className="mt-10 flex flex-wrap items-center gap-4" role="alert">
-              <p>Katalogun devamı yüklenemedi.</p>
+              <p>{t('home.catalog.moreFailed')}</p>
               <Button variant="secondary" onClick={onRetry}>
-                Tekrar dene
+                {t('common.retry')}
               </Button>
             </div>
           ) : (
             hasNext && (
               <Button variant="secondary" size="lg" className="mt-10" disabled={loading} onClick={onMore}>
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                Daha fazla
+                {t('home.catalog.more')}
               </Button>
             )
           )}
@@ -71,15 +73,15 @@ export default function CatalogGrid({ catalog, items, hasNext, loading, error, o
         <EmptyState
           className="min-h-0 py-6"
           role="alert"
-          title={error}
-          description="Bağlantını kontrol edip tekrar dene. Eklenti o anda yanıt vermiyor da olabilir."
-          action={<Button onClick={onRetry}>Tekrar dene</Button>}
+          title={t('home.catalog.loadFailed')}
+          description={t('home.catalog.loadFailedHint')}
+          action={<Button onClick={onRetry}>{t('common.retry')}</Button>}
         />
       ) : (
         <EmptyState
           className="min-h-0 py-6"
-          title="Bu katalog şu anda boş"
-          description="Eklenti bu katalog için hiç başlık göndermedi. Başka bir katalog seçebilirsin."
+          title={t('home.catalog.emptyTitle')}
+          description={t('home.catalog.emptyHint')}
         />
       )}
     </section>

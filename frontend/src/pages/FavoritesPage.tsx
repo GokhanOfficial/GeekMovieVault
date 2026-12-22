@@ -17,15 +17,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog'
+import { useT, type Translate } from '../i18n'
 
 /**
  * An unresolvable row carries the server's stand-in title, recognised by having
  * no metadata at all rather than by its wording.
  */
-function unresolvedName(favorite: FavoriteOut): string {
+function unresolvedName(favorite: FavoriteOut, t: Translate): string {
   const { title, year, poster } = favorite.item
   const standIn = !favorite.resolved && !year && !poster
-  return title && !standIn ? title : `Kayıt #${favorite.media_id}`
+  return title && !standIn ? title : t('favorites.record', { id: favorite.media_id })
 }
 
 interface FavoritesPageProps {
@@ -35,9 +36,10 @@ interface FavoritesPageProps {
 }
 
 export default function FavoritesPage({ embedded = false, onCount }: FavoritesPageProps) {
+  const t = useT()
   const [data, setData] = useState<FavoritesOut | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<'loadFailed' | 'removeFailed' | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<FavoriteOut | null>(null)
   const [removing, setRemoving] = useState(false)
 
@@ -58,7 +60,7 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
     controllerRef.current = controller
     inFlight.current = true
     setLoading(true)
-    setError('')
+    setError(null)
     listFavorites({}, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return
@@ -67,7 +69,7 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Favoriler yüklenemedi', err)
-        setError('Favoriler yüklenemedi. Bağlantını kontrol edip tekrar dene.')
+        setError('loadFailed')
       })
       .finally(() => {
         // Identity check, same reason as SearchPage's loadMore: `abort()` only
@@ -113,7 +115,7 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
     } catch (err) {
       console.error('Favori silinemedi', err)
       setPendingRemoval(null)
-      setError('Favori silinemedi. Tekrar dene.')
+      setError('removeFailed')
     } finally {
       setRemoving(false)
     }
@@ -129,7 +131,7 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
   if (loading) {
     return (
       <div className={frame} aria-busy="true">
-        {!embedded && <h1 className="page-title mb-8">Favorilerim</h1>}
+        {!embedded && <h1 className="page-title mb-8">{t('favorites.heading')}</h1>}
         <PosterGridSkeleton count={14} />
       </div>
     )
@@ -141,9 +143,9 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
         <EmptyState
           role="alert"
           as={embedded ? 'h2' : 'h1'}
-          title="Favorilerine ulaşılamadı"
-          description={error}
-          action={<Button onClick={() => load()}>Tekrar dene</Button>}
+          title={t('favorites.unreachable')}
+          description={t(`favorites.${error}`)}
+          action={<Button onClick={() => load()}>{t('common.retry')}</Button>}
         />
       </div>
     )
@@ -156,14 +158,14 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
       <div className={frame}>
         <EmptyState
           as={embedded ? 'h2' : 'h1'}
-          title="Henüz favori eklemedin"
-          description="Bir filmin sayfasındaki kalbe bastığında burada saklanır."
+          title={t('favorites.emptyTitle')}
+          description={t('favorites.emptyText')}
           action={
             <Link
               to="/discover"
               className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-[hsl(37_100%_79%)]"
             >
-              Keşfet
+              {t('favorites.discover')}
             </Link>
           }
         />
@@ -187,16 +189,20 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
             : 'mb-8 flex flex-wrap items-baseline justify-between gap-2'
         }
       >
-        {!embedded && <h1 className="page-title">Favorilerim</h1>}
+        {!embedded && <h1 className="page-title">{t('favorites.heading')}</h1>}
         <p className="text-sm text-muted-foreground" role="status">
-          {favorites.length} içerik
-          {data && data.unresolved > 0 && `, ${data.unresolved} kayıt çözümlenemedi`}
+          {data && data.unresolved > 0
+            ? t('favorites.countWithUnresolved', {
+                items: t('favorites.count', { count: favorites.length }),
+                count: data.unresolved,
+              })
+            : t('favorites.count', { count: favorites.length })}
         </p>
       </div>
 
       {error && (
         <p className="mb-5 text-sm text-destructive" role="alert">
-          {error}
+          {t(`favorites.${error}`)}
         </p>
       )}
 
@@ -214,7 +220,7 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
               }
               actions={
                 <RemoveButton
-                  label={`${favorite.item.title} — favorilerden çıkar`}
+                  label={t('favorites.removeLabel', { title: favorite.item.title })}
                   onClick={() => setPendingRemoval(favorite)}
                 />
               }
@@ -226,15 +232,15 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
       {unresolved.length > 0 && (
         <section aria-labelledby="unresolved-heading" className={resolved.length > 0 ? 'mt-16 max-w-3xl' : 'max-w-3xl'}>
           <h2 id="unresolved-heading" className="section-title">
-            Artık açılamayan kayıtlar
+            {t('favorites.unresolvedHeading')}
           </h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Bunlar eski arşivden kaldı ve bugünkü katalogda karşılığı yok. Yerine yenisini eklediysen kaldırabilirsin.
+            {t('favorites.unresolvedText')}
           </p>
           <ul className="mt-4 divide-y divide-border/70">
             {unresolved.map((favorite) => {
-              const name = unresolvedName(favorite)
-              const id = `Kayıt #${favorite.media_id}`
+              const name = unresolvedName(favorite, t)
+              const id = t('favorites.record', { id: favorite.media_id })
               return (
                 <li key={favorite.id} className="flex min-h-14 items-center gap-4">
                   <div className="min-w-0 flex-1 truncate">
@@ -245,7 +251,7 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
                   <button
                     type="button"
                     onClick={() => setPendingRemoval(favorite)}
-                    aria-label={`${name} — favorilerden çıkar`}
+                    aria-label={t('favorites.removeLabel', { title: name })}
                     className="-mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-destructive"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -259,18 +265,23 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
 
       <Dialog open={Boolean(pendingRemoval)} onOpenChange={(open) => !open && setPendingRemoval(null)}>
         <DialogHeader>
-          <DialogTitle>Favorilerden çıkarılsın mı?</DialogTitle>
+          <DialogTitle>{t('favorites.confirmTitle')}</DialogTitle>
           <DialogDescription>
-            {pendingRemoval && (pendingRemoval.resolved ? pendingRemoval.item.title : unresolvedName(pendingRemoval))}{' '}
-            favorilerinden kaldırılacak. Bu işlem geri alınamaz.
+            {t('favorites.confirmText', {
+              title: !pendingRemoval
+                ? ''
+                : pendingRemoval.resolved
+                  ? pendingRemoval.item.title
+                  : unresolvedName(pendingRemoval, t),
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-6">
           <Button variant="outline" onClick={() => setPendingRemoval(null)} disabled={removing}>
-            Vazgeç
+            {t('common.cancel')}
           </Button>
           <Button variant="destructive" onClick={confirmRemove} disabled={removing}>
-            {removing ? 'Kaldırılıyor' : 'Kaldır'}
+            {removing ? t('favorites.removing') : t('favorites.remove')}
           </Button>
         </DialogFooter>
       </Dialog>

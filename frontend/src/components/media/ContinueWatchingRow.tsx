@@ -7,6 +7,8 @@ import { tmdbSize } from '../../lib/image'
 import { cn } from '../../lib/utils'
 import Rail, { RailItem, SLOT } from '../home/Rail'
 import { episodeLabel } from '../home/text'
+import { t as translate } from '../../i18n/core'
+import { useT } from '../../i18n/react'
 
 /** Builds the detail/player deep link for a Continue Watching entry. */
 export function progressHref(item: ProgressItem): string {
@@ -20,31 +22,33 @@ export function progressHref(item: ProgressItem): string {
   return base
 }
 
-/** Formats remaining playback time in Turkish (e.g. "24 dk kaldı", "1 sa 15 dk kaldı"). */
+/** Formats remaining playback time (in Turkish e.g. "24 dk kaldı", "1 sa 15 dk kaldı"). */
 export function formatRemainingTime(item: ProgressItem): string {
   if (item.completed && item.next_season && item.next_episode) {
-    return 'Sonraki bölüm'
+    return translate('media.continueWatching.nextEpisode')
   }
   if (item.completed) {
-    return 'Tamamlandı'
+    return translate('media.continueWatching.completed')
   }
   if (item.duration_seconds > 0) {
     const remainingSeconds = Math.max(0, item.duration_seconds - item.position_seconds)
     if (remainingSeconds < 60) {
-      return '1 dakikadan az kaldı'
+      return translate('media.continueWatching.underMinute')
     }
     const totalMinutes = Math.max(1, Math.round(remainingSeconds / 60))
     const hours = Math.floor(totalMinutes / 60)
     const minutes = totalMinutes % 60
     if (hours > 0) {
-      return minutes > 0 ? `${hours} sa ${minutes} dk kaldı` : `${hours} sa kaldı`
+      return minutes > 0
+        ? translate('media.continueWatching.hoursMinutesLeft', { hours, minutes })
+        : translate('media.continueWatching.hoursLeft', { count: hours })
     }
-    return `${totalMinutes} dk kaldı`
+    return translate('media.continueWatching.minutesLeft', { count: totalMinutes })
   }
   if (item.progress_percent > 0) {
-    return `%${Math.round(clampPercent(item.progress_percent))} izlendi`
+    return translate('media.continueWatching.watched', { percent: Math.round(clampPercent(item.progress_percent)) })
   }
-  return 'İzlemeye devam et'
+  return translate('media.continueWatching.title')
 }
 
 export function progressBadgeLabel(item: ProgressItem): string {
@@ -76,6 +80,7 @@ interface ContinueWatchingCardProps {
  * inside it, keeping keyboard activation and screen reader semantics valid.
  */
 export function ContinueWatchingCard({ item, onRemove, removing = false, className }: ContinueWatchingCardProps) {
+  const t = useT()
   const image = item.backdrop || item.poster
   const title = item.title || item.media_id
   const badgeText = progressBadgeLabel(item)
@@ -106,7 +111,7 @@ export function ContinueWatchingCard({ item, onRemove, removing = false, classNa
               className="h-full w-full object-cover transition-[filter] duration-200 group-hover:brightness-110"
             />
           ) : (
-            <div className="flex h-full w-full items-end bg-accent p-3 text-2xs text-muted-foreground">Görsel yok</div>
+            <div className="flex h-full w-full items-end bg-accent p-3 text-2xs text-muted-foreground">{t('media.noImage')}</div>
           )}
 
           <Play
@@ -118,7 +123,7 @@ export function ContinueWatchingCard({ item, onRemove, removing = false, classNa
             <div
               className="absolute inset-x-0 bottom-0 h-1 bg-black/60"
               role="progressbar"
-              aria-label={`${title} izleme ilerlemesi`}
+              aria-label={t('media.continueWatching.progress', { title })}
               aria-valuenow={Math.round(percent)}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -142,8 +147,8 @@ export function ContinueWatchingCard({ item, onRemove, removing = false, classNa
           type="button"
           onClick={() => onRemove(item)}
           disabled={removing}
-          aria-label={`${title} — devam et listesinden çıkar`}
-          title="Listeden çıkar"
+          aria-label={t('media.continueWatching.removeAria', { title })}
+          title={t('media.continueWatching.remove')}
           className="absolute right-0 top-0 z-10 flex h-11 w-11 items-center justify-center text-white transition-opacity disabled:opacity-50 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:focus-visible:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
         >
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/70 transition-colors hover:bg-black">
@@ -167,6 +172,7 @@ interface ContinueWatchingRowProps {
  * (e.g. unauthenticated visitor or backend outage) so it never breaks Home.
  */
 export default function ContinueWatchingRow({ limit = 12, className }: ContinueWatchingRowProps) {
+  const t = useT()
   const [items, setItems] = useState<ProgressItem[]>([])
   const [removingKey, setRemovingKey] = useState<string | null>(null)
 
@@ -200,11 +206,11 @@ export default function ContinueWatchingRow({ limit = 12, className }: ContinueW
 
   return (
     <Rail
-      title="İzlemeye devam et"
+      title={t('media.continueWatching.title')}
       className={className}
       action={
         <Link to="/library" className="inline-flex min-h-11 items-center text-sm font-medium text-foreground/90 transition-colors hover:text-primary">
-          Kütüphaneyi aç
+          {t('media.continueWatching.openLibrary')}
         </Link>
       }
     >

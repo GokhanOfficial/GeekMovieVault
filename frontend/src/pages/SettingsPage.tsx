@@ -31,7 +31,7 @@ import { Button } from '../components/ui/button'
 import { Skeleton } from '../components/ui/skeleton'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { describeError } from '../lib/apiError'
-import { serverText } from '../i18n'
+import { formatDate, serverText, useT, type Translate } from '../i18n'
 import { parseDateTime } from '../lib/utils'
 
 export const oauthRedirect = {
@@ -93,7 +93,13 @@ function emptyForm(enabled = true): ProviderFormState {
   return { api_key: '', api_secret: '', access_token: '', enabled }
 }
 
-const UNSAVED_APP = 'Önce kendi uygulama bilgilerini kaydet.'
+/** A notice as facts; the sentence is written at render, in whatever the language is by then. */
+interface Notice {
+  kind: 'ok' | 'err'
+  text: (t: Translate) => string
+}
+
+const UNSAVED_APP: Notice = { kind: 'err', text: (t: Translate) => t('integrations.notice.saveAppFirst') }
 
 /** Typed into the own-app fields but not saved yet; connecting would silently use another app. */
 function hasUnsavedApp(form: ProviderFormState): boolean {
@@ -101,7 +107,8 @@ function hasUnsavedApp(form: ProviderFormState): boolean {
 }
 
 export default function SettingsPage() {
-  useDocumentTitle('Ayarlar')
+  const t = useT()
+  useDocumentTitle(t('settings.documentTitle'))
   const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [statuses, setStatuses] = useState<Record<IntegrationProvider, IntegrationStatus>>({
@@ -121,11 +128,11 @@ export default function SettingsPage() {
     setSkipPrefs(next)
     writeSkipPrefs(next)
   }
-  const [loadError, setLoadError] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
 
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [messages, setMessages] = useState<
-    Partial<Record<IntegrationProvider, { kind: 'ok' | 'err'; text: string }>>
+    Partial<Record<IntegrationProvider, Notice>>
   >({})
   const [setupOpen, setSetupOpen] = useState<Partial<Record<IntegrationProvider, boolean>>>({})
   const [deviceCodes, setDeviceCodes] = useState<Partial<Record<'trakt' | 'simkl', DeviceCodeResponse>>>({})
@@ -164,11 +171,8 @@ export default function SettingsPage() {
       ...prev,
       [provider]:
         outcome === 'done'
-          ? { kind: 'ok', text: 'Senkronizasyon tamamlandı.' }
-          : {
-              kind: 'err',
-              text: 'Senkronizasyon hâlâ sürüyor. Birkaç dakika sonra durumu yeniden kontrol et.',
-            },
+          ? { kind: 'ok', text: (t: Translate) => t('integrations.notice.syncDone') }
+          : { kind: 'err', text: (t: Translate) => t('integrations.notice.syncStillRunning') },
     }))
   }, [])
 
@@ -182,7 +186,7 @@ export default function SettingsPage() {
     const controller = new AbortController()
     controllerRef.current = controller
     setLoading(true)
-    setLoadError('')
+    setLoadFailed(false)
 
     getIntegrations(controller.signal)
       .then((list) => {
@@ -202,7 +206,7 @@ export default function SettingsPage() {
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Entegrasyonlar yüklenemedi', err)
-        setLoadError('Bağlantıların yüklenemedi. Tekrar dene.')
+        setLoadFailed(true)
       })
       .finally(() => {
         if (controllerRef.current === controller) {
@@ -231,18 +235,19 @@ export default function SettingsPage() {
     if (statusParam === 'connected') {
       setMessages((prev) => ({
         ...prev,
-        [providerParam]: {
-          kind: 'ok',
-          text: 'Bağlantı tamamlandı. Oturumun otomatik olarak yenilenecek.',
-        },
+        [providerParam]: { kind: 'ok', text: (t: Translate) => t('integrations.notice.connected') },
       }))
       load()
     } else {
+      const reasonCode = searchParams.get('reason_code') ?? reasonParam
       setMessages((prev) => ({
         ...prev,
         [providerParam]: {
           kind: 'err',
-          text: reasonParam ? `Bağlantı kurulamadı: ${serverText(reasonParam, searchParams.get('reason_code') ?? reasonParam)}` : 'Bağlantı kurulamadı.',
+          text: (t: Translate) =>
+            reasonParam
+              ? t('integrations.notice.connectFailedReason', { reason: serverText(reasonParam, reasonCode) })
+              : t('integrations.notice.connectFailed'),
         },
       }))
       setSetupOpen((prev) => ({ ...prev, [providerParam]: true }))
@@ -274,7 +279,7 @@ export default function SettingsPage() {
     setMessages((prev) => ({ ...prev, [provider]: undefined }))
     try {
       if (hasUnsavedApp(form)) {
-        setMessages((prev) => ({ ...prev, [provider]: { kind: 'err', text: UNSAVED_APP } }))
+        setMessages((prev) => ({ ...prev, [provider]: UNSAVED_APP }))
         return
       }
       // The server resolves the viewer's own app first, then the shared one.
@@ -284,7 +289,7 @@ export default function SettingsPage() {
       console.error(`${provider} OAuth2 başlatılamadı`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Yetkilendirme başlatılamadı.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.authorizeStartFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -310,12 +315,12 @@ export default function SettingsPage() {
       const updated = await saveIntegration(provider, payload)
       setStatuses((prev) => ({ ...prev, [provider]: mergeStatus(prev[provider], updated) }))
       setForms((prev) => ({ ...prev, [provider]: emptyForm(formEnabledFor(updated)) }))
-      setMessages((prev) => ({ ...prev, [provider]: { kind: 'ok', text: 'Ayarlar kaydedildi.' } }))
+      setMessages((prev) => ({ ...prev, [provider]: { kind: 'ok', text: (t: Translate) => t('integrations.notice.saved') } }))
     } catch (err) {
       console.error(`${provider} kaydedilemedi`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Ayarlar kaydedilemedi.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.saveFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -342,7 +347,7 @@ export default function SettingsPage() {
       updateForm(provider, { enabled: !enabled })
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Ayar güncellenemedi.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.updateFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -363,7 +368,7 @@ export default function SettingsPage() {
       console.error(`${provider} senkronize edilemedi`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Senkronizasyon başlatılamadı.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.syncStartFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -380,14 +385,17 @@ export default function SettingsPage() {
         ...prev,
         [provider]: {
           kind: 'ok',
-          text: retried > 0 ? `${retried} işlem yeniden kuyruğa alındı.` : 'Yeniden denenecek işlem yoktu.',
+          text: (t: Translate) =>
+            retried > 0
+              ? t('integrations.notice.requeued', { count: retried })
+              : t('integrations.notice.nothingToRetry'),
         },
       }))
     } catch (err) {
       console.error(`${provider} işlemler yeniden denenemedi`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'İşlemler yeniden denenemedi.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.retryFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -399,7 +407,7 @@ export default function SettingsPage() {
     provider: 'trakt' | 'simkl',
     updated: PlainIntegrationStatus,
     wasConnected: boolean,
-    ok: string,
+    change: 'appSaved' | 'reverted',
   ) => {
     setStatuses((prev) => ({ ...prev, [provider]: mergeStatus(prev[provider], updated) }))
     setForms((prev) => ({ ...prev, [provider]: emptyForm(formEnabledFor(updated)) }))
@@ -409,7 +417,7 @@ export default function SettingsPage() {
       ...prev,
       [provider]: {
         kind: 'ok',
-        text: dropped ? `${ok} Bağlantı kesildi; “Bağla” ile yeniden giriş yap.` : ok,
+        text: (t: Translate) => t(dropped ? `integrations.notice.${change}Disconnected` : `integrations.notice.${change}`),
       },
     }))
   }
@@ -425,12 +433,12 @@ export default function SettingsPage() {
       if (form.api_key.trim()) payload.api_key = form.api_key.trim()
       if (form.api_secret.trim()) payload.api_secret = form.api_secret.trim()
       const updated = await saveIntegration(provider, payload)
-      applyAppChange(provider, updated, wasConnected, 'Uygulama bilgileri kaydedildi.')
+      applyAppChange(provider, updated, wasConnected, 'appSaved')
     } catch (err) {
       console.error(`${provider} uygulaması kaydedilemedi`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Uygulama bilgileri kaydedilemedi.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.appSaveFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -443,12 +451,12 @@ export default function SettingsPage() {
     setMessages((prev) => ({ ...prev, [provider]: undefined }))
     try {
       const updated = await deleteIntegrationCredentials(provider)
-      applyAppChange(provider, updated, wasConnected, 'Ortak uygulamaya dönüldü.')
+      applyAppChange(provider, updated, wasConnected, 'reverted')
     } catch (err) {
       console.error(`${provider} ortak uygulamaya dönülemedi`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Ortak uygulamaya dönülemedi.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.revertFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -480,12 +488,12 @@ export default function SettingsPage() {
       if (provider === 'trakt' || provider === 'simkl') {
         setDeviceCodes((prev) => ({ ...prev, [provider]: undefined }))
       }
-      setMessages((prev) => ({ ...prev, [provider]: { kind: 'ok', text: 'Bağlantı kaldırıldı.' } }))
+      setMessages((prev) => ({ ...prev, [provider]: { kind: 'ok', text: (t: Translate) => t('integrations.notice.removed') } }))
     } catch (err) {
       console.error(`${provider} kaldırılamadı`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Bağlantı kaldırılamadı.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.removeFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -498,7 +506,7 @@ export default function SettingsPage() {
     setMessages((prev) => ({ ...prev, [provider]: undefined }))
     try {
       if (hasUnsavedApp(form)) {
-        setMessages((prev) => ({ ...prev, [provider]: { kind: 'err', text: UNSAVED_APP } }))
+        setMessages((prev) => ({ ...prev, [provider]: UNSAVED_APP }))
         return
       }
       const resp = await startIntegrationDeviceAuth(provider)
@@ -507,7 +515,7 @@ export default function SettingsPage() {
       console.error(`${provider} cihaz kodu alınamadı`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Bağlantı kodu oluşturulamadı.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.codeFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -534,7 +542,7 @@ export default function SettingsPage() {
           ...prev,
           [provider]: {
             kind: 'err',
-            text: (resp.message && serverText(resp.message)) || 'Henüz onaylanmadı. Tarayıcıda kodu onayladıktan sonra tekrar doğrula.',
+            text: (t: Translate) => (resp.message && serverText(resp.message)) || t('integrations.notice.notApprovedYet'),
           },
         }))
       } else if (resp.status === 'expired' || resp.status === 'denied') {
@@ -543,7 +551,7 @@ export default function SettingsPage() {
           ...prev,
           [provider]: {
             kind: 'err',
-            text: (resp.message && serverText(resp.message)) || 'Yetkilendirme tamamlanamadı. Yeni kod oluşturup tekrar dene.',
+            text: (t: Translate) => (resp.message && serverText(resp.message)) || t('integrations.notice.authorizeExpired'),
           },
         }))
       } else {
@@ -552,9 +560,10 @@ export default function SettingsPage() {
           ...prev,
           [provider]: {
             kind: 'ok',
-            text: resp.username
-              ? `@${resp.username} hesabı başarıyla bağlandı.`
-              : 'Hesap başarıyla bağlandı.',
+            text: (t: Translate) =>
+              resp.username
+                ? t('integrations.notice.accountConnectedAs', { username: resp.username })
+                : t('integrations.notice.accountConnected'),
           },
         }))
       }
@@ -562,7 +571,7 @@ export default function SettingsPage() {
       console.error(`${provider} doğrulama başarısız`, err)
       setMessages((prev) => ({
         ...prev,
-        [provider]: { kind: 'err', text: describeError(err, 'Bağlantı doğrulanamadı.') },
+        [provider]: { kind: 'err', text: (t: Translate) => describeError(err, t('integrations.notice.verifyFailed')) },
       }))
     } finally {
       setBusyAction(null)
@@ -571,17 +580,12 @@ export default function SettingsPage() {
 
   return (
     <div className="page">
-      <h1 className="page-title mb-10 lg:mb-14">Ayarlar</h1>
+      <h1 className="page-title mb-10 lg:mb-14">{t('settings.title')}</h1>
 
       <SettingsSection
         id="settings-connections"
-        title="Bağlantılar"
-        description={
-          <>
-            İzleme geçmişini ve listelerini kullandığın servislerle eşitle. Anahtarların yalnızca hesabına
-            özel saklanır ve ekranda açık gösterilmez. Boş bıraktığın gizli alanlar kayıtlı değerini korur.
-          </>
-        }
+        title={t('settings.connections.title')}
+        description={t('settings.connections.description')}
       >
         {loading ? (
           <div className="space-y-10" aria-busy="true">
@@ -593,24 +597,25 @@ export default function SettingsPage() {
               </div>
             ))}
           </div>
-        ) : loadError ? (
+        ) : loadFailed ? (
           <div role="alert" className="space-y-4">
-            <p className="text-destructive">{loadError}</p>
+            <p className="text-destructive">{t('settings.connections.loadFailed')}</p>
             <Button variant="secondary" onClick={load}>
-              Tekrar dene
+              {t('common.retry')}
             </Button>
           </div>
         ) : (
           <div className="divide-y divide-border/70">
             {PROVIDERS.map((provider) => {
               const oauthProvider = provider === 'mdblist' ? null : provider
+              const message = messages[provider]
               return (
                 <IntegrationRow
                   key={provider}
                   provider={provider}
                   status={statuses[provider]}
                   form={forms[provider]}
-                  message={messages[provider]}
+                  message={message && { kind: message.kind, text: message.text(t) }}
                   deviceCode={oauthProvider ? deviceCodes[oauthProvider] : undefined}
                   copied={copiedProvider === provider}
                   busy={busyAction?.startsWith(`${provider}:`) ? busyAction.slice(provider.length + 1) : null}
@@ -639,21 +644,15 @@ export default function SettingsPage() {
 
       <SettingsSection
         id="settings-skip"
-        title="Bölüm Atlama"
-        description="Varsayılan olarak oynatıcıda bir Atla butonu görünür. Açarsan ilgili bölüm kendiliğinden atlanır."
+        title={t('settings.skip.title')}
+        description={t('settings.skip.description')}
       >
         <ul className="divide-y divide-border/70">
-          {(
-            [
-              ['autoSkipIntro', 'Otomatik intro atlama'],
-              ['autoSkipRecap', 'Otomatik özet atlama'],
-              ['autoSkipOutro', 'Otomatik jenerik atlama'],
-            ] as const
-          ).map(([key, label]) => (
+          {(['autoSkipIntro', 'autoSkipRecap', 'autoSkipOutro'] as const).map((key) => (
             <li key={key} className="flex items-center justify-between gap-4 py-2">
-              <span>{label}</span>
+              <span>{t(`settings.skip.${key}`)}</span>
               <Switch
-                label={label}
+                label={t(`settings.skip.${key}`)}
                 checked={skipPrefs[key]}
                 onCheckedChange={(v) => updateSkipPref({ [key]: v })}
               />
@@ -665,25 +664,27 @@ export default function SettingsPage() {
       {user && (
         <SettingsSection
           id="settings-account"
-          title="Hesap"
-          description="Bu bilgileri yöneticin değiştirebilir."
+          title={t('settings.account.title')}
+          description={t('settings.account.description')}
         >
           <dl className="grid gap-x-12 gap-y-6 sm:grid-cols-2">
-            <Fact term="Görünen ad">{user.display_name || user.username}</Fact>
-            <Fact term="Kullanıcı adı">@{user.username}</Fact>
-            <Fact term="İki adımlı doğrulama">{user.telegram_chat_id ? 'Telegram ile açık' : 'Kapalı'}</Fact>
-            <Fact term="Üyelik">{memberSince(user.created_at)}</Fact>
+            <Fact term={t('settings.account.displayName')}>{user.display_name || user.username}</Fact>
+            <Fact term={t('settings.account.username')}>@{user.username}</Fact>
+            <Fact term={t('settings.account.twoFactor')}>
+              {user.telegram_chat_id ? t('settings.account.twoFactorTelegram') : t('settings.account.twoFactorOff')}
+            </Fact>
+            <Fact term={t('settings.account.memberSince')}>{memberSince(user.created_at, t)}</Fact>
           </dl>
         </SettingsSection>
       )}
 
       <div className="hidden md:block">
-        <SettingsSection id="settings-shortcuts" title="Klavye kısayolları">
+        <SettingsSection id="settings-shortcuts" title={t('settings.shortcuts.title')}>
           <dl className="space-y-4">
-            <Shortcut keys={[['/'], ['Ctrl', 'K']]}>Aramayı aç</Shortcut>
-            <Shortcut keys={[['↑'], ['↓']]}>Sonuçlar arasında gez</Shortcut>
-            <Shortcut keys={[['Enter']]}>Seçili sonuca git</Shortcut>
-            <Shortcut keys={[['Esc']]}>Aramayı veya açık pencereyi kapat</Shortcut>
+            <Shortcut keys={[['/'], ['Ctrl', 'K']]}>{t('settings.shortcuts.openSearch')}</Shortcut>
+            <Shortcut keys={[['↑'], ['↓']]}>{t('settings.shortcuts.moveResults')}</Shortcut>
+            <Shortcut keys={[['Enter']]}>{t('settings.shortcuts.openResult')}</Shortcut>
+            <Shortcut keys={[['Esc']]}>{t('settings.shortcuts.close')}</Shortcut>
           </dl>
         </SettingsSection>
       </div>
@@ -691,10 +692,10 @@ export default function SettingsPage() {
   )
 }
 
-function memberSince(value: string): string {
+function memberSince(value: string, t: Translate): string {
   const date = parseDateTime(value)
-  if (!date) return 'Bilinmiyor'
-  return new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }).format(date)
+  if (!date) return t('settings.account.memberSinceUnknown')
+  return formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
@@ -708,12 +709,13 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
 
 /** `keys` is a list of alternatives, each a list of keys held together. */
 function Shortcut({ keys, children }: { keys: string[][]; children: React.ReactNode }) {
+  const t = useT()
   return (
     <div className="grid grid-cols-[10rem_minmax(0,1fr)] items-center gap-4">
       <dt className="flex items-center gap-2">
         {keys.map((combo, index) => (
           <span key={combo.join('+')} className="flex items-center gap-1">
-            {index > 0 && <span className="mr-1 text-sm text-muted-foreground">veya</span>}
+            {index > 0 && <span className="mr-1 text-sm text-muted-foreground">{t('settings.shortcuts.or')}</span>}
             {combo.map((key) => (
               <kbd
                 key={key}

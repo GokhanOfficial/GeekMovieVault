@@ -5,6 +5,10 @@ import { cn } from '../../lib/utils'
 import { emptySourcesMessage, partialSourcesMessage, sourceLabel } from '../../lib/sourceCopy'
 import { parseSourceQuality } from '../../lib/sourceQuality'
 import { directUrl, downloadUrl } from '../../lib/stream'
+import { bodyText } from '../../i18n/errors'
+import { formatNumber } from '../../i18n/format'
+import { useT } from '../../i18n/react'
+import { t as translate } from '../../i18n/core'
 import type { SourceStreamState } from '../../hooks/useSourceStream'
 import type { EmbeddedTrack, MediaType, SourceInfo, StreamSource } from '../../api/media'
 
@@ -70,6 +74,7 @@ export default function SourcesPanel({
   onCollapse,
   className,
 }: SourcesPanelProps) {
+  const t = useT()
   const [filters, setFilters] = useState<string[]>([])
   const sources = state.sources
   const searching = state.providers.filter((p) => p.state !== 'ready')
@@ -90,7 +95,7 @@ export default function SourcesPanel({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 id="sources-panel-title" className="font-display text-4xl font-bold leading-none">
-              Kaynaklar
+              {t('sources.panel.title')}
             </h2>
             {subtitle !== '' && <p className="mt-1.5 text-muted-foreground">{subtitle}</p>}
           </div>
@@ -100,7 +105,7 @@ export default function SourcesPanel({
               size="icon"
               className="-mr-1 -mt-1 shrink-0"
               onClick={onCollapse}
-              aria-label="Kaynakları gizle"
+              aria-label={t('sources.panel.hide')}
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </Button>
@@ -112,9 +117,13 @@ export default function SourcesPanel({
         {(running || state.status === 'done') && !empty && (
           <div className="mt-4 text-sm text-muted-foreground" aria-live="polite">
             {running ? (
-              <p>Kaynaklar aranıyor. Bu işlem birkaç saniye sürebilir.</p>
+              <p>{t('sources.panel.searching')}</p>
             ) : (
-              <p>{active.length > 0 ? `${sources.length} kaynaktan ${visible.length} tanesi` : `${sources.length} kaynak bulundu`}</p>
+              <p>
+                {active.length > 0
+                  ? t('sources.panel.filtered', { total: sources.length, count: visible.length })
+                  : t('sources.panel.found', { count: sources.length })}
+              </p>
             )}
             <div className="mt-1.5 flex h-5 items-center gap-3">
               <div aria-hidden="true" className="h-[3px] flex-1 overflow-hidden rounded-full bg-foreground/10">
@@ -129,7 +138,7 @@ export default function SourcesPanel({
               </div>
               {running && state.providers.length > 0 && (
                 <span className="shrink-0 tabular-nums">
-                  {`${answered}/${state.providers.length} sağlayıcı yanıtladı`}
+                  {t('sources.panel.answered', { answered: formatNumber(answered), count: state.providers.length })}
                 </span>
               )}
             </div>
@@ -140,7 +149,7 @@ export default function SourcesPanel({
         {(sources.length > 0 || running) && (
           <div className="no-scrollbar -mx-5 mt-2 flex min-h-11 items-center overflow-x-auto px-5 md:-mx-7 md:px-7">
             {sources.length >= FILTER_FROM && options.length > 1 && (
-              <div role="group" aria-label="Kaynakları süz" className="flex gap-1.5">
+              <div role="group" aria-label={t('sources.panel.filters')} className="flex gap-1.5">
                 {options.map((option) => {
                   const pressed = active.includes(option.key)
                   return (
@@ -153,7 +162,7 @@ export default function SourcesPanel({
                       }
                       className="chip shrink-0 px-3.5"
                     >
-                      {option.label}
+                      {option.message ? t(option.message) : option.tier}
                     </button>
                   )
                 })}
@@ -166,7 +175,7 @@ export default function SourcesPanel({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 md:px-7">
         {state.status === 'idle' && (
           <p className="text-muted-foreground">
-            {signedIn ? 'Kaynakları listelemek için bir bölüm seç.' : 'Kaynaklar için giriş yap.'}
+            {signedIn ? t('sources.panel.pickEpisode') : t('sources.panel.signIn')}
           </p>
         )}
 
@@ -189,7 +198,7 @@ export default function SourcesPanel({
         )}
 
         {visible.length > 0 && (
-          <ul className="-mx-3" aria-label="Kaynak listesi">
+          <ul className="-mx-3" aria-label={t('sources.panel.list')}>
             {visible.map((source) => (
               <li key={source.id}>
                 <SourceRow
@@ -205,44 +214,44 @@ export default function SourcesPanel({
 
         {active.length > 0 && visible.length === 0 && (
           <div className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
-            <p>Bu süzgeçle eşleşen kaynak yok.</p>
+            <p>{t('sources.panel.noMatch')}</p>
             <button
               type="button"
               onClick={() => setFilters([])}
               className="inline-flex min-h-11 items-center font-semibold text-foreground underline decoration-primary underline-offset-4"
             >
-              Süzgeci temizle
+              {t('sources.panel.clearFilter')}
             </button>
           </div>
         )}
 
         {running && searching.length > 0 && (
-          <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground/80" aria-label="Yanıt beklenen sağlayıcılar">
+          <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground/80" aria-label={t('sources.panel.pendingList')}>
             <li aria-hidden="true" className="w-full">
-              Yanıt beklenen
+              {t('sources.panel.pending')}
             </li>
             {searching.slice(0, NAMED_PROVIDERS).map((provider) => (
               <li key={provider.key} className="flex items-center gap-1.5">
                 <span aria-hidden="true" className="h-1 w-1 animate-pulse rounded-full bg-primary" />
                 <span>{provider.display || provider.key}</span>
-                <span className="sr-only">Aranıyor</span>
+                <span className="sr-only">{t('sources.panel.pendingOne')}</span>
               </li>
             ))}
-            {searching.length > NAMED_PROVIDERS && <li>ve {searching.length - NAMED_PROVIDERS} sağlayıcı daha</li>}
+            {searching.length > NAMED_PROVIDERS && <li>{t('sources.panel.morePending', { count: searching.length - NAMED_PROVIDERS })}</li>}
           </ul>
         )}
 
         {canRetry && !running && (
           <div className="mt-5">
             <Button variant="outline" onClick={onRetry}>
-              Tekrar dene
+              {t('common.retry')}
             </Button>
           </div>
         )}
 
         {sources.some((source) => source.headers) && (
           <p className="mt-6 text-xs text-muted-foreground">
-            Kopyalanan doğrudan bağlantı sağlayıcı başlığı taşımaz. Harici oynatıcıda açılmazsa indirmeyi dene.
+            {t('sources.panel.headerNote')}
           </p>
         )}
       </div>
@@ -250,9 +259,18 @@ export default function SourcesPanel({
   )
 }
 
+/** A language filter is named by a message, a quality filter by its tier. */
 interface FilterOption {
   key: string
-  label: string
+  message?: 'sources.filter.dub' | 'sources.filter.sub'
+  tier?: string
+}
+
+/** The language tags the sidecar writes itself; any other text is the provider's and stays as it is. */
+const KNOWN_LANGS: Record<string, 'sources.lang.dub' | 'sources.lang.sub' | 'sources.lang.dubSub'> = {
+  'TR Dublaj': 'sources.lang.dub',
+  'TR Altyazı': 'sources.lang.sub',
+  'TR Dublaj / Altyazı': 'sources.lang.dubSub',
 }
 
 /** What a provider's free-text language tag promises, as far as it says. */
@@ -268,8 +286,8 @@ function languageKinds(lang: string): string[] {
 function filterOptions(sources: StreamSource[]): FilterOption[] {
   const kinds = new Set(sources.flatMap((s) => languageKinds(s.lang)))
   const languages: FilterOption[] = []
-  if (kinds.has('dub')) languages.push({ key: 'lang:dub', label: 'Dublaj' })
-  if (kinds.has('sub')) languages.push({ key: 'lang:sub', label: 'Altyazı' })
+  if (kinds.has('dub')) languages.push({ key: 'lang:dub', message: 'sources.filter.dub' })
+  if (kinds.has('sub')) languages.push({ key: 'lang:sub', message: 'sources.filter.sub' })
 
   const qualityByTier = new Map<string, number>()
   for (const s of sources) {
@@ -282,7 +300,7 @@ function filterOptions(sources: StreamSource[]): FilterOption[] {
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([tier]) => tier)
 
-  return [...languages, ...(qualities.length > 1 ? qualities.map((q) => ({ key: `quality:${q}`, label: q })) : [])]
+  return [...languages, ...(qualities.length > 1 ? qualities.map((q) => ({ key: `quality:${q}`, tier: q })) : [])]
 }
 
 /** Within a group the choices widen the list, across groups they narrow it. */
@@ -305,7 +323,15 @@ function qualityTone(rank: number): string {
   return 'text-muted-foreground'
 }
 
-type CopyState = { state: 'idle' | 'ok' } | { state: 'error'; reason: string }
+/** What went wrong is kept as facts and worded at render. */
+type CopyFailure = { body: unknown } | { noUrl: true } | { message: string }
+type CopyState = { state: 'idle' | 'ok' } | { state: 'error'; failure: CopyFailure }
+
+function copyFailureText(failure: CopyFailure): string {
+  if ('noUrl' in failure) return translate('sources.copy.emptyLink')
+  if ('body' in failure) return bodyText(failure.body, translate('sources.copy.noLink'))
+  return failure.message || translate('sources.copy.noLink')
+}
 
 const UNKNOWN_TRACK_TAGS = new Set([
   'und',
@@ -379,13 +405,14 @@ function formatTrackBadge(tracks: EmbeddedTrack[], kind: 'audio' | 'subtitle'): 
   })
   const unique = [...new Set(labels.filter(Boolean))]
   if (!unique.length) {
-    return `${tracks.length} ${kind === 'audio' ? 'ses' : 'altyazı'}`
+    return translate(kind === 'audio' ? 'sources.row.audioCount' : 'sources.row.subtitleCount', { count: tracks.length })
   }
   const summary = unique.slice(0, 3).join(', ') + (unique.length > 3 ? ` +${unique.length - 3}` : '')
-  return `${kind === 'audio' ? 'Ses' : 'Altyazı'} · ${summary}`
+  return translate(kind === 'audio' ? 'sources.row.audioSummary' : 'sources.row.subtitleSummary', { summary })
 }
 
 function SourceBadges({ info, extras = [] }: { info?: SourceInfo; extras?: string[] }) {
+  const t = useT()
   const pill = 'max-w-full truncate rounded bg-foreground/10 px-1.5 py-0.5'
   return (
     <span className="mt-1 flex flex-wrap gap-1 text-2xs font-medium text-muted-foreground empty:hidden">
@@ -401,7 +428,7 @@ function SourceBadges({ info, extras = [] }: { info?: SourceInfo; extras?: strin
       {!!info?.subtitleTracks?.length && (
         <span className={pill}>{formatTrackBadge(info.subtitleTracks, 'subtitle')}</span>
       )}
-      {info?.directPlayable && <span className="rounded bg-primary/15 px-1.5 py-0.5 text-primary">Doğrudan</span>}
+      {info?.directPlayable && <span className="rounded bg-primary/15 px-1.5 py-0.5 text-primary">{t('sources.row.direct')}</span>}
     </span>
   )
 }
@@ -420,7 +447,10 @@ function SourceRow({
   const [copied, setCopied] = useState<CopyState>({ state: 'idle' })
   const [moreOpen, setMoreOpen] = useState(false)
   const moreId = useId()
-  const label = sourceLabel(source)
+  const t = useT()
+  const langKey = KNOWN_LANGS[source.lang]
+  const shownLang = langKey ? t(langKey) : source.lang
+  const label = sourceLabel({ ...source, lang: shownLang })
   const parsedQuality = parseSourceQuality(source.quality)
 
   const playTarget = {
@@ -443,20 +473,17 @@ function SourceRow({
         // Non-JSON body; status error message handled below.
       }
       if (!res.ok) {
-        throw new Error(
-          typeof body.error === 'string' && body.error !== '' ? body.error : 'Bağlantı alınamadı',
-        )
+        setCopied({ state: 'error', failure: { body } })
+        return
       }
       if (typeof body.url !== 'string' || body.url === '') {
-        throw new Error('Sunucu bağlantı döndürmedi.')
+        setCopied({ state: 'error', failure: { noUrl: true } })
+        return
       }
       await navigator.clipboard.writeText(body.url)
       setCopied({ state: 'ok' })
     } catch (err) {
-      setCopied({
-        state: 'error',
-        reason: err instanceof Error && err.message !== '' ? err.message : 'Bağlantı alınamadı',
-      })
+      setCopied({ state: 'error', failure: { message: err instanceof Error ? err.message : '' } })
     }
   }
 
@@ -474,7 +501,7 @@ function SourceRow({
           onClick={onSelect}
           aria-current={active ? 'true' : undefined}
           className="flex min-h-[4.25rem] min-w-0 flex-1 items-center gap-3 sm:gap-4 rounded-lg px-3 py-2 text-left"
-          aria-label={`${label} kaynağını oynat`}
+          aria-label={t('sources.row.play', { source: label })}
         >
           <span
             className={cn(
@@ -492,13 +519,13 @@ function SourceRow({
               qualityTone(parsedQuality.rank),
             )}
           >
-            {parsedQuality.tier || 'Oto'}
+            {parsedQuality.tier || t('sources.autoShort')}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-semibold leading-snug">{source.display || source.provider}</span>
             <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground sm:text-sm">
-              {active && <span className="shrink-0 font-semibold text-primary">Oynuyor</span>}
-              {source.lang && <span>{source.lang}</span>}
+              {active && <span className="shrink-0 font-semibold text-primary">{t('sources.row.playing')}</span>}
+              {shownLang && <span>{shownLang}</span>}
               <span className="shrink-0">{source.format === 'mp4' ? 'MP4' : 'HLS'}</span>
             </span>
             {(source.info || parsedQuality.extras.length > 0) && (
@@ -512,7 +539,7 @@ function SourceRow({
           onClick={() => setMoreOpen((value) => !value)}
           aria-expanded={moreOpen}
           aria-controls={moreId}
-          aria-label={`${label}: indir ve bağlantı`}
+          aria-label={t('sources.row.more', { source: label })}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
         >
           <Ellipsis className="h-5 w-5" aria-hidden="true" />
@@ -525,25 +552,27 @@ function SourceRow({
             href={downloadUrl(playTarget, 'mkv')}
             download
             className={quiet}
-            aria-label={`${label} kaynağını indir (MKV)`}
-            title="Tüm ses ve altyazılar korunur"
+            aria-label={t('sources.row.downloadMkv', { source: label })}
+            title={t('sources.row.downloadMkvTitle')}
           >
             <Download className="h-4 w-4" aria-hidden="true" /> MKV
           </a>
-          <a href={downloadUrl(playTarget, 'mp4')} download className={quiet} aria-label={`${label} kaynağını MP4 olarak indir`}>
+          <a href={downloadUrl(playTarget, 'mp4')} download className={quiet} aria-label={t('sources.row.downloadMp4', { source: label })}>
             <Download className="h-4 w-4" aria-hidden="true" /> MP4
           </a>
           <button
             type="button"
             onClick={() => void copyDirect()}
             className={quiet}
-            aria-label={`${label} kaynağının doğrudan bağlantısını kopyala`}
+            aria-label={t('sources.row.copyAria', { source: label })}
           >
-            <Copy className="h-4 w-4" aria-hidden="true" /> Bağlantı
+            <Copy className="h-4 w-4" aria-hidden="true" /> {t('sources.row.copy')}
           </button>
           {copied.state !== 'idle' && (
             <span role="status" className="w-full px-3 pb-1 text-sm text-muted-foreground">
-              {copied.state === 'error' ? `Kopyalanamadı: ${copied.reason}` : 'Kopyalandı'}
+              {copied.state === 'error'
+                ? t('sources.copy.failed', { reason: copyFailureText(copied.failure) })
+                : t('sources.copy.done')}
             </span>
           )}
         </div>

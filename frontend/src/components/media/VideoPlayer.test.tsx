@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import VideoPlayer, { HLS_CONFIG, sanitizeVttText } from './VideoPlayer'
+import { registerLocale, resetI18n, setLanguage } from '../../i18n'
+import tr from '../../i18n/locales/tr'
 
 interface FakeHlsInstance {
   config: Record<string, unknown> | undefined
@@ -871,5 +873,54 @@ describe('VideoPlayer recovery, resume & progress hooks', () => {
     expect(clean).not.toContain('<font')
     expect(clean).toContain('00:01:02.000 --> 00:01:05.500')
     expect(clean).toContain('Önümde daha yıllarım var.\nKono test')
+  })
+})
+
+describe('VideoPlayer language change', () => {
+  afterEach(() => act(() => resetI18n()))
+
+  const standIn = (node: unknown): unknown =>
+    typeof node === 'string'
+      ? `~${node}`
+      : Object.fromEntries(Object.entries(node as object).map(([key, value]) => [key, standIn(value)]))
+
+  it('rebuilds in the new language and keeps position, audio, subtitle and pause state', async () => {
+    vi.spyOn(HTMLVideoElement.prototype, 'canPlayType').mockReturnValue('')
+    const subtitles = [{ id: 's1', lang: 'tur', srclang: 'tr', label: 'Türkçe · A', source: 'x', url: '/a' }]
+    render(<VideoPlayer src="/play" format="hls" title="Film" subtitles={subtitles} />)
+    await waitFor(() => expect(mockState.hlsInstance).not.toBeNull())
+    const firstArt = mockState.artInstance!
+    const firstHls = mockState.hlsInstance!
+    expect(firstArt.option.lang).toBe('tr')
+    const audioTracks = [
+      { id: 0, name: 'A', lang: 'tr' },
+      { id: 1, name: 'B', lang: 'en' },
+    ]
+    act(() => firstHls.emit('hlsManifestParsed', { levels: [], audioTracks }))
+    let panel = openTracks()
+    fireEvent.click(within(panel).getByRole('button', { name: /^B/ }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'A' , pressed: false }))
+    firstArt.currentTime = 100
+    Object.defineProperty(firstArt.video, 'paused', { value: true, configurable: true })
+
+    registerLocale('en', async () => ({ default: standIn(tr) }))
+    await act(async () => {
+      await setLanguage('en')
+    })
+    await waitFor(() => expect(mockState.hlsInstance).not.toBe(firstHls))
+    const art = mockState.artInstance!
+    const hls = mockState.hlsInstance!
+    expect(firstArt.destroy).toHaveBeenCalled()
+    expect(art.option.lang).toBe('en')
+    expect((art.option.i18n as Record<string, Record<string, string>>).en.Play).toBe('~Oynat')
+    expect(art.option.autoplay).toBe(false)
+    expect(hls.config?.startPosition).toBe(100)
+
+    act(() => hls.emit('hlsManifestParsed', { levels: [], audioTracks }))
+    await waitFor(() => expect(hls.audioTrack).toBe(1))
+    expect(art.subtitle.switch).toHaveBeenCalledWith('/a', expect.anything())
+    act(() => art.controls.items.get('tracks')!.click!())
+    panel = screen.getByRole('dialog', { name: '~Ses ve altyazı' })
+    expect(within(panel).getByRole('button', { name: /^B/ })).toHaveAttribute('aria-pressed', 'true')
   })
 })

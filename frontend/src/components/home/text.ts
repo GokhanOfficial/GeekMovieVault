@@ -1,3 +1,5 @@
+import { t } from '../../i18n/core'
+
 /**
  * Addon catalogues name themselves with a leading emoji ("💥 Aksiyon"). The app
  * carries no emoji in its chrome, so they go at display time only: the raw name
@@ -34,5 +36,5 @@ export function isLatinTitle(title: string): boolean {
 
 /** "S1 B5": sezon, bölüm. */
 export function episodeLabel(season: number, episode: number): string {
-  return `S${season} B${episode}`
+  return t('home.episodeLabel', { season, episode })
 }

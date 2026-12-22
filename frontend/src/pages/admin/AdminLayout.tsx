@@ -4,24 +4,26 @@ import { useAuth } from '../../auth/AuthContext'
 import AuthOutageNotice from '../../auth/AuthOutageNotice'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { cn } from '../../lib/utils'
+import { useT } from '../../i18n'
 
 /** The panel's tabs. Kept here so the nav and the routes in App.tsx stay one edit apart. */
 const ADMIN_TABS = [
-  { to: '/admin', label: 'Genel bakış', end: true },
-  { to: '/admin/users', label: 'Kullanıcılar', end: false },
-  { to: '/admin/manifests', label: 'Manifestler', end: false },
-]
+  { to: '/admin', id: 'overview', end: true },
+  { to: '/admin/users', id: 'users', end: false },
+  { to: '/admin/manifests', id: 'manifests', end: false },
+] as const
 
 export default function AdminLayout() {
   const { user, loading, bootstrapError } = useAuth()
   const location = useLocation()
+  const t = useT()
   const authorized = Boolean(!loading && !bootstrapError && user && !user.pending_approval && user.is_admin)
   const forbidden = Boolean(!loading && !bootstrapError && user && !user.pending_approval && !user.is_admin)
 
-  useDocumentTitle(forbidden ? 'Yetkisiz erişim' : 'Yönetim', !authorized)
+  useDocumentTitle(forbidden ? t('admin.layout.forbiddenDocumentTitle') : t('admin.layout.title'), !authorized)
 
   if (loading) {
-    return <p role="status" className="page">Yönetim oturumu yükleniyor…</p>
+    return <p role="status" className="page">{t('admin.layout.loading')}</p>
   }
 
   if (bootstrapError) {
@@ -42,9 +44,9 @@ export default function AdminLayout() {
     return (
       <div className="page">
         <div className="mx-auto max-w-md py-12">
-          <h1 className="page-title">Yönetici yetkisi gerekiyor</h1>
+          <h1 className="page-title">{t('admin.layout.forbiddenTitle')}</h1>
           <p role="alert" className="mt-4 text-muted-foreground">
-            Bu alana yalnızca yetkili yöneticiler erişebilir.
+            {t('admin.layout.forbiddenDescription')}
           </p>
           <div className="mt-6">
             <Link
@@ -52,7 +54,7 @@ export default function AdminLayout() {
               className="inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Anasayfaya dön
+              {t('admin.layout.home')}
             </Link>
           </div>
         </div>
@@ -62,10 +64,10 @@ export default function AdminLayout() {
 
   return (
     <div className="page">
-      <h1 className="page-title">Yönetim</h1>
+      <h1 className="page-title">{t('admin.layout.title')}</h1>
 
       <nav
-        aria-label="Yönetim sekmeleri"
+        aria-label={t('admin.layout.tabsLabel')}
         className="mb-10 mt-6 flex gap-5 border-b border-border/70 sm:gap-8 lg:mb-12"
       >
         {ADMIN_TABS.map((tab) => (
@@ -82,7 +84,7 @@ export default function AdminLayout() {
               )
             }
           >
-            {tab.label}
+            {t(`admin.layout.tabs.${tab.id}`)}
           </NavLink>
         ))}
       </nav>

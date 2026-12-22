@@ -23,6 +23,7 @@ import {
   ListItemsGrid,
   SettingsButton,
   TabSkeleton,
+  listName,
   type LibraryTab,
 } from '../components/library/LibraryViews'
 import { useCollectionPosters } from '../components/library/useCollectionPosters'
@@ -33,20 +34,16 @@ import { EmptyState } from '../components/ui/empty-state'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { describeError } from '../lib/apiError'
 import FavoritesPage from './FavoritesPage'
+import { useT } from '../i18n'
 
-const TABS: Array<{ key: LibraryTab; label: string }> = [
-  { key: 'continue', label: 'Devam et' },
-  { key: 'watchlist', label: 'Daha sonra izle' },
-  { key: 'watched', label: 'İzlenenler' },
-  { key: 'collections', label: 'Koleksiyonlar' },
-  { key: 'favorites', label: 'Favoriler' },
-]
+const TABS: readonly LibraryTab[] = ['continue', 'watchlist', 'watched', 'collections', 'favorites']
 
 const PANEL_ID = 'library-panel'
+type ActionErrorKey = `library.errors.${'collectionDelete' | 'removeContinue' | 'removeItem'}`
 const tabId = (key: LibraryTab) => `library-tab-${key}`
 
 function toLibraryTab(value: string | null): LibraryTab {
-  return TABS.find((tab) => tab.key === value)?.key ?? 'continue'
+  return TABS.find((tab) => tab === value) ?? 'continue'
 }
 
 /** `?list=` names an open collection; anything but a positive integer is no list. */
@@ -56,7 +53,8 @@ function toListId(value: string | null): number {
 }
 
 export default function LibraryPage() {
-  useDocumentTitle('Kütüphane')
+  const t = useT()
+  useDocumentTitle(t('library.title'))
 
   // The URL owns both the tab and the open collection, so /favorites' redirect,
   // a shared link and the back button all land on the same view.
@@ -75,13 +73,13 @@ export default function LibraryPage() {
   const [openList, setOpenList] = useState<UserList | null>(null)
   const [collectionItems, setCollectionItems] = useState<UserListItem[]>([])
   const [collectionLoading, setCollectionLoading] = useState(false)
-  const [collectionError, setCollectionError] = useState('')
+  const [collectionError, setCollectionError] = useState<{ err: unknown } | null>(null)
   const [collectionAttempt, setCollectionAttempt] = useState(0)
 
   /** The tab whose data is on screen; anything else is still loading. */
   const [loadedTab, setLoadedTab] = useState<LibraryTab | null>(null)
-  const [error, setError] = useState('')
-  const [actionError, setActionError] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [actionError, setActionError] = useState<{ err: unknown; key: ActionErrorKey } | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<UserList | null>(null)
@@ -93,8 +91,8 @@ export default function LibraryPage() {
     const controller = new AbortController()
     controllerRef.current = controller
     setLoadedTab(null)
-    setError('')
-    setActionError('')
+    setLoadFailed(false)
+    setActionError(null)
 
     const run = async () => {
       if (tab === 'continue') {
@@ -117,7 +115,7 @@ export default function LibraryPage() {
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Kütüphane sekmesi yüklenemedi', err)
-        setError('İçerikler yüklenemedi. Bağlantını kontrol edip tekrar dene.')
+        setLoadFailed(true)
       })
       .finally(() => {
         if (controllerRef.current === controller) setLoadedTab(tab)
@@ -155,8 +153,8 @@ export default function LibraryPage() {
     setOpenList(null)
     setCollectionItems([])
     setCollectionLoading(true)
-    setCollectionError('')
-    setActionError('')
+    setCollectionError(null)
+    setActionError(null)
     getUserListItems(listId, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return
@@ -166,7 +164,7 @@ export default function LibraryPage() {
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Koleksiyon içeriği yüklenemedi', err)
-        setCollectionError(describeError(err, 'Koleksiyon içeriği yüklenemedi.'))
+        setCollectionError({ err })
       })
       .finally(() => {
         if (!controller.signal.aborted) setCollectionLoading(false)
@@ -197,11 +195,11 @@ export default function LibraryPage() {
 
   const tabRefs = useRef<Partial<Record<LibraryTab, HTMLButtonElement | null>>>({})
   const onTabKeyDown = (event: KeyboardEvent) => {
-    const index = TABS.findIndex((tab) => tab.key === activeTab)
+    const index = TABS.indexOf(activeTab)
     const step = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: TABS.length - 1 }[event.key]
     if (step === undefined) return
     event.preventDefault()
-    const next = TABS[(step + TABS.length) % TABS.length].key
+    const next = TABS[(step + TABS.length) % TABS.length]
     selectTab(next)
     tabRefs.current[next]?.focus()
   }
@@ -222,14 +220,14 @@ export default function LibraryPage() {
   const handleDeleteCollection = async (list: UserList) => {
     const key = `del-col:${list.id}`
     setBusyKey(key)
-    setActionError('')
+    setActionError(null)
     try {
       await deleteUserList(list.id)
       setLists((prev) => (prev ?? []).filter((row) => row.id !== list.id))
       if (listId === list.id) selectTab('collections')
     } catch (err) {
       console.error('Koleksiyon silinemedi', err)
-      setActionError(describeError(err, 'Koleksiyon silinemedi.'))
+      setActionError({ err, key: 'library.errors.collectionDelete' })
     } finally {
       setBusyKey(null)
       setPendingDelete(null)
@@ -239,13 +237,13 @@ export default function LibraryPage() {
   const handleRemoveContinue = async (item: ProgressItem) => {
     const key = `cw:${item.media_id}`
     setBusyKey(key)
-    setActionError('')
+    setActionError(null)
     try {
       await deleteProgress(item.media_id)
       setContinueItems((prev) => (prev ?? []).filter((row) => row.media_id !== item.media_id))
     } catch (err) {
       console.error('İlerleme silinemedi', err)
-      setActionError(describeError(err, 'İçerik devam et listesinden çıkarılamadı.'))
+      setActionError({ err, key: 'library.errors.removeContinue' })
     } finally {
       setBusyKey(null)
     }
@@ -254,7 +252,7 @@ export default function LibraryPage() {
   const handleRemoveListItem = async (listRef: 'watchlist' | 'watched' | number, mediaId: string) => {
     const key = `list:${listRef}:${mediaId}`
     setBusyKey(key)
-    setActionError('')
+    setActionError(null)
     try {
       await removeUserListItem(listRef, mediaId)
       const without = (rows: UserListItem[] | null) => (rows ?? []).filter((row) => row.media_id !== mediaId)
@@ -268,7 +266,7 @@ export default function LibraryPage() {
       }
     } catch (err) {
       console.error('Liste öğesi kaldırılamadı', err)
-      setActionError(describeError(err, 'İçerik listeden çıkarılamadı.'))
+      setActionError({ err, key: 'library.errors.removeItem' })
     } finally {
       setBusyKey(null)
     }
@@ -283,7 +281,7 @@ export default function LibraryPage() {
           list={current}
           items={collectionItems}
           loading={collectionLoading}
-          error={collectionError}
+          error={collectionError ? describeError(collectionError.err, t('library.errors.collectionLoad')) : ''}
           busyKey={busyKey}
           onRetry={() => setCollectionAttempt((value) => value + 1)}
           onRemove={(mediaId) => void handleRemoveListItem(listId, mediaId)}
@@ -294,13 +292,13 @@ export default function LibraryPage() {
 
     if (loadedTab !== activeTab) return <TabSkeleton tab={activeTab} />
 
-    if (error) {
+    if (loadFailed) {
       return (
         <EmptyState
           role="alert"
-          title="Kütüphane açılamadı"
-          description={error}
-          action={<Button onClick={() => loadTab(activeTab)}>Tekrar dene</Button>}
+          title={t('library.errors.heading')}
+          description={t('library.errors.load')}
+          action={<Button onClick={() => loadTab(activeTab)}>{t('common.retry')}</Button>}
         />
       )
     }
@@ -309,9 +307,9 @@ export default function LibraryPage() {
       if (!continueItems?.length) {
         return (
           <EmptyState
-            title="Yarım kalan bir şey yok"
-            description="İzlemeye başladığın film ya da bölüm, kaldığın yerden sürdürebilmen için burada durur."
-            action={<DiscoverLink>İzleyecek bir şey bul</DiscoverLink>}
+            title={t('library.empty.continueTitle')}
+            description={t('library.empty.continueText')}
+            action={<DiscoverLink>{t('library.empty.continueAction')}</DiscoverLink>}
           />
         )
       }
@@ -336,12 +334,12 @@ export default function LibraryPage() {
       if (!watchlistItems?.length) {
         return (
           <EmptyState
-            title="Daha sonra izle listen boş"
-            description="Gözüne takılan bir şeyi sayfasından buraya ekleyebilir ya da Trakt, SIMKL ve MDBList’teki listelerini içe aktarabilirsin."
+            title={t('library.empty.watchlistTitle')}
+            description={t('library.empty.watchlistText')}
             action={
               <>
-                <DiscoverLink>Listeni doldur</DiscoverLink>
-                <SettingsButton>Liste içe aktar</SettingsButton>
+                <DiscoverLink>{t('library.empty.watchlistAction')}</DiscoverLink>
+                <SettingsButton>{t('library.empty.importAction')}</SettingsButton>
               </>
             }
           />
@@ -352,7 +350,7 @@ export default function LibraryPage() {
           items={watchlistItems}
           busyPrefix="list:watchlist:"
           busyKey={busyKey}
-          removeLabel="daha sonra izle listesinden çıkar"
+          removeLabel={(title) => t('library.remove.watchlist', { title })}
           onRemove={(mediaId) => void handleRemoveListItem('watchlist', mediaId)}
         />
       )
@@ -362,9 +360,9 @@ export default function LibraryPage() {
       if (!watchedItems?.length) {
         return (
           <EmptyState
-            title="Henüz izlediğin bir şey yok"
-            description="Bitirdiğin filmler kendiliğinden buraya düşer. Daha önce izlediklerini de sayfalarından işaretleyebilirsin."
-            action={<DiscoverLink>Bu akşam ne izlesem</DiscoverLink>}
+            title={t('library.empty.watchedTitle')}
+            description={t('library.empty.watchedText')}
+            action={<DiscoverLink>{t('library.empty.watchedAction')}</DiscoverLink>}
           />
         )
       }
@@ -373,7 +371,7 @@ export default function LibraryPage() {
           items={watchedItems}
           busyPrefix="list:watched:"
           busyKey={busyKey}
-          removeLabel="izlenenlerden çıkar"
+          removeLabel={(title) => t('library.remove.watched', { title })}
           onRemove={(mediaId) => void handleRemoveListItem('watched', mediaId)}
         />
       )
@@ -382,12 +380,12 @@ export default function LibraryPage() {
     if (collections.length === 0) {
       return (
         <EmptyState
-          title="İlk koleksiyonunu kur"
-          description="Bir akşamın, bir yönetmenin ya da bir ruh halinin filmlerini bir araya getir. Trakt ve MDBList listelerin de eşitlendiğinde burada görünür."
+          title={t('library.empty.collectionsTitle')}
+          description={t('library.empty.collectionsText')}
           action={
             <>
-              <Button onClick={() => setCreating(true)}>Yeni koleksiyon</Button>
-              <SettingsButton>Liste içe aktar</SettingsButton>
+              <Button onClick={() => setCreating(true)}>{t('library.collection.new')}</Button>
+              <SettingsButton>{t('library.empty.importAction')}</SettingsButton>
             </>
           }
         />
@@ -399,7 +397,7 @@ export default function LibraryPage() {
         <div className="mb-8">
           <Button variant="secondary" onClick={() => setCreating(true)}>
             <Plus className="-ml-1 mr-1.5 h-4 w-4" aria-hidden="true" />
-            Yeni koleksiyon
+            {t('library.collection.new')}
           </Button>
         </div>
         <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] md:gap-x-8 md:gap-y-12">
@@ -421,42 +419,42 @@ export default function LibraryPage() {
   return (
     <div className="page">
       <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1">
-        <h1 className="page-title">Kütüphane</h1>
+        <h1 className="page-title">{t('library.title')}</h1>
         <Link
           to="/settings"
           className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline decoration-foreground/25 underline-offset-4 transition-colors hover:text-foreground"
         >
-          <span className="max-md:hidden">Trakt, SIMKL ve MDBList eşitlemesi</span>
-          <span className="md:hidden">Liste eşitlemesi</span>
+          <span className="max-md:hidden">{t('library.syncLink')}</span>
+          <span className="md:hidden">{t('library.syncLinkShort')}</span>
         </Link>
       </div>
 
       <div
         role="tablist"
-        aria-label="Kütüphane bölümleri"
+        aria-label={t('library.tabsLabel')}
         className="no-scrollbar -mx-[var(--gutter)] mb-8 mt-3 flex gap-6 overflow-x-auto px-[var(--gutter)] md:gap-8"
       >
         {TABS.map((tab) => {
-          const active = activeTab === tab.key
+          const active = activeTab === tab
           return (
             <button
-              key={tab.key}
+              key={tab}
               ref={(node) => {
-                tabRefs.current[tab.key] = node
+                tabRefs.current[tab] = node
               }}
               type="button"
               role="tab"
-              id={tabId(tab.key)}
+              id={tabId(tab)}
               aria-selected={active}
               aria-controls={PANEL_ID}
               tabIndex={active ? 0 : -1}
-              onClick={() => selectTab(tab.key)}
+              onClick={() => selectTab(tab)}
               onKeyDown={onTabKeyDown}
               className={wordTab(active, 'focus-visible:-outline-offset-2')}
             >
-              {tab.label}{' '}
-              {counts[tab.key] !== undefined && (
-                <span className="font-sans text-sm font-medium tabular-nums text-muted-foreground">{counts[tab.key]}</span>
+              {t(`library.tabs.${tab}`)}{' '}
+              {counts[tab] !== undefined && (
+                <span className="font-sans text-sm font-medium tabular-nums text-muted-foreground">{counts[tab]}</span>
               )}
             </button>
           )
@@ -465,7 +463,7 @@ export default function LibraryPage() {
 
       {actionError && (
         <p className="mb-5 text-sm text-destructive" role="alert">
-          {actionError}
+          {describeError(actionError.err, t(actionError.key))}
         </p>
       )}
 
@@ -477,21 +475,21 @@ export default function LibraryPage() {
 
       <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => !open && setPendingDelete(null)}>
         <DialogHeader>
-          <DialogTitle>Koleksiyon silinsin mi?</DialogTitle>
+          <DialogTitle>{t('library.collection.deleteTitle')}</DialogTitle>
           <DialogDescription>
-            {pendingDelete?.name} ve içindeki liste silinecek. Filmler arşivde kalır, bu işlem geri alınamaz.
+            {t('library.collection.deleteText', { name: pendingDelete ? listName(pendingDelete, t) : '' })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-6">
           <Button variant="outline" onClick={() => setPendingDelete(null)} disabled={busyKey !== null}>
-            Vazgeç
+            {t('common.cancel')}
           </Button>
           <Button
             variant="destructive"
             disabled={busyKey !== null}
             onClick={() => pendingDelete && void handleDeleteCollection(pendingDelete)}
           >
-            {busyKey !== null ? 'Siliniyor' : 'Koleksiyonu sil'}
+            {busyKey !== null ? t('library.collection.deleting') : t('library.collection.delete')}
           </Button>
         </DialogFooter>
       </Dialog>

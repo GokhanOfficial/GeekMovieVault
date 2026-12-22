@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Star } from 'lucide-react'
-import { MEDIA_TYPE_LABEL, type HomeHero, type MediaType } from '../../api/media'
+import { MEDIA_TYPE_LABEL, type HomeHero } from '../../api/media'
+import { useT } from '../../i18n'
+import { genreLabel } from '../../lib/genres'
 import { tmdbSize } from '../../lib/image'
 import { cn, formatRuntime } from '../../lib/utils'
 import { mediaHref } from '../media/MediaCard'
@@ -9,9 +11,6 @@ import Ambient from '../layout/Ambient'
 
 /** Shared with the skeleton, so the page does not move when the data lands. */
 export const HERO_BOX = 'relative h-[84svh] min-h-[35rem] md:h-[84svh]'
-
-/** "Filme git": the dative is irregular enough to spell out per type. */
-const GO_TO: Record<MediaType, string> = { movie: 'Filme git', serie: 'Diziye git', anime: 'Animeye git' }
 
 /** A one-word title can fill the wall; a six-word one has to share it. */
 function titleSize(title: string): string {
@@ -39,6 +38,7 @@ function srcSet(url: string): string | undefined {
  * itself, because the light in the room changing unasked is a distraction.
  */
 export default function Hero({ picks }: { picks: HomeHero[] }) {
+  const t = useT()
   const [index, setIndex] = useState(0)
   const active = picks[Math.min(index, picks.length - 1)]
   const { item } = active
@@ -49,10 +49,10 @@ export default function Hero({ picks }: { picks: HomeHero[] }) {
   const layers = shown === image ? [image] : [shown, image]
 
   const runtime = formatRuntime(item.runtime)
-  const genres = item.genres.slice(0, 3).map((genre) => genre.label_tr).join(', ')
+  const genres = item.genres.slice(0, 3).map((genre) => genreLabel(genre.key, genre.label_tr)).join(', ')
 
   return (
-    <section className={HERO_BOX} aria-label="Öne çıkan">
+    <section className={HERO_BOX} aria-label={t('home.hero.region')}>
       <Ambient src={image} strength={0.5} />
 
       <div
@@ -99,8 +99,8 @@ export default function Hero({ picks }: { picks: HomeHero[] }) {
             {item.vote_average > 0 && (
               <span className="inline-flex items-center gap-1.5 tabular-nums">
                 <Star className="h-4 w-4 fill-primary text-primary" aria-hidden="true" />
-                <span>{item.vote_average.toFixed(1)}</span>
-                <span className="sr-only">puan</span>
+                <span aria-hidden="true">{item.vote_average.toFixed(1)}</span>
+                <span className="sr-only">{t('home.ratingLabel', { rating: item.vote_average.toFixed(1) })}</span>
               </span>
             )}
             <span>{MEDIA_TYPE_LABEL[item.type]}</span>
@@ -115,7 +115,7 @@ export default function Hero({ picks }: { picks: HomeHero[] }) {
             to={mediaHref(item)}
             className="mt-6 inline-flex min-h-[3.25rem] items-center rounded-full bg-primary px-8 text-base font-semibold text-primary-foreground transition-colors hover:bg-[hsl(37_100%_79%)] md:mt-8"
           >
-            {GO_TO[item.type]}
+            {t(`home.goTo.${item.type}`)}
           </Link>
           {/*
            * The hero has no direct-play button. A source is resolved on demand,
@@ -128,7 +128,7 @@ export default function Hero({ picks }: { picks: HomeHero[] }) {
         {picks.length > 1 && (
           <ul
             className="grid shrink-0 grid-cols-5 gap-2 sm:max-w-md md:gap-3 xl:max-w-none xl:grid-cols-[repeat(5,minmax(0,7.5rem))] xl:[&:has(>:nth-child(4):last-child)]:grid-cols-[repeat(4,7.5rem)]"
-            aria-label="Öne çıkan başlıklar"
+            aria-label={t('home.hero.picks')}
           >
             {picks.map((pick, position) => {
               const current = pick === active

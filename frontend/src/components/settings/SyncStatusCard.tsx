@@ -8,8 +8,9 @@ import {
 } from '../../api/tracking'
 import { cn, formatDateTime, formatRelative } from '../../lib/utils'
 import { serverText, useT } from '../../i18n'
+import { withNode } from './withNode'
 import { Button } from '../ui/button'
-import { formatCount, formatSyncResult, quotaLines, resultWarnings } from './syncStatus'
+import { formatSyncResult, quotaLines, resultWarnings } from './syncStatus'
 
 export interface SyncStatusCardProps {
   provider: IntegrationProvider
@@ -20,17 +21,22 @@ export interface SyncStatusCardProps {
   onRetryDead: () => void
 }
 
-function Moment({ label, value }: { label: string; value: string | null | undefined }) {
+function Moment({ kind, value }: { kind: 'lastChecked' | 'lastFullSync'; value: string | null | undefined }) {
+  const t = useT()
   return (
     <span>
-      {label}:{' '}
-      {value ? <span title={formatDateTime(value)}>{formatRelative(value)}</span> : 'henüz yapılmadı'}
+      {value
+        ? withNode(
+            (time) => t(`integrations.sync.${kind}`, { time }),
+            <span title={formatDateTime(value)}>{formatRelative(value)}</span>,
+          )
+        : t(`integrations.sync.${kind}Never`)}
     </span>
   )
 }
 
 export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDead }: SyncStatusCardProps) {
-  useT()
+  const t = useT()
   const sync = status.sync ?? null
   const result = formatSyncResult(sync?.last_result)
   const warnings = resultWarnings(sync?.last_result)
@@ -42,7 +48,7 @@ export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDea
 
   return (
     <section
-      aria-label="Senkronizasyon durumu"
+      aria-label={t('integrations.sync.cardLabel')}
       data-testid={`sync-status-${provider}`}
       className="mt-3 max-w-[60ch] space-y-1.5 text-sm text-muted-foreground"
     >
@@ -51,19 +57,19 @@ export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDea
         {syncing && (
           <span className="inline-flex items-center gap-2 font-medium text-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Senkronize ediliyor…
+            {t('integrations.sync.running')}
           </span>
         )}
       </p>
 
       <p className="flex flex-wrap gap-x-3">
-        <Moment label="Son kontrol" value={sync?.last_checked_at} />
-        <Moment label="Son tam senkron" value={sync?.last_full_sync_at} />
+        <Moment kind="lastChecked" value={sync?.last_checked_at} />
+        <Moment kind="lastFullSync" value={sync?.last_full_sync_at} />
       </p>
 
-      {result && <p data-testid={`sync-result-${provider}`}>Son sonuç: {result}</p>}
+      {result && <p data-testid={`sync-result-${provider}`}>{t('integrations.sync.lastResult', { result })}</p>}
       {warnings.length > 0 && (
-        <ul aria-label="Senkronizasyon uyarıları" className="list-disc space-y-0.5 pl-5 text-primary">
+        <ul aria-label={t('integrations.sync.warningsLabel')} className="list-disc space-y-0.5 pl-5 text-primary">
           {warnings.map((warning, index) => (
             <li key={`${index}-${warning}`}>{warning}</li>
           ))}
@@ -72,12 +78,14 @@ export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDea
 
       {lastError && (
         <p role="note" className="break-words text-destructive [overflow-wrap:anywhere]">
-          Son hata: {serverText(lastError, failed.last_error_code, failed.last_error_params)}
+          {t('integrations.row.lastError', {
+            error: serverText(lastError, failed.last_error_code, failed.last_error_params),
+          })}
         </p>
       )}
 
       {quota.length > 0 && (
-        <ul aria-label="Kota">
+        <ul aria-label={t('integrations.sync.quotaLabel')}>
           {quota.map((line) => (
             <li key={line.key} className={cn(line.warn && 'font-semibold text-primary')}>
               {line.text}
@@ -88,10 +96,10 @@ export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDea
 
       {(pending > 0 || dead > 0) && (
         <div className="space-y-1">
-          {pending > 0 && <p>Bekleyen {formatCount(pending)} işlem</p>}
+          {pending > 0 && <p>{t('integrations.sync.pending', { count: pending })}</p>}
           {dead > 0 && (
             <p className="flex flex-wrap items-center gap-x-3">
-              <span className="text-destructive">{formatCount(dead)} işlem gönderilemedi</span>
+              <span className="text-destructive">{t('integrations.sync.dead', { count: dead })}</span>
               {/* aria-disabled, not disabled: the click that starts the retry must not drop keyboard focus. */}
               <Button
                 variant="secondary"
@@ -103,7 +111,7 @@ export function SyncStatusCard({ provider, status, syncing, retrying, onRetryDea
                 }}
               >
                 {retrying && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                Yeniden dene
+                {t('integrations.sync.retry')}
               </Button>
             </p>
           )}
@@ -131,6 +139,7 @@ type Loaded =
   | { state: 'ready'; items: UnmatchedItem[]; forCount: number }
 
 function UnmatchedList({ provider, count }: { provider: IntegrationProvider; count: number }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [loaded, setLoaded] = useState<Loaded>({ state: 'idle' })
   const controllerRef = useRef<AbortController | null>(null)
@@ -183,32 +192,32 @@ function UnmatchedList({ provider, count }: { provider: IntegrationProvider; cou
         onClick={toggle}
         className="inline-flex min-h-11 items-center gap-1.5 rounded-md font-medium text-foreground underline-offset-4 hover:underline"
       >
-        Eşlenemeyen {formatCount(count)} öğe
+        {t('integrations.unmatchedList.toggle', { count })}
         <ChevronDown
           className={cn('h-4 w-4 transition-transform', open && 'rotate-180')}
           aria-hidden="true"
         />
       </button>
       <div id={listId} hidden={!open}>
-        {open && loaded.state === 'loading' && <p role="status">Yükleniyor…</p>}
+        {open && loaded.state === 'loading' && <p role="status">{t('common.loadingEllipsis')}</p>}
         {open && loaded.state === 'error' && (
           <p role="alert" className="text-destructive">
-            Liste yüklenemedi.{' '}
+            {t('integrations.unmatchedList.loadFailed')}{' '}
             <button
               type="button"
               className="inline-flex min-h-11 items-center px-2 font-semibold underline underline-offset-4"
               onClick={() => load(count)}
             >
-              Tekrar dene
+              {t('common.retry')}
             </button>
           </p>
         )}
         {open &&
           loaded.state === 'ready' &&
           (loaded.items.length === 0 ? (
-            <p>Eşlenemeyen öğe kalmadı.</p>
+            <p>{t('integrations.unmatchedList.empty')}</p>
           ) : (
-            <ul aria-label="Eşlenemeyen öğeler" className="mt-1 max-h-72 space-y-2 overflow-y-auto pr-1">
+            <ul aria-label={t('integrations.unmatchedList.label')} className="mt-1 max-h-72 space-y-2 overflow-y-auto pr-1">
               {loaded.items.map((item) => (
                 <li key={item.remote_key}>
                   <span className="block break-words font-medium text-foreground [overflow-wrap:anywhere]">
@@ -226,8 +235,7 @@ function UnmatchedList({ provider, count }: { provider: IntegrationProvider; cou
           loaded.state === 'ready' &&
           loaded.items.some(isSimklHistoryBlock) && (
             <p className="mt-2 text-sm">
-              Not: SIMKL'deki 'İzlenecek' kaydı bir sonraki tam senkronda listene geri eklenebilir; kaldırmak
-              için SIMKL'de listeden çıkar.
+              {t('integrations.unmatchedList.simklNote')}
             </p>
           )}
       </div>

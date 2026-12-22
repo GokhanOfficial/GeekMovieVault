@@ -33,7 +33,8 @@ import TitleMeta from './TitleMeta'
 import { episodeCode, episodeTitle } from './detailCopy'
 import { pickPreferredSource, resolveResumeSource, type PreferredSourceHint } from './playbackContinuity'
 import { primaryAction, type FlatEpisode } from './primaryAction'
-import { useTitleLibrary } from './useTitleLibrary'
+import { useTitleLibrary, type StatusNote } from './useTitleLibrary'
+import { useT } from '../../i18n'
 
 interface Target {
   season?: number
@@ -55,6 +56,7 @@ const sameTarget = (a: Target, b: Target) => a.season === b.season && a.episode 
  * below starts clean and an open source stream dies with the title it was for.
  */
 export default function MediaDetailView({ data, type, wantedSeason, wantedEpisode }: MediaDetailViewProps) {
+  const t = useT()
   const navigate = useNavigate()
   const location = useLocation()
   const { user } = useAuth()
@@ -174,10 +176,8 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
     return season == null ? undefined : { season, episode: wantedEpisode }
   }, [isSeries, seasons, wantedEpisode, wantedSeason])
 
-  const action = useMemo(
-    () => primaryAction({ type, episodes: flatEpisodes, latest, progressMap, wanted, nextUp }),
-    [flatEpisodes, latest, nextUp, progressMap, type, wanted],
-  )
+  // Not memoised: its label is in the current language.
+  const action = primaryAction({ type, episodes: flatEpisodes, latest, progressMap, wanted, nextUp })
   const actionTarget = useMemo(
     () => (action.season != null && action.episode != null ? { season: action.season, episode: action.episode } : undefined),
     [action.episode, action.season],
@@ -229,7 +229,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
   )
 
   const playFromPreferredSource = useCallback(
-    (target: Target, preferred: PreferredSourceHint, statusMessage: string) => {
+    (target: Target, preferred: PreferredSourceHint, notice: StatusNote) => {
       cancelTargetedFetch()
       if (target.season != null) {
         const idx = seasons.findIndex((s) => s.season_number === target.season)
@@ -237,7 +237,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
       }
       const controller = new AbortController()
       targetedFetchRef.current = controller
-      setStatus(statusMessage)
+      setStatus(notice)
 
       void getSources(
         data.id,
@@ -288,7 +288,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
           quality: selection.source.quality,
           lang: selection.source.lang,
         },
-        `${episodeCode(season, episode)} aynı kaynaktan açılıyor…`,
+        (tr) => tr('detail.notice.sameSource', { code: episodeCode(season, episode) }),
       )
     },
     [openEpisode, playFromPreferredSource, selection, signedIn],
@@ -306,7 +306,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
             quality: resumeItem.source_quality,
             lang: resumeItem.source_lang,
           },
-          'Kaynak yenileniyor…',
+          (tr) => tr('detail.notice.refreshingSource'),
         )
         return
       }
@@ -330,7 +330,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
           quality: resumeItem.source_quality,
           lang: resumeItem.source_lang,
         },
-        'Kaynak yenileniyor…',
+        (tr) => tr('detail.notice.refreshingSource'),
       )
       return
     }
@@ -433,10 +433,10 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
     }
     try {
       await navigator.clipboard.writeText(shareableUrl(path, token))
-      setStatus('Oynatıcı bağlantısı kopyalandı.')
+      setStatus((tr) => tr('detail.notice.linkCopied'))
     } catch (err) {
       console.error('Panoya kopyalanamadı', err)
-      setStatus('Bağlantı kopyalanamadı. Adres çubuğundan elle kopyalayabilirsin.')
+      setStatus((tr) => tr('detail.notice.linkCopyFailed'))
     }
   }, [data.id, requestStreamToken, selection, setStatus, type])
 
@@ -567,7 +567,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
         {episodeBrowser}
 
         {selection && (
-          <section className="gutter" aria-label="Yapım hakkında">
+          <section className="gutter" aria-label={t('detail.stage.about')}>
             <div className="grid gap-x-16 gap-y-6 xl:grid-cols-[max-content_minmax(0,40rem)] xl:items-center xl:justify-between">
               <div className="min-w-0">
                 <TitleMeta data={data} type={type} className="mb-5 xl:w-0 xl:min-w-full" />

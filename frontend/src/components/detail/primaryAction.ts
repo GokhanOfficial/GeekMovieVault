@@ -1,6 +1,7 @@
 import type { NextUp, ProgressItem } from '../../api/tracking'
 import type { MediaType } from '../../api/media'
-import { accusative, episodeCode, formatAirDate, formatClock, isUpcoming, remainingLabel } from './detailCopy'
+import { t } from '../../i18n/core'
+import { episodeCode, formatAirDate, formatClock, isUpcoming, remainingLabel, watchEpisodeLabel } from './detailCopy'
 
 export interface FlatEpisode {
   seasonNumber: number
@@ -45,8 +46,8 @@ function progressOf(item: ProgressItem) {
 /** What the one amber button does next, and what it says. */
 export function primaryAction({ type, episodes, latest, progressMap, wanted, nextUp }: Input): PrimaryAction {
   if (type === 'movie') {
-    if (latest && isOpen(latest)) return { label: `Devam et (${formatClock(latest.position_seconds)})`, progress: progressOf(latest) }
-    return { label: latest?.completed ? 'Yeniden izle' : 'İzle' }
+    if (latest && isOpen(latest)) return { label: t('detail.action.resumeAt', { time: formatClock(latest.position_seconds) }), progress: progressOf(latest) }
+    return { label: latest?.completed ? t('detail.action.rewatch') : t('detail.action.watch') }
   }
 
   const find = (season: number, episode: number) =>
@@ -56,13 +57,16 @@ export function primaryAction({ type, episodes, latest, progressMap, wanted, nex
     const item = progressMap.get(`${season}:${episode}`)
     if (item && isOpen(item)) {
       return {
-        label: `Devam et (${episodeCode(season, episode)}, ${formatClock(item.position_seconds)})`,
+        label: t('detail.action.resumeEpisodeAt', {
+          code: episodeCode(season, episode),
+          time: formatClock(item.position_seconds),
+        }),
         season,
         episode,
         progress: progressOf(item),
       }
     }
-    return { label: `S${season} B${accusative(episode)} izle`, season, episode }
+    return { label: watchEpisodeLabel(season, episode), season, episode }
   }
 
   if (wanted && find(wanted.season, wanted.episode) >= 0) return open(wanted.season, wanted.episode)
@@ -77,14 +81,20 @@ export function primaryAction({ type, episodes, latest, progressMap, wanted, nex
         // Half-watched on another device: no local position to quote.
         return resumed.progress
           ? resumed
-          : { label: `Devam et · ${episodeCode(nextUp.season, nextUp.episode)}`, season: nextUp.season, episode: nextUp.episode }
+          : {
+              label: t('detail.action.resumeEpisode', { code: episodeCode(nextUp.season, nextUp.episode) }),
+              season: nextUp.season,
+              episode: nextUp.episode,
+            }
       }
       case 'next':
       case 'start':
         return open(nextUp.season, nextUp.episode)
       case 'upcoming':
         return {
-          label: nextUp.air_date ? `Yeni bölüm: ${formatAirDate(nextUp.air_date)}` : 'Yeni bölüm yakında',
+          label: nextUp.air_date
+            ? t('detail.action.newEpisodeOn', { date: formatAirDate(nextUp.air_date) })
+            : t('detail.action.newEpisodeSoon'),
           disabled: true,
         }
       case 'completed': {
@@ -94,8 +104,8 @@ export function primaryAction({ type, episodes, latest, progressMap, wanted, nex
           episodes.find((ep) => ep.seasonNumber > 0) ??
           episodes[0]
         return first
-          ? { label: 'Tamamlandı · Baştan izle', season: first.seasonNumber, episode: first.episodeNumber }
-          : { label: 'Tamamlandı', disabled: true }
+          ? { label: t('detail.action.completedRestart'), season: first.seasonNumber, episode: first.episodeNumber }
+          : { label: t('detail.action.completed'), disabled: true }
       }
     }
   }
@@ -115,5 +125,5 @@ export function primaryAction({ type, episodes, latest, progressMap, wanted, nex
 
   // Specials are listed first by number but are never where a series begins.
   const first = episodes.find((ep) => ep.seasonNumber > 0) ?? episodes[0]
-  return first ? open(first.seasonNumber, first.episodeNumber) : { label: 'İzle' }
+  return first ? open(first.seasonNumber, first.episodeNumber) : { label: t('detail.action.watch') }
 }

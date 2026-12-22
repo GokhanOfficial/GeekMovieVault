@@ -1,11 +1,13 @@
 import { Skeleton } from '../ui/skeleton'
+import { useT } from '../../i18n'
 
 /** The stage's own proportions, so nothing jumps when the film arrives. */
 export default function DetailSkeleton() {
+  const t = useT()
   return (
     <div aria-busy="true">
       <p role="status" className="sr-only">
-        İçerik yükleniyor
+        {t('detail.page.loading')}
       </p>
       <div className="gutter flex min-h-[86svh] flex-col justify-end pb-10 pt-[calc(var(--header-h)+1rem)] md:pb-14">
         <Skeleton className="h-20 w-[min(34rem,85%)] md:h-36" />

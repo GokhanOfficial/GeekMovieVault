@@ -7,6 +7,7 @@ import { titleSizeClass } from './detailCopy'
 import type { PrimaryAction } from './primaryAction'
 import Synopsis from './Synopsis'
 import TitleMeta from './TitleMeta'
+import { useT } from '../../i18n'
 
 interface DetailStageProps {
   data: MediaDetail
@@ -21,10 +22,11 @@ interface DetailStageProps {
 
 /** The curtain: the film's own frame from the top of the window, title low on it. */
 export default function DetailStage({ data, type, action, onPlay, onBack, hint, libraryActions }: DetailStageProps) {
+  const t = useT()
   const hasOriginal = Boolean(data.original_title) && data.original_title !== data.title
 
   return (
-    <section className="relative" aria-label="Tanıtım">
+    <section className="relative" aria-label={t('detail.stage.label')}>
       {data.backdrop && (
         <div
           aria-hidden="true"
@@ -70,7 +72,7 @@ export default function DetailStage({ data, type, action, onPlay, onBack, hint, 
         <button
           type="button"
           onClick={onBack}
-          aria-label="Geri"
+          aria-label={t('detail.stage.back')}
           className="mb-auto flex h-11 w-11 items-center justify-center self-start rounded-full bg-background/50 backdrop-blur-md transition-colors hover:bg-background/75"
         >
           <ChevronLeft className="h-6 w-6" aria-hidden="true" />
@@ -115,7 +117,7 @@ export default function DetailStage({ data, type, action, onPlay, onBack, hint, 
                 <div className="flex w-full max-w-xs items-center gap-3">
                   <div
                     role="progressbar"
-                    aria-label="İzleme ilerlemesi"
+                    aria-label={t('detail.stage.progress')}
                     aria-valuenow={action.progress.percent}
                     aria-valuemin={0}
                     aria-valuemax={100}

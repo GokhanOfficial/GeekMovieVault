@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '../../lib/utils'
+import { useT } from '../../i18n'
 
 interface RailProps {
   title: string
@@ -13,6 +14,7 @@ interface RailProps {
  * gutter and bleeds past it, so a cut-off item says there is more.
  */
 export default function Rail({ title, children, className }: RailProps) {
+  const t = useT()
   const titleId = useId()
   const scrollerRef = useRef<HTMLUListElement>(null)
   const [edges, setEdges] = useState({ start: true, end: true })
@@ -47,10 +49,10 @@ export default function Rail({ title, children, className }: RailProps) {
         </h2>
         {!(edges.start && edges.end) && (
           <div className="hidden gap-2 md:flex">
-            <button type="button" className={arrow} onClick={() => page(-1)} disabled={edges.start} aria-label={`${title}: geri kaydır`}>
+            <button type="button" className={arrow} onClick={() => page(-1)} disabled={edges.start} aria-label={t('detail.rail.scrollBack', { title })}>
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
-            <button type="button" className={arrow} onClick={() => page(1)} disabled={edges.end} aria-label={`${title}: ileri kaydır`}>
+            <button type="button" className={arrow} onClick={() => page(1)} disabled={edges.end} aria-label={t('detail.rail.scrollForward', { title })}>
               <ChevronRight className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>

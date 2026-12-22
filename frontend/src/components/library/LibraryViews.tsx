@@ -5,7 +5,7 @@ import type { MediaItem } from '../../api/media'
 import type { UserList, UserListItem } from '../../api/tracking'
 import PosterGridSkeleton from '../browse/PosterGridSkeleton'
 import Ambient from '../layout/Ambient'
-import { SOURCE_LABEL } from './CollectionTile'
+import { sourceLabel } from './CollectionTile'
 import RemoveButton from './RemoveButton'
 import MediaCard, { RatingBadge, TypeBadge } from '../media/MediaCard'
 import { Button } from '../ui/button'
@@ -14,8 +14,17 @@ import { EmptyState } from '../ui/empty-state'
 import { Input } from '../ui/input'
 import { Skeleton } from '../ui/skeleton'
 import { describeError } from '../../lib/apiError'
+import { useT, type Translate } from '../../i18n'
 
 export type LibraryTab = 'continue' | 'watchlist' | 'watched' | 'collections' | 'favorites'
+
+/** The built-in lists are stored under Turkish names; theirs follow the UI language. */
+export function listName(list: UserList, t: Translate): string {
+  if (list.source === 'local' && (list.slug === 'watchlist' || list.slug === 'watched')) {
+    return t(`library.defaultList.${list.slug}`)
+  }
+  return list.name
+}
 
 export function listItemToMediaItem(item: UserListItem): MediaItem {
   return {
@@ -105,6 +114,7 @@ export function CollectionView({
   onRemove: (mediaId: string) => void
   onDelete: (list: UserList) => void
 }) {
+  const t = useT()
   const local = list?.source === 'local'
   return (
     <>
@@ -113,24 +123,24 @@ export function CollectionView({
         className="-ml-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-foreground/75 transition-colors hover:text-foreground"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-        Tüm koleksiyonlar
+        {t('library.collection.all')}
       </Link>
 
       {list && (
         <div className="mb-6 mt-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div>
-            <h2 className="display-title text-5xl">{list.name}</h2>
+            <h2 className="display-title text-5xl">{listName(list, t)}</h2>
             {!loading && !error && (
               <p className="mt-2 flex gap-3 text-sm text-muted-foreground">
-                <span>{items.length} içerik</span>
-                <span>{SOURCE_LABEL[list.source] ?? list.source}</span>
+                <span>{t('library.collection.itemCount', { count: items.length })}</span>
+                <span>{sourceLabel(list.source, t)}</span>
               </p>
             )}
           </div>
           {local && (
             <Button variant="ghost" className="-mr-5 text-muted-foreground max-md:-ml-5" onClick={() => onDelete(list)}>
               <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-              Koleksiyonu sil
+              {t('library.collection.delete')}
             </Button>
           )}
         </div>
@@ -141,22 +151,22 @@ export function CollectionView({
       ) : error ? (
         <EmptyState
           role="alert"
-          title="Koleksiyon açılamadı"
+          title={t('library.collection.openFailed')}
           description={error}
-          action={<Button onClick={onRetry}>Tekrar dene</Button>}
+          action={<Button onClick={onRetry}>{t('common.retry')}</Button>}
         />
       ) : items.length === 0 ? (
         <EmptyState
-          title="Bu koleksiyon henüz boş"
-          description="Bir filmin, dizinin ya da animenin sayfasından bu koleksiyona ekleyebilirsin."
-          action={<DiscoverLink>Eklenecek bir şey bul</DiscoverLink>}
+          title={t('library.collection.emptyTitle')}
+          description={t('library.collection.emptyText')}
+          action={<DiscoverLink>{t('library.collection.emptyAction')}</DiscoverLink>}
         />
       ) : (
         <ListItemsGrid
           items={items}
           busyPrefix={`list:${list?.id}:`}
           busyKey={busyKey}
-          removeLabel={`${list?.name} koleksiyonundan çıkar`}
+          removeLabel={(title) => t('library.remove.collection', { title, name: list ? listName(list, t) : '' })}
           // A synced list belongs to its service: removing a row here would
           // only come back with the next sync.
           onRemove={local ? onRemove : undefined}
@@ -176,7 +186,8 @@ export function ListItemsGrid({
   items: UserListItem[]
   busyPrefix: string
   busyKey: string | null
-  removeLabel: string
+  /** The remove button's accessible name for one title. */
+  removeLabel: (title: string) => string
   onRemove?: (mediaId: string) => void
 }) {
   return (
@@ -198,7 +209,7 @@ export function ListItemsGrid({
               actions={
                 onRemove && (
                   <RemoveButton
-                    label={`${media.title} — ${removeLabel}`}
+                    label={removeLabel(media.title)}
                     disabled={busyKey === `${busyPrefix}${row.media_id}`}
                     onClick={() => onRemove(row.media_id)}
                   />
@@ -221,16 +232,18 @@ export function CreateCollectionDialog({
   onClose: () => void
   onCreate: (name: string) => Promise<void>
 }) {
+  const t = useT()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [failure, setFailure] = useState<{ err: unknown } | null>(null)
+  const error = failure ? describeError(failure.err, t('library.errors.collectionCreate')) : ''
   const inputRef = useRef<HTMLInputElement>(null)
 
   // Runs after the dialog's own effect, which focuses its panel.
   useEffect(() => {
     if (!open) return
     setName('')
-    setError('')
+    setFailure(null)
     inputRef.current?.focus()
   }, [open])
 
@@ -239,12 +252,12 @@ export function CreateCollectionDialog({
     const trimmed = name.trim()
     if (!trimmed || busy) return
     setBusy(true)
-    setError('')
+    setFailure(null)
     try {
       await onCreate(trimmed)
     } catch (err) {
       console.error('Koleksiyon oluşturulamadı', err)
-      setError(describeError(err, 'Koleksiyon oluşturulamadı.'))
+      setFailure({ err })
     } finally {
       setBusy(false)
     }
@@ -254,15 +267,15 @@ export function CreateCollectionDialog({
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <form onSubmit={(event) => void submit(event)}>
         <DialogHeader>
-          <DialogTitle>Yeni koleksiyon</DialogTitle>
+          <DialogTitle>{t('library.collection.new')}</DialogTitle>
         </DialogHeader>
         <label htmlFor="new-collection-name" className="mb-1.5 mt-5 block text-sm text-muted-foreground">
-          Yeni koleksiyon adı
+          {t('library.collection.nameLabel')}
         </label>
         <Input
           ref={inputRef}
           id="new-collection-name"
-          placeholder="Bilim kurgu klasikleri"
+          placeholder={t('library.collection.namePlaceholder')}
           value={name}
           onChange={(event) => setName(event.target.value)}
           aria-invalid={Boolean(error)}
@@ -275,10 +288,10 @@ export function CreateCollectionDialog({
         )}
         <DialogFooter className="mt-6">
           <Button variant="outline" onClick={onClose} disabled={busy}>
-            Vazgeç
+            {t('common.cancel')}
           </Button>
           <Button type="submit" disabled={busy || !name.trim()}>
-            {busy ? 'Oluşturuluyor' : 'Oluştur'}
+            {busy ? t('library.collection.creating') : t('library.collection.create')}
           </Button>
         </DialogFooter>
       </form>

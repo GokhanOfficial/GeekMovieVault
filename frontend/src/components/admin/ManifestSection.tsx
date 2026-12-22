@@ -7,7 +7,7 @@ import { Button } from '../ui/button'
 import { hostOf } from './format'
 import { ManifestCatalogs } from './ManifestCatalogs'
 import { ManifestProviders } from './ManifestProviders'
-import { serverText, useT } from '../../i18n'
+import { serverText, t, upper, useT } from '../../i18n'
 
 export interface ManifestSectionProps {
   manifest: Manifest
@@ -28,13 +28,13 @@ export interface ManifestSectionProps {
 function offersOf(manifest: Manifest): string[] {
   const offers: string[] = []
   if (manifest.has_scrapers || manifest.providers.length > 0)
-    offers.push(`${manifest.providers.length} sağlayıcı`)
+    offers.push(t('admin.manifests.providerCount', { count: manifest.providers.length }))
   if (manifest.has_catalogs || manifest.catalogs.length > 0)
-    offers.push(`${manifest.catalogs.length} katalog`)
-  if (manifest.has_http_streams) offers.push('yayın')
-  if (manifest.has_subtitles) offers.push('altyazı')
+    offers.push(t('admin.manifests.catalogCount', { count: manifest.catalogs.length }))
+  if (manifest.has_http_streams) offers.push(t('admin.manifest.offersStreams'))
+  if (manifest.has_subtitles) offers.push(t('admin.manifest.offersSubtitles'))
   const [first, ...rest] = offers
-  return first ? [first.charAt(0).toLocaleUpperCase('tr-TR') + first.slice(1), ...rest] : []
+  return first ? [upper(first.charAt(0)) + first.slice(1), ...rest] : []
 }
 
 export function ManifestSection(props: ManifestSectionProps) {
@@ -95,7 +95,7 @@ export function ManifestSection(props: ManifestSectionProps) {
                 </Fragment>
               ))}
               {offersOf(manifest).length === 0 && (
-                <span className="text-muted-foreground">Özellik bildirmiyor</span>
+                <span className="text-muted-foreground">{t('admin.manifest.offersNothing')}</span>
               )}
             </p>
 
@@ -114,22 +114,24 @@ export function ManifestSection(props: ManifestSectionProps) {
                           : 'shadow-[inset_0_0_0_2px_hsl(var(--muted-foreground))]',
                   )}
                 />
-                <span title={formatDateTime(manifest.last_checked_at, 'Henüz kontrol edilmedi')}>
+                <span title={formatDateTime(manifest.last_checked_at, t('admin.manifest.notCheckedTitle'))}>
                   {manifest.last_checked_at
-                    ? `${formatRelative(manifest.last_checked_at)} kontrol edildi`
-                    : 'henüz kontrol edilmedi'}
+                    ? t('admin.manifest.checked', { time: formatRelative(manifest.last_checked_at) })
+                    : t('admin.manifest.notChecked')}
                 </span>
               </p>
               {manifest.consecutive_failures > 0 && (
-                <p className="font-semibold text-destructive">{manifest.consecutive_failures} ardışık hata</p>
+                <p className="font-semibold text-destructive">
+                  {t('admin.manifest.consecutiveFailures', { count: manifest.consecutive_failures })}
+                </p>
               )}
-              {refused > 0 && <p className="text-primary">{refused} sağlayıcı yüklenemedi</p>}
+              {refused > 0 && <p className="text-primary">{t('admin.manifest.refused', { count: refused })}</p>}
             </div>
           </div>
 
           <Switch
             className="relative z-10"
-            label={`${name} etkin`}
+            label={t('admin.manifest.enabledSwitch', { name })}
             checked={manifest.enabled}
             disabled={busy}
             onCheckedChange={props.onToggle}
@@ -153,6 +155,7 @@ export function ManifestSection(props: ManifestSectionProps) {
 function Detail(props: ManifestSectionProps & { refused: number; name: string }) {
   const { manifest, busy, name } = props
   const [copied, setCopied] = useState(false)
+  useT()
 
   const copyUrl = async () => {
     try {
@@ -168,30 +171,29 @@ function Detail(props: ManifestSectionProps & { refused: number; name: string })
       <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div className="space-y-5">
           <div>
-            <p className="text-sm text-muted-foreground">Adres</p>
+            <p className="text-sm text-muted-foreground">{t('admin.manifest.address')}</p>
             <p className="mt-0.5 break-all text-sm">{manifest.url}</p>
             <Button variant="link" size="sm" className="-ml-3.5 min-h-11" onClick={() => void copyUrl()}>
-              {copied ? 'Adres kopyalandı' : 'Adresi kopyala'}
+              {copied ? t('admin.manifest.addressCopied') : t('admin.manifest.copyAddress')}
             </Button>
           </div>
           <dl className="flex flex-wrap gap-x-10 gap-y-4 text-sm">
-            <Moment term="Son kontrol" value={manifest.last_checked_at} />
-            <Moment term="Son başarılı kontrol" value={manifest.last_ok_at} />
-            {manifest.next_check_at && <Moment term="Sonraki kontrol" value={manifest.next_check_at} />}
+            <Moment term={t('admin.manifest.lastCheck')} value={manifest.last_checked_at} />
+            <Moment term={t('admin.manifest.lastSuccessfulCheck')} value={manifest.last_ok_at} />
+            {manifest.next_check_at && <Moment term={t('admin.manifest.nextCheck')} value={manifest.next_check_at} />}
           </dl>
         </div>
 
         <div className="space-y-6">
           <div className="flex items-start justify-between gap-6">
             <div>
-              <p className="font-semibold">Otomatik güncelle</p>
+              <p className="font-semibold">{t('admin.manifest.autoUpdate')}</p>
               <p className="max-w-[46ch] text-sm text-muted-foreground">
-                Yeni paket özetlerini sormadan onaylar. Yalnızca kaynağına güvendiğin, sık güncellenen
-                manifestler için.
+                {t('admin.manifest.autoUpdateDescription')}
               </p>
             </div>
             <Switch
-              label={`${name} otomatik güncelle`}
+              label={t('admin.manifest.autoUpdateSwitch', { name })}
               checked={Boolean(manifest.auto_approve_hashes)}
               disabled={busy}
               onCheckedChange={props.onToggleAutoApprove}
@@ -201,12 +203,12 @@ function Detail(props: ManifestSectionProps & { refused: number; name: string })
             {props.refused > 0 && (
               <Button disabled={busy} onClick={props.onApprove} className="mr-1">
                 {props.approving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-                {props.approving ? 'Özetler onaylanıyor ve yükleniyor...' : 'Özetleri onayla ve yükle'}
+                {props.approving ? t('admin.manifest.approvingHashes') : t('admin.manifest.approveHashes')}
               </Button>
             )}
             <Button variant="secondary" disabled={busy} onClick={props.onSync} className="mr-1">
               {props.syncing && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-              Şimdi senkronize et
+              {t('admin.manifest.syncNow')}
             </Button>
             <Button
               variant="ghost"
@@ -214,7 +216,7 @@ function Detail(props: ManifestSectionProps & { refused: number; name: string })
               disabled={busy}
               onClick={props.onDelete}
             >
-              Sil
+              {t('admin.manifest.delete')}
             </Button>
           </div>
         </div>
@@ -236,6 +238,7 @@ function Detail(props: ManifestSectionProps & { refused: number; name: string })
 }
 
 function Moment({ term, value }: { term: string; value: string | null }) {
+  const t = useT()
   return (
     <div>
       <dt className="text-muted-foreground">{term}</dt>
@@ -246,7 +249,7 @@ function Moment({ term, value }: { term: string; value: string | null }) {
             <span className="block text-muted-foreground">{formatDateTime(value)}</span>
           </>
         ) : (
-          'henüz yok'
+          t('admin.manifest.never')
         )}
       </dd>
     </div>
