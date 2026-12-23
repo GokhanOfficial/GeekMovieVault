@@ -52,11 +52,6 @@ func JSON(w http.ResponseWriter, status int, data any) {
 	}
 }
 
-// Error is the generic fallback for callers without a specific failure code.
-func Error(w http.ResponseWriter, status int, message string) {
-	ErrorCode(w, status, CodeRequestFailed, message)
-}
-
 // ErrorCode writes a JSON error response that also carries a stable machine
 // readable "code". Clients that need to react programmatically (e.g. retrying
 // after a 429) should branch on "code" and only show "detail" to humans.
@@ -64,16 +59,10 @@ func ErrorCode(w http.ResponseWriter, status int, code, message string) {
 	JSON(w, status, map[string]string{"code": code, "detail": message})
 }
 
-// ReadJSON decodes a JSON request body into the given struct, enforcing the
-// Content-Type requirement and the MaxRequestBodyBytes cap.
-func ReadJSON(r *http.Request, dst any) error {
-	tracker := &readTracker{ReadCloser: r.Body}
-	return decodeJSON(r, http.MaxBytesReader(nil, tracker, MaxRequestBodyBytes), tracker, dst)
-}
-
-// ReadJSONWithWriter behaves exactly like ReadJSON but takes the ResponseWriter
-// so that http.MaxBytesReader can close the connection as soon as the client
-// exceeds the cap, instead of letting it keep pushing bytes at us.
+// ReadJSONWithWriter decodes a JSON request body into dst, enforcing the
+// Content-Type requirement and the MaxRequestBodyBytes cap. It takes the
+// ResponseWriter so that http.MaxBytesReader can close the connection as soon as
+// the client exceeds the cap, instead of letting it keep pushing bytes at us.
 func ReadJSONWithWriter(w http.ResponseWriter, r *http.Request, dst any) error {
 	tracker := &readTracker{ReadCloser: r.Body}
 	return decodeJSON(r, http.MaxBytesReader(w, tracker, MaxRequestBodyBytes), tracker, dst)

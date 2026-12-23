@@ -1114,14 +1114,6 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &se) && se.StatusCode == http.StatusNotFound
 }
 
-// IsRateLimited reports whether err is TMDB's 429. The retry loop already honours
-// Retry-After; this exists for callers that want to surface "busy, try again"
-// instead of "this title is broken".
-func IsRateLimited(err error) bool {
-	var se *StatusError
-	return errors.As(err, &se) && se.StatusCode == http.StatusTooManyRequests
-}
-
 // --- helpers ---
 
 // canonicalKey builds the cache key and the log/error form of a request: the path

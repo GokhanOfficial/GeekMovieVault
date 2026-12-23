@@ -390,13 +390,13 @@ func TestStreamRouteIsOptionalAuthButStillRequiresAUserAtTheHandler(t *testing.T
 	srv, db, _ := newTestServer(t, nil)
 	token := insertTestUser(t, db, "alice", false)
 
-	anonymous := get(t, srv, "/api/stream/proxy?media_id=1&type=movie&download=1", "")
+	anonymous := get(t, srv, "/api/stream/download?media=tmdb:movie:1&type=movie&src=stub:1080p:abcdef0123456789", "")
 	if anonymous.Code != http.StatusUnauthorized {
 		t.Errorf("anonymous download status = %d, want 401", anonymous.Code)
 	}
 	// Authenticated: the upstream has no video source in the stub, so a 404 is the
 	// expected answer — the important part is that it is not a 401.
-	authed := get(t, srv, "/api/stream/proxy?media_id=1&type=movie&download=1", token)
+	authed := get(t, srv, "/api/stream/download?media=tmdb:movie:1&type=movie&src=stub:1080p:abcdef0123456789", token)
 	if authed.Code == http.StatusUnauthorized {
 		t.Error("an authenticated download was rejected; download must not be treated as anonymous")
 	}
@@ -414,7 +414,7 @@ func TestTimingMiddlewareIsWiredIntoTheRouter(t *testing.T) {
 		t.Error("X-Process-Time-Ms is missing; the timing middleware is not in the chain")
 	}
 
-	stream := get(t, srv, "/api/stream/proxy?media_id=1&type=movie", token)
+	stream := get(t, srv, "/api/stream/play?media=tmdb:movie:1&type=movie&src=stub:1080p:abcdef0123456789", token)
 	if got := stream.Header().Get("X-Process-Time-Ms"); got != "" {
 		t.Errorf("X-Process-Time-Ms = %q on a stream route", got)
 	}

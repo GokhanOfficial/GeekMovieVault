@@ -71,7 +71,7 @@ func TestWrongContentTypeIsRejectedWith415(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"a":1}`))
 		r.Header.Set("Content-Type", ct)
 		var dst struct{}
-		if err := ReadJSON(r, &dst); !errors.Is(err, ErrUnsupportedMediaType) {
+		if err := ReadJSONWithWriter(httptest.NewRecorder(), r, &dst); !errors.Is(err, ErrUnsupportedMediaType) {
 			t.Errorf("Content-Type %q: err = %v, want ErrUnsupportedMediaType", ct, err)
 		}
 	}
@@ -93,7 +93,7 @@ func TestContentTypeParametersAreTolerated(t *testing.T) {
 		var dst struct {
 			A int `json:"a"`
 		}
-		if err := ReadJSON(r, &dst); err != nil {
+		if err := ReadJSONWithWriter(httptest.NewRecorder(), r, &dst); err != nil {
 			t.Errorf("Content-Type %q: err = %v, want accepted", ct, err)
 		}
 		if dst.A != 1 {
@@ -110,7 +110,7 @@ func TestMissingContentTypeIsTolerated(t *testing.T) {
 	var dst struct {
 		A int `json:"a"`
 	}
-	if err := ReadJSON(r, &dst); err != nil {
+	if err := ReadJSONWithWriter(httptest.NewRecorder(), r, &dst); err != nil {
 		t.Fatalf("err = %v, want a request without Content-Type to be decoded", err)
 	}
 	if dst.A != 1 {
@@ -123,7 +123,7 @@ func TestMissingContentTypeIsTolerated(t *testing.T) {
 func TestMalformedJSONIsRejectedWithASentinel(t *testing.T) {
 	for _, body := range []string{`{`, `not json`, `{"a":}`, ``} {
 		var dst map[string]any
-		err := ReadJSON(jsonRequest(body), &dst)
+		err := ReadJSONWithWriter(httptest.NewRecorder(), jsonRequest(body), &dst)
 		if err == nil {
 			t.Errorf("body %q was accepted", body)
 			continue
@@ -145,17 +145,17 @@ func TestUnknownFieldsAreRejected(t *testing.T) {
 		MediaID   int    `json:"media_id"`
 		MediaType string `json:"media_type"`
 	}
-	if err := ReadJSON(jsonRequest(`{"media_id":1,"media_typ":"movie"}`), &dst); !errors.Is(err, ErrInvalidBody) {
+	if err := ReadJSONWithWriter(httptest.NewRecorder(), jsonRequest(`{"media_id":1,"media_typ":"movie"}`), &dst); !errors.Is(err, ErrInvalidBody) {
 		t.Fatalf("err = %v, want ErrInvalidBody for an unknown field", err)
 	}
 }
 
 // TestErrorResponsesShareOneShape is the API contract: every error is JSON
-// {"detail": ...} (or {"code": ..., "detail": ...}), so a client has exactly one
+// {"code": ..., "detail": ...}, so a client has exactly one
 // parser. http.Error's text/plain body was the odd one out.
 func TestErrorResponsesShareOneShape(t *testing.T) {
 	rec := httptest.NewRecorder()
-	Error(rec, http.StatusTeapot, "Çay demleniyor")
+	ErrorCode(rec, http.StatusTeapot, "teapot", "Çay demleniyor")
 	if rec.Code != http.StatusTeapot {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -217,13 +217,13 @@ func TestMaxRequestBodyBytesIsOneMib(t *testing.T) {
 	var dst struct {
 		T string `json:"t"`
 	}
-	if err := ReadJSON(jsonRequest(payload), &dst); err != nil {
+	if err := ReadJSONWithWriter(httptest.NewRecorder(), jsonRequest(payload), &dst); err != nil {
 		t.Fatalf("a body of exactly MaxRequestBodyBytes was rejected: %v", err)
 	}
 
 	// One byte more must fail in both ReadJSON and ReadJSONWithWriter.
 	over := `{"t":"` + strings.Repeat("b", MaxRequestBodyBytes) + `"}`
-	if err := ReadJSON(jsonRequest(over), &dst); !errors.Is(err, ErrBodyTooLarge) {
+	if err := ReadJSONWithWriter(httptest.NewRecorder(), jsonRequest(over), &dst); !errors.Is(err, ErrBodyTooLarge) {
 		t.Fatalf("one byte over the cap: err = %v, want ErrBodyTooLarge", err)
 	}
 	if err := ReadJSONWithWriter(httptest.NewRecorder(), jsonRequest(over), &dst); !errors.Is(err, ErrBodyTooLarge) {
@@ -244,7 +244,7 @@ func TestMultipartBodyIsRejected(t *testing.T) {
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 
 	var dst map[string]any
-	if err := ReadJSON(r, &dst); !errors.Is(err, ErrUnsupportedMediaType) {
+	if err := ReadJSONWithWriter(httptest.NewRecorder(), r, &dst); !errors.Is(err, ErrUnsupportedMediaType) {
 		t.Fatalf("err = %v, want ErrUnsupportedMediaType for multipart/form-data", err)
 	}
 }
@@ -271,7 +271,7 @@ func TestTransportErrorIsNotReportedAsAnInvalidBody(t *testing.T) {
 	defer log.SetOutput(prevWriter)
 
 	var dst map[string]any
-	err := ReadJSON(r, &dst)
+	err := ReadJSONWithWriter(httptest.NewRecorder(), r, &dst)
 	if err == nil {
 		t.Fatal("a transport error was swallowed")
 	}
@@ -325,7 +325,7 @@ func TestAbortedUploadIsClassifiedFromARealSocket(t *testing.T) {
 	errCh := make(chan error, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var dst map[string]any
-		err := ReadJSON(r, &dst)
+		err := ReadJSONWithWriter(httptest.NewRecorder(), r, &dst)
 		errCh <- err
 		BadRequest(w, r, err)
 	}))
@@ -363,7 +363,7 @@ func TestAbortedUploadIsClassifiedFromARealSocket(t *testing.T) {
 func TestTruncatedBodyInMemoryStaysAClientFault(t *testing.T) {
 	for _, body := range []string{"", "{", `{"a":`, `{"a":1`} {
 		var dst map[string]any
-		err := ReadJSON(jsonRequest(body), &dst)
+		err := ReadJSONWithWriter(httptest.NewRecorder(), jsonRequest(body), &dst)
 		if err == nil {
 			t.Errorf("body %q was accepted", body)
 			continue
@@ -384,7 +384,7 @@ func TestUntypedFieldValuesStayClientFaults(t *testing.T) {
 	var dst struct {
 		N int `json:"n"`
 	}
-	err := ReadJSON(jsonRequest(`{"n":"x"}`), &dst)
+	err := ReadJSONWithWriter(httptest.NewRecorder(), jsonRequest(`{"n":"x"}`), &dst)
 	if !errors.Is(err, ErrInvalidBody) {
 		t.Fatalf("err = %v, want ErrInvalidBody for a type mismatch", err)
 	}

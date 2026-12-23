@@ -168,7 +168,6 @@ export default {
   source_timeout: 'Die Quelle hat nicht rechtzeitig geantwortet. Versuche es erneut oder wähle eine andere.',
   source_url_forbidden: 'Diese Quellen-URL verstößt gegen Sicherheitsregeln und wurde blockiert.',
   sources_unavailable: 'Quellen sind gerade nicht verfügbar. Versuche es erneut.',
-  stream_endpoint_retired: 'Diese Stream-Adresse wird nicht mehr unterstützt.',
   stream_file_not_found: 'Stream-Datei nicht gefunden. Starte die Wiedergabe neu.',
   subtitle_download_failed: 'Untertitel konnten nicht heruntergeladen werden. Wähle andere Untertitel.',
   subtitle_link_expired: 'Untertitellink abgelaufen. Lade die Seite neu und versuche es erneut.',

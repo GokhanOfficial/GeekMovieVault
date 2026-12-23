@@ -347,36 +347,3 @@ func resolveHLSReference(ref string, base *url.URL) (string, bool) {
 	}
 	return resolved.String(), true
 }
-
-// HLSContentTypes are the media types a playlist may arrive as. Compared on the
-// media type alone, so a `; charset=utf-8` parameter does not defeat the check.
-var HLSContentTypes = map[string]bool{
-	"application/vnd.apple.mpegurl": true,
-	"application/x-mpegurl":         true,
-	"audio/mpegurl":                 true,
-	"application/mpegurl":           true,
-	"audio/x-mpegurl":               true,
-}
-
-// IsHLSContentType reports whether an upstream content type names a playlist.
-func IsHLSContentType(raw string) bool {
-	mt := strings.TrimSpace(raw)
-	if i := strings.IndexByte(mt, ';'); i >= 0 {
-		mt = mt[:i]
-	}
-	return HLSContentTypes[strings.ToLower(strings.TrimSpace(mt))]
-}
-
-// LooksLikePlaylist reports whether a document body starts with the HLS marker.
-//
-// Some CDNs serve a playlist as text/plain or text/html with no useful type; the
-// marker is the only reliable signal, and the rewriter refuses anything else
-// anyway.
-func LooksLikePlaylist(body []byte) bool {
-	body = bytes.TrimPrefix(body, []byte{0xEF, 0xBB, 0xBF})
-	return bytes.HasPrefix(bytes.TrimLeft(body, " \t\r\n"), []byte("#EXTM3U"))
-}
-
-// PlaylistMarker is the first line every HLS playlist must carry, exported so the
-// handler's own checks and the rewriter cannot disagree about it.
-const PlaylistMarker = "#EXTM3U"

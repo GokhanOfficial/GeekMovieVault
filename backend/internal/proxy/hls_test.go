@@ -289,38 +289,6 @@ func TestRewriteHLSPreservesACommaInsideAURI(t *testing.T) {
 	}
 }
 
-func TestHLSContentTypeDetection(t *testing.T) {
-	yes := []string{
-		"application/vnd.apple.mpegurl", "application/x-mpegURL",
-		"audio/mpegurl", "application/x-mpegurl; charset=utf-8",
-		" APPLication/vnd.apple.mpegurl ",
-	}
-	for _, ct := range yes {
-		if !IsHLSContentType(ct) {
-			t.Errorf("IsHLSContentType(%q) = false, want true", ct)
-		}
-	}
-	for _, ct := range []string{"", "text/html", "video/mp2t", "application/json", "text/plain"} {
-		if IsHLSContentType(ct) {
-			t.Errorf("IsHLSContentType(%q) = true, want false", ct)
-		}
-	}
-}
-
-func TestLooksLikePlaylist(t *testing.T) {
-	if !LooksLikePlaylist([]byte("#EXTM3U\n")) {
-		t.Error("a playlist was not recognised")
-	}
-	if !LooksLikePlaylist([]byte("\n\n  #EXTM3U\n")) {
-		t.Error("a playlist with leading whitespace was not recognised")
-	}
-	for _, b := range []string{"", "<html>", "#EXTINF:1,"} {
-		if LooksLikePlaylist([]byte(b)) {
-			t.Errorf("LooksLikePlaylist(%q) = true", b)
-		}
-	}
-}
-
 // TestRewriteHLSResolvesRelativeReferences: a relative segment path is the
 // normal case for a variant playlist, and it resolves against the manifest's own
 // directory — not its filename.

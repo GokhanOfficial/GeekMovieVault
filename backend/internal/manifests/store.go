@@ -674,20 +674,6 @@ func (s *Store) SetProviderEnabled(ctx context.Context, manifestID, providerID s
 	return nil
 }
 
-// SetManifestProvidersEnabled enables or disables all provider rows belonging
-// to one manifest.
-func (s *Store) SetManifestProvidersEnabled(ctx context.Context, manifestID string, enabled bool) error {
-	n, ok := parseID(manifestID)
-	if !ok {
-		return fmt.Errorf("manifests: set providers enabled for %q: not a manifest id", manifestID)
-	}
-	if _, err := s.DB.ExecContext(ctx,
-		`UPDATE manifest_providers SET enabled = ? WHERE manifest_id = ?`, enabled, n); err != nil {
-		return fmt.Errorf("manifests: set providers enabled for %s: %w", manifestID, err)
-	}
-	return nil
-}
-
 // SetManifestCatalogsEnabled enables or disables all catalog rows belonging to
 // one manifest so an operator can control which manifest drives the Home page
 // without disabling its stream scrapers.

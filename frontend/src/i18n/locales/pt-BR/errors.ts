@@ -191,7 +191,6 @@ export default {
   source_timeout: 'A fonte não respondeu a tempo. Tente novamente ou escolha outra.',
   source_url_forbidden: 'Não foi possível abrir o endereço desta fonte por motivos de segurança.',
   sources_unavailable: 'As fontes estão indisponíveis no momento. Tente novamente.',
-  stream_endpoint_retired: 'Este endereço de transmissão não está mais em uso.',
   stream_file_not_found: 'Arquivo de vídeo não encontrado. Reinicie a reprodução.',
   subtitle_download_failed: 'Não foi possível baixar a legenda. Tente escolher outra.',
   subtitle_link_expired: 'O link da legenda expirou. Recarregue a página e tente novamente.',

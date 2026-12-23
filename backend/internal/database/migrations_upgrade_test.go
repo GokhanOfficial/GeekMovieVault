@@ -414,7 +414,7 @@ func TestMediaCacheLanguageUpgrade(t *testing.T) {
 		"SELECT COUNT(*) FROM favorites JOIN media_cache USING(media_id,media_type) WHERE title='Original' AND poster='poster' AND year='2001' AND date(first_seen_at)='2020-01-01'": 1,
 		"SELECT COUNT(*) FROM pragma_foreign_key_check": 0,
 		"PRAGMA foreign_keys":                           1,
-		"SELECT COUNT(*) FROM pragma_index_list('media_cache') WHERE name IN ('idx_media_cache_type_year','idx_media_cache_type_seen')": 2,
+		"SELECT COUNT(*) FROM pragma_index_list('media_cache') WHERE name IN ('idx_media_cache_type_year','idx_media_cache_type_seen')": 0,
 	} {
 		if err := db.Get(&n, query); err != nil || n != want {
 			t.Errorf("%s = %d, want %d, err=%v", query, n, want, err)

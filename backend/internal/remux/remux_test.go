@@ -521,7 +521,7 @@ sleep 30
 		FFmpegPath:     fakeFFmpeg,
 		FFprobePath:    fakeProbe,
 		MaxSessions:    1,
-		IdleTimeout:    250 * time.Millisecond,
+		IdleTimeout:    time.Second,
 		MaxLifetime:    time.Minute,
 		StartupTimeout: 5 * time.Second,
 		ReapInterval:   50 * time.Millisecond,
@@ -1178,4 +1178,30 @@ echo '{"format":{"format_name":"mov,mp4","duration":"10"},"streams":[{"index":0,
 			t.Fatalf("ProbePlaylist = %+v, %v", p, err)
 		}
 	})
+}
+
+// A slow start is not an idle session: the reaper used to kill ffmpeg while the first
+// request was still waiting for its output.
+func TestReaperLeavesAStartingSessionAlone(t *testing.T) {
+	dir := t.TempDir()
+	mgr := NewManager(Config{
+		TempDir:     filepath.Join(dir, "work"),
+		FFprobePath: writeMockScript(t, dir, "ffprobe", "#!/bin/sh\necho '{}'\n"),
+		FFmpegPath: writeMockScript(t, dir, "ffmpeg", `#!/bin/sh
+for arg in "$@"; do case "$arg" in *.m3u8) out="$arg" ;; esac; done
+sleep 0.4
+dir="$(dirname "$out")"
+printf '#EXTM3U\n#EXTINF:4.0,\nseg_0_00000.ts\n' > "$dir/stream_0.m3u8"
+printf '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nstream_0.m3u8\n' > "$dir/master.m3u8"
+printf 'x' > "$dir/seg_0_00000.ts"
+sleep 30
+`),
+		IdleTimeout:    50 * time.Millisecond,
+		ReapInterval:   10 * time.Millisecond,
+		StartupTimeout: 10 * time.Second,
+	})
+	t.Cleanup(mgr.Shutdown)
+	if _, err := mgr.StartOrGet(t.Context(), "slow", "prov-a", "https://cdn.example/slow.mkv", nil); err != nil {
+		t.Fatalf("a slow start was cut off: %v", err)
+	}
 }

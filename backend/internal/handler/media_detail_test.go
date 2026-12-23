@@ -364,35 +364,6 @@ func TestMediaDetailLogsAPageVisitForAuthenticatedUsersOnly(t *testing.T) {
 	}
 }
 
-// TestNonNegativeIndexClampsUnusableInput covers the parse at the request
-// boundary, where the error used to be thrown away.
-//
-// The value is no longer used by any route, but the helper stays because the
-// filename helpers and any future index-shaped query share it: "?video_idx=-1"
-// once reached a slice with a negative index and panicked inside the request.
-func TestNonNegativeIndexClampsUnusableInput(t *testing.T) {
-	cases := map[string]int{
-		"":     0, // absent
-		"0":    0,
-		"3":    3,
-		"-1":   0, // the panic trigger
-		"-999": 0,
-		"abc":  0, // Atoi's error used to be discarded
-		"1.5":  0, // not an integer
-		"1e3":  0, // not an integer
-		"0x10": 0, // Atoi is base 10, not Go literal syntax
-		" 2":   0, // Atoi does not trim; also unreachable in
-		// practice, since query values arrive already URL-decoded
-		"+3":                   3, // an explicit sign is a valid index
-		"99999999999999999999": 0, // overflows int64
-	}
-	for raw, want := range cases {
-		if got := nonNegativeIndex(raw); got != want {
-			t.Errorf("nonNegativeIndex(%q) = %d, want %d", raw, got, want)
-		}
-	}
-}
-
 // TestCreateOrFetchDownloadLogReusesAnOpenSession keeps one viewer from creating
 // thousands of rows by looping the playback endpoint (a seek emits many requests).
 func TestCreateOrFetchDownloadLogReusesAnOpenSession(t *testing.T) {

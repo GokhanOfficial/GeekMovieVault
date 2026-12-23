@@ -45,78 +45,6 @@ func newTestStreamer(t *testing.T, mutate func(*config.Config)) *Streamer {
 	return s
 }
 
-// --- DetectContentType ---
-
-// TestDetectContentTypeOnlyLooksAtTheFinalPathSegment is the extension fix.
-//
-// The old implementation substring-matched the *whole* URL for ".mkv" and
-// friends, so a query string or a directory name that merely mentioned an
-// extension decided the type: "/video.mp4?next=x.mkv" and "/.mkv-dir/real.mp4"
-// were both reported as Matroska and the client saved the wrong file extension
-// (or could not play it at all).
-func TestDetectContentTypeOnlyLooksAtTheFinalPathSegment(t *testing.T) {
-	tests := map[string]string{
-		"https://cdn.example/video.mkv":                  "video/x-matroska",
-		"https://cdn.example/VIDEO.MKV":                  "video/x-matroska",
-		"https://cdn.example/video.mp4":                  "video/mp4",
-		"https://cdn.example/stream.m3u8":                "application/vnd.apple.mpegurl",
-		"https://cdn.example/manifest.mpd":               "application/dash+xml",
-		"https://cdn.example/clip.webm":                  "video/webm",
-		"https://cdn.example/video.mp4?next=x.mkv":       "video/mp4",
-		"https://cdn.example/.mkv-dir/real.mp4":          "video/mp4",
-		"https://cdn.example/movie.mkv/part2.mp4":        "video/mp4",
-		"https://cdn.example/video":                      "video/mp4",
-		"https://cdn.example/":                           "video/mp4",
-		"/relative/path/movie.mkv?token=abc":             "video/x-matroska",
-		"https://cdn.example/hls/index.m3u8?sig=xyz.mkv": "application/vnd.apple.mpegurl",
-		"https://cdn.example/ümlaut.mp4":                 "video/mp4",
-	}
-	for in, want := range tests {
-		if got := DetectContentType(in); got != want {
-			t.Errorf("DetectContentType(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-// TestDetectExtensionMatchesTheContentType keeps the download filename in sync
-// with the declared type; a mismatch produces a file the player refuses.
-func TestDetectExtensionMatchesTheContentType(t *testing.T) {
-	for ct, ext := range map[string]string{
-		"video/x-matroska":              ".mkv",
-		"application/dash+xml":          ".mpd",
-		"application/vnd.apple.mpegurl": ".m3u8",
-		"video/webm":                    ".webm",
-		"video/mp4":                     ".mp4",
-		"text/html":                     ".mp4", // unknown types fall back to mp4
-		"":                              ".mp4",
-	} {
-		if got := DetectExtension(ct); got != ext {
-			t.Errorf("DetectExtension(%q) = %q, want %q", ct, got, ext)
-		}
-	}
-	// Round trip: the extension must map back to a type DetectContentType agrees
-	// with for a simple URL.
-	for ct, u := range map[string]string{
-		"video/x-matroska":              "https://x/y.mkv",
-		"application/dash+xml":          "https://x/y.mpd",
-		"application/vnd.apple.mpegurl": "https://x/y.m3u8",
-		"video/webm":                    "https://x/y.webm",
-	} {
-		if got := DetectExtension(DetectContentType(u)); got != DetectExtension(ct) {
-			t.Errorf("round trip for %q: %q", u, got)
-		}
-	}
-}
-
-// TestDetectContentTypeSurvivesAnUnparsableURL keeps the fallback path working:
-// a URL that url.Parse rejects must not produce an empty extension silently.
-func TestDetectContentTypeSurvivesAnUnparsableURL(t *testing.T) {
-	// A control character in the path makes url.Parse fail.
-	if got := DetectContentType("https://x/\x7f\x00.mkv"); got == "" {
-		t.Error("DetectContentType returned an empty content type for a broken URL")
-	}
-}
-
 // --- contentDisposition ---
 
 // TestContentDispositionEmitsExactlyOneFilenameStar is the header fix.
@@ -1375,19 +1303,6 @@ func TestProxyStreamHeaderSanitizationAndRetryCancellation(t *testing.T) {
 			!strings.HasPrefix(rec.Header().Get("Content-Disposition"), "attachment") ||
 			rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("download headers = %v", rec.Header())
-		}
-	})
-
-	t.Run("safeMediaContentType fallback table", func(t *testing.T) {
-		for in, want := range map[string]string{
-			"video/mp4": "video/mp4", "application/vnd.apple.mpegurl": "application/vnd.apple.mpegurl",
-			"text/html; charset=utf-8": "application/octet-stream", "image/svg+xml": "application/octet-stream",
-			"": "application/octet-stream", "application/json": "application/octet-stream",
-			`video/mp4; codecs="avc1.4d401f"`: `video/mp4; codecs="avc1.4d401f"`,
-		} {
-			if got := safeMediaContentType(in); got != want {
-				t.Errorf("safeMediaContentType(%q) = %q, want %q", in, got, want)
-			}
 		}
 	})
 

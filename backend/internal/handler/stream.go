@@ -2,44 +2,14 @@ package handler
 
 import (
 	"log"
-	"net/http"
 	"net/url"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"geekmovievault/internal/httputil"
-	"geekmovievault/internal/middleware"
 )
-
-// StreamProxy handles GET /api/stream/proxy and GET /api/stream/proxy/{filename}.
-//
-// It no longer streams anything. The old contract addressed a stream by index into
-// the upstream panel's `videos[]` array, and that array does not exist any more:
-// the catalogue is TMDB, which has no stream links at all, and playback now comes
-// from a provider fan-out that returns candidate sources addressed by an opaque
-// source id (GET /api/media/{mediaID}/sources).
-//
-// The route stays registered — with its authentication check intact — so that a
-// client which has not been updated yet gets a sentence it can act on instead of a
-// bare 404 that reads as "the server is broken". The replacement path
-// (/api/stream/play) lands with the HLS proxy; until then this is the honest
-// answer.
-func (h *Handler) StreamProxy(w http.ResponseWriter, r *http.Request) {
-	// Authentication is still checked first, for the same reason it was added
-	// here originally: `download` and the query shape must never be the difference
-	// between anonymous access and a session. On a retired route the check also
-	// keeps unauthenticated callers from learning anything about the deployment.
-	user := middleware.RequireUser(w, r)
-	if user == nil {
-		return
-	}
-	httputil.ErrorCode(w, http.StatusGone, httputil.CodeStreamEndpointRetired, "Bu akış adresi artık kullanılmıyor. Kaynaklar /api/media/{id}/sources adresinden alınır.")
-}
 
 // createOrFetchDownloadLog creates or reuses a download log entry (within 12h window).
 //
@@ -98,22 +68,6 @@ var mediaExtensions = map[string]bool{
 // and a too-long Content-Disposition makes the browser silently write the
 // download as "download" with no extension at all.
 const maxFilenameBytes = 180
-
-// nonNegativeIndex parses a list index from a query parameter, clamping
-// anything unusable to 0.
-//
-// strconv.Atoi's error used to be discarded, so "?video_idx=-1" reached
-// videos[-1] and panicked: a remotely triggerable crash with no auth needed
-// beyond a valid session, and no trace other than a stack line in the log. A
-// non-numeric or negative value means "the first one", which is also what the
-// existing out-of-range handling does.
-func nonNegativeIndex(raw string) int {
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		return 0
-	}
-	return n
-}
 
 // sanitizeFilename makes a media title safe to use as a filename while keeping
 // Turkish characters intact.

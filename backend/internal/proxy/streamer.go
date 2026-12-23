@@ -11,8 +11,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/url"
-	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -666,22 +664,6 @@ func (s *Streamer) gateUpstreamHeaders(req *http.Request, headers map[string]str
 // download route changes.
 const fallbackContentType = "application/octet-stream"
 
-// safeMediaContentType returns raw when it is a type the browser must be allowed
-// to treat as a media document, and application/octet-stream otherwise.
-//
-// There is deliberately no "fall back to the type we guessed from the file
-// extension" branch: the rule is a single allow-list with one inert replacement,
-// so what leaves this function is predictable and there is no second path a
-// hostile type could be routed through. octet-stream (with the nosniff above)
-// means the bytes are saved, never rendered — which is the right outcome for a
-// response that turned out not to be a video at all.
-func safeMediaContentType(raw string) string {
-	if config.IsMediaContentType(raw) {
-		return raw
-	}
-	return fallbackContentType
-}
-
 // segmentContentType is what an MPEG-TS segment is declared as when the upstream
 // mislabels it as text/html.
 const segmentContentType = "video/mp2t"
@@ -1171,56 +1153,6 @@ func isClientDisconnect(err error) bool {
 		return true
 	}
 	return false
-}
-
-// DetectContentType returns a content type based on the file extension of the
-// URL's last path segment.
-//
-// The previous implementation substring-matched the *whole* URL for ".mkv" and
-// friends, so a query string or a directory name that merely mentions an
-// extension decided the type: "/.mkv-dir/real.mp4" and "/video.mp4?next=x.mkv"
-// were both reported as Matroska, and the client then saved the wrong file
-// extension. Only the real extension of the final segment is meaningful.
-func DetectContentType(rawURL string) string {
-	ext := ""
-	if u, err := url.Parse(rawURL); err == nil {
-		ext = strings.ToLower(path.Ext(u.Path))
-	} else {
-		p := rawURL
-		if i := strings.IndexAny(p, "?#"); i >= 0 {
-			p = p[:i]
-		}
-		ext = strings.ToLower(path.Ext(p))
-	}
-
-	switch ext {
-	case ".mkv":
-		return "video/x-matroska"
-	case ".mpd":
-		return "application/dash+xml"
-	case ".m3u8":
-		return "application/vnd.apple.mpegurl"
-	case ".webm":
-		return "video/webm"
-	default:
-		return "video/mp4"
-	}
-}
-
-// DetectExtension returns a file extension for the given content type.
-func DetectExtension(contentType string) string {
-	switch contentType {
-	case "video/x-matroska":
-		return ".mkv"
-	case "application/dash+xml":
-		return ".mpd"
-	case "application/vnd.apple.mpegurl":
-		return ".m3u8"
-	case "video/webm":
-		return ".webm"
-	default:
-		return ".mp4"
-	}
 }
 
 // FetchSample reads at most the initial 2 MiB even if the CDN ignores

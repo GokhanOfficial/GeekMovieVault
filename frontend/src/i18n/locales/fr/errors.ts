@@ -188,7 +188,6 @@ export default {
   source_timeout: 'La source n’a pas répondu à temps. Réessaie ou choisis une autre source.',
   source_url_forbidden: 'L’adresse de cette source ne respecte pas les règles de sécurité et n’a pas pu être ouverte.',
   sources_unavailable: 'Les sources sont indisponibles pour le moment. Réessaie.',
-  stream_endpoint_retired: 'Cette adresse de flux n’est plus utilisée.',
   stream_file_not_found: 'Fichier de flux introuvable. Relance la lecture.',
   subtitle_download_failed: 'Impossible de télécharger les sous-titres. Essaie d’en choisir d’autres.',
   subtitle_link_expired: 'Le lien des sous-titres a expiré. Actualise la page et réessaie.',

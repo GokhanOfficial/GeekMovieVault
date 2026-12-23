@@ -101,11 +101,6 @@ func NewManager(cfg Config) *Manager {
 	return m
 }
 
-// Config returns the effective configuration of the manager.
-func (m *Manager) Config() Config {
-	return m.cfg
-}
-
 // StreamDownload runs a realtime MKV/fMP4 remux download using this manager's
 // configured ffmpeg/ffprobe paths and probe timeout.
 func (m *Manager) StreamDownload(ctx context.Context, w io.Writer, inputURL string, headers map[string]string, format string) (int64, error) {
@@ -440,14 +435,22 @@ func (m *Manager) reaperLoop() {
 	}
 }
 
-// Mark sessions unavailable for reuse, retaining their slots until cleanup.
+// Mark sessions unavailable for reuse, retaining their slots until cleanup. A session that
+// is still starting is not idle: nobody can touch it before it is ready, and its own
+// timeouts bound the start.
 func (m *Manager) markExpiredLocked(now time.Time) []*Session {
 	var stale []*Session
 	for _, s := range m.sessions {
 		if s.stopping {
 			continue
 		}
-		idleExceeded := now.Sub(s.LastAccess()) > m.cfg.IdleTimeout
+		starting := false
+		select {
+		case <-s.ready:
+		default:
+			starting = true
+		}
+		idleExceeded := !starting && now.Sub(s.LastAccess()) > m.cfg.IdleTimeout
 		lifeExceeded := now.Sub(s.CreatedAt) > m.cfg.MaxLifetime
 		if idleExceeded || lifeExceeded {
 			stale = append(stale, s)

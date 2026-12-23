@@ -174,12 +174,6 @@ func needsStagedMKVPipe(inputURL string, format string, probe ProbeResult) bool 
 	return false
 }
 
-// StreamDownload probes inputURL (best-effort) and streams a pure-remux MKV or
-// fragmented MP4 directly to w, returning exact bytes written.
-func StreamDownload(ctx context.Context, w io.Writer, inputURL string, headers map[string]string, format string) (int64, error) {
-	return streamDownloadWithConfig(ctx, Config{}.withDefaults(), w, inputURL, headers, format)
-}
-
 func streamDownloadWithConfig(ctx context.Context, cfg Config, w io.Writer, inputURL string, headers map[string]string, format string) (int64, error) {
 	if ctx.Err() != nil {
 		return 0, ctx.Err()

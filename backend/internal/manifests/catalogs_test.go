@@ -121,7 +121,7 @@ func TestCatalogURLRefusesAnimeRatherThanShelvingItAsSeries(t *testing.T) {
 	if err == nil {
 		t.Fatal("an anime catalogue produced a URL")
 	}
-	if !IsAnimeCatalog(err) {
+	if typeErr := (CatalogTypeError{}); !errors.As(err, &typeErr) || typeErr.Type != "anime" {
 		t.Errorf("err = %v, want the anime refusal the home builder reports as a gap", err)
 	}
 }
@@ -357,28 +357,6 @@ func TestCardWithNoIDIsDropped(t *testing.T) {
 	}
 	if _, ok := card.toCard("movie"); ok {
 		t.Fatal("a card with no id survived")
-	}
-}
-
-func TestSortCardsPutsUnmeasuredLastAndKeepsCatalogueOrderOnTies(t *testing.T) {
-	cards := []CatalogCard{
-		{ID: "a", Rating: 0},
-		{ID: "b", Rating: 8.0},
-		{ID: "c", Rating: 9.1},
-		{ID: "d", Rating: 8.0},
-		{ID: "e", Rating: 0},
-	}
-	SortCards(cards)
-
-	got := make([]string, len(cards))
-	for i, c := range cards {
-		got[i] = c.ID
-	}
-	// 9.1 first; the two 8.0s keep their arrival order (b before d); the unmeasured
-	// pair comes last, also in arrival order.
-	want := []string{"c", "b", "d", "a", "e"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Errorf("order = %v, want %v", got, want)
 	}
 }
 
