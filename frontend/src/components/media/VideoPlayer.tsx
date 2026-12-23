@@ -8,10 +8,24 @@ import { t } from '../../i18n/core'
 import { formatNumber } from '../../i18n/format'
 import { useLanguage, useT } from '../../i18n/react'
 import TrackPanel from './player/TrackPanel'
+import { artOptions } from './player/artOptions'
+import { BUILT_IN_CONTROLS, INFO_LABELS } from './player/artText'
+import { removeArtControl, removeArtSetting, upsertArtControl, upsertArtSetting } from './player/artUpsert'
+import { formatClock, hasNativeHLS, sanitizeCueText } from './player/helpers'
+import { attachHlsEngine, type HlsEngineContext } from './player/hlsEngine'
+import {
+  audioFacts,
+  isLive,
+  subtitleFacts,
+  type Carry,
+  type PlaybackError,
+  type QualityLevelItem,
+  type RawAudioTrack,
+  type RawSubtitleTrack,
+} from './player/streamTypes'
 import { findActiveSegment, readSkipPrefs, resolveSkipAction, shouldAutoSkip } from './player/skipSegments'
 import { PLAYER_ICONS, controlButton } from './player/icons'
 import { useTouchGestures } from './player/useTouchGestures'
-import type { StreamTrack } from './player/trackChoice'
 import { TrackSession, type TrackSetup } from './player/trackSession'
 import {
   formatTrackLabel,
@@ -21,27 +35,9 @@ import {
   type SubtitleLook,
 } from './player/tracks'
 
-/**
- * Tuned low-buffer, zero-stall hls.js configuration.
- *
- * Keeps forward buffer tightly bounded (~20s target, 35s hard ceiling, 30 MB cap)
- * and trims watched segments promptly (15s back buffer) while prefetching the
- * initial segment and retrying transient segment/stall errors automatically.
- */
-export const HLS_CONFIG = {
-  enableWorker: true,
-  lowLatencyMode: false,
-  maxBufferLength: 20,
-  maxMaxBufferLength: 35,
-  backBufferLength: 15,
-  maxBufferSize: 30 * 1000 * 1000,
-  startFragPrefetch: true,
-  fragLoadingMaxRetry: 6,
-  fragLoadingRetryDelay: 800,
-  manifestLoadingMaxRetry: 4,
-  levelLoadingMaxRetry: 4,
-  nudgeMaxRetry: 8,
-} as const
+// Callers and tests import these from here.
+export { HLS_CONFIG } from './player/hlsConfig'
+export { sanitizeVttText } from './player/helpers'
 
 export interface VideoPlayerProps {
   /** Same-origin playback URL from `playUrl()`. */
@@ -78,207 +74,11 @@ export interface VideoPlayerProps {
   onError?: (message: string) => void
 }
 
-/** Stream facts only; what they are called is decided at render, in the current language. */
-interface QualityLevelItem {
-  index: number
-  height?: number
-  name?: string
-}
-
-interface RawAudioTrack {
-  id: number
-  name?: string
-  lang?: string
-}
-
-interface RawSubtitleTrack {
-  id: number
-  lang?: string
-  label?: string
-  forced?: boolean
-}
-
-const audioFacts = (track: RawAudioTrack): StreamTrack => ({
-  id: track.id,
-  lang: trackLanguage(track),
-  name: track.name ?? '',
-})
-
-const subtitleFacts = (track: RawSubtitleTrack): StreamTrack => ({
-  id: track.id,
-  lang: trackLanguage({ lang: track.lang, name: track.label }),
-  name: track.label ?? '',
-  forced: track.forced,
-})
-
-type PlaybackError = 'player.error.hlsUnsupported' | 'player.error.loadFailed' | 'player.error.playbackFailed'
-
-/** What a rebuild in another language has to put back. */
-interface Carry {
-  src: string
-  format: 'hls' | 'mp4'
-  position: number
-  paused: boolean
-  volume: number
-  muted: boolean
-  rate: number
-  live: boolean
-}
-
-/** A sliding or still growing playlist: its start is not the start of the film. */
-const isLive = (hls: Hls | null) => Boolean(hls?.levels?.some((level) => level.details?.live))
-
 const levelLabel = (level: QualityLevelItem) =>
   level.height ? `${level.height}p` : level.name || t('player.levelNumber', { number: level.index + 1 })
 
-const BUILT_IN_CONTROLS =
-  '.art-icon-play, .art-icon-pause, .art-control-setting, .art-control-pip, .art-control-fullscreenWeb, .art-control-fullscreen'
-
-/** ArtPlayer looks its own text up by these English strings. */
-function artMessages(): Record<string, string> {
-  return {
-    'Video Info': t('player.art.videoInfo'),
-    Close: t('player.art.close'),
-    'Video Load Failed': t('player.art.videoLoadFailed'),
-    Volume: t('player.art.volume'),
-    Play: t('player.art.play'),
-    Pause: t('player.art.pause'),
-    Rate: t('player.art.rate'),
-    Mute: t('player.art.mute'),
-    'Video Flip': t('player.art.videoFlip'),
-    Horizontal: t('player.art.horizontal'),
-    Vertical: t('player.art.vertical'),
-    Reconnect: t('player.art.reconnect'),
-    'Show Setting': t('player.art.showSetting'),
-    'Hide Setting': t('player.art.hideSetting'),
-    Screenshot: t('player.art.screenshot'),
-    'Play Speed': t('player.art.playSpeed'),
-    'Aspect Ratio': t('player.art.aspectRatio'),
-    Default: t('player.art.default'),
-    Normal: t('player.art.normal'),
-    'Open Subtitle': t('player.art.openSubtitle'),
-    'Close Subtitle': t('player.art.closeSubtitle'),
-    'Switch Subtitle': t('player.art.switchSubtitle'),
-    'Subtitle Offset': t('player.art.subtitleOffset'),
-    Fullscreen: t('player.art.fullscreen'),
-    'Exit Fullscreen': t('player.art.exitFullscreen'),
-    'Web Fullscreen': t('player.art.webFullscreen'),
-    'Exit Web Fullscreen': t('player.art.exitWebFullscreen'),
-    'Mini Player': t('player.art.miniPlayer'),
-    'PIP Mode': t('player.art.pipMode'),
-    'Exit PIP Mode': t('player.art.exitPipMode'),
-    'PIP Not Supported': t('player.art.pipNotSupported'),
-    'Fullscreen Not Supported': t('player.art.fullscreenNotSupported'),
-    Subtitle: t('player.art.subtitle'),
-    AirPlay: 'AirPlay',
-    'AirPlay Not Available': t('player.art.airPlayNotAvailable'),
-  }
-}
-
-/**
- * The video info panel's labels are fixed English markup that bypasses
- * ArtPlayer's i18n. They are written once and only their values are updated, so
- * replacing the text keeps the panel working; an unrecognised label is left alone.
- */
-const INFO_LABELS = {
-  'Player version:': 'player.info.playerVersion',
-  'Video url:': 'player.info.videoUrl',
-  'Video volume:': 'player.info.videoVolume',
-  'Video time:': 'player.info.videoTime',
-  'Video duration:': 'player.info.videoDuration',
-  'Video resolution:': 'player.info.videoResolution',
-} as const
-
-const ASS_OVERRIDE_RE = /\{\\[^}]*\}/g
-const SUB_HTML_TAG_RE = /<\/?(?:font|b|i|u|s|c|span|div|br)(?:\s[^>]*)?>/gi
-const VTT_TIMING_RE = /^\d{1,2}:\d{2}(?::\d{2})?\.\d{3}\s*-->\s*\d{1,2}:\d{2}(?::\d{2})?\.\d{3}/
-
-/** Cue markup (`<i>`, `<c.x>`, `{\\an8}`) as plain text; ArtPlayer escapes what it draws. */
-function sanitizeCueText(text: string): string {
-  return text.replace(ASS_OVERRIDE_RE, '').replace(/<[^>]+>/g, '')
-}
-
-/** Strips raw ASS/SSA override blocks ({\c&H...}, {\k42}, {\an8}) and inline HTML font tags from WebVTT cues. */
-export function sanitizeVttText(vtt: string): string {
-  return vtt
-    .split('\n')
-    .map((line) => {
-      const trimmed = line.trim()
-      if (!trimmed || trimmed.startsWith('WEBVTT') || VTT_TIMING_RE.test(trimmed)) {
-        return line
-      }
-      return line
-        .replace(ASS_OVERRIDE_RE, '')
-        .replace(/\\N|\\n/g, '\n')
-        .replace(/\\h/g, ' ')
-        .replace(SUB_HTML_TAG_RE, '')
-    })
-    .join('\n')
-}
-
-function formatClock(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds))
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
-}
-
-/** True when the browser can play HLS without help (Safari and iOS browsers). */
-function hasNativeHLS(video?: HTMLVideoElement | null): boolean {
-  const el = video ?? (typeof document !== 'undefined' ? document.createElement('video') : null)
-  if (!el || typeof el.canPlayType !== 'function') return false
-  return el.canPlayType('application/vnd.apple.mpegurl') !== ''
-}
-
-function upsertArtSetting(art: Artplayer | null, setting: Record<string, unknown> & { name: string }) {
-  if (!art || art.isDestroy || !art.setting) return
-  try {
-    // Remove and re-add so ArtPlayer never retains a stale cached sub-panel
-    // when async audio/subtitle selector lists grow after initial render.
-    if (art.setting.find?.(setting.name)) {
-      art.setting.remove?.(setting.name)
-    }
-    art.setting.add?.(setting as never)
-  } catch {
-    // Ignore if ArtPlayer instance is tearing down or mocked without full setting API.
-  }
-}
-
-function removeArtSetting(art: Artplayer | null, name: string) {
-  if (!art || art.isDestroy || !art.setting) return
-  try {
-    if (art.setting.find?.(name)) {
-      art.setting.remove?.(name)
-    }
-  } catch {
-    // Ignore during teardown.
-  }
-}
-
 /** Stable default, so an omitted prop does not re-run the subtitle effects every render. */
 const NO_SUBTITLES: SubtitleTrack[] = []
-
-/** (Re)registers a control; ArtPlayer throws on a duplicate name. */
-function upsertArtControl(art: Artplayer | null, control: Parameters<Artplayer['controls']['add']>[0] & { name: string }) {
-  if (!art || art.isDestroy || !art.controls) return
-  removeArtControl(art, control.name)
-  try {
-    art.controls.add?.(control)
-  } catch {
-    // Instance is tearing down.
-  }
-}
-
-function removeArtControl(art: Artplayer | null, name: string) {
-  if (!art || art.isDestroy || !art.controls) return
-  try {
-    if (name in art.controls) art.controls.remove?.(name)
-  } catch {
-    // Not registered.
-  }
-}
 
 const NO_SEGMENTS: SkipSegment[] = []
 
@@ -643,13 +443,12 @@ export default function VideoPlayer({
       onErrorRef.current?.(t(key))
     }
 
-    let streamAudio: RawAudioTrack[] = []
-    let streamSubtitles: RawSubtitleTrack[] = []
+    const stream: HlsEngineContext['stream'] = { audio: [], subtitles: [] }
     /** Tells the session what the stream has, once this round of track events is over. */
     const announceTracks = (playing: () => number) => {
       window.setTimeout(() => {
         if (cancelled) return
-        session.setStream(streamAudio.map(audioFacts), streamSubtitles.map(subtitleFacts), playing())
+        session.setStream(stream.audio.map(audioFacts), stream.subtitles.map(subtitleFacts), playing())
       }, 0)
     }
 
@@ -704,6 +503,28 @@ export default function VideoPlayer({
       }
     }
 
+    const engine: HlsEngineContext = {
+      isCancelled: () => cancelled,
+      restore,
+      startAt,
+      reportError,
+      stream,
+      announceTracks,
+      restorePlayer,
+      onEngine: (instance) => {
+        hls = instance
+      },
+      hlsRef,
+      chosenRef,
+      applySubtitleRef,
+      session,
+      setAudioTracks,
+      setCurrentAudioTrack,
+      setLevels,
+      setCurrentLevel,
+      setHlsSubtitles,
+    }
+
     void (async () => {
       const nativeHls = format === 'hls' && hasNativeHLS()
       if (format === 'hls' && !nativeHls && typeof window.MediaSource === 'undefined') {
@@ -736,403 +557,18 @@ export default function VideoPlayer({
         // Ignore on frozen mock constructors.
       }
 
-      const instance = new ArtplayerCtor({
-        container: containerEl,
-        url: src,
-        type: format === 'hls' ? 'm3u8' : '',
-        poster: metadataRef.current.poster || '',
-        volume: 1,
-        // Choosing a source is the play gesture; a browser that still objects
-        // simply leaves the poster and the play button up.
-        autoplay: !restore?.paused,
-        playsInline: true,
-        setting: true,
-        playbackRate: true,
-        aspectRatio: true,
-        pip: true,
-        fullscreen: true,
-        fullscreenWeb: true,
-        miniProgressBar: true,
-        hotkey: true,
-        mutex: true,
-        backdrop: true,
-        // Managed explicitly via our subtitle-offset setting to avoid colliding
-        // with ArtPlayer's built-in range item of the same name.
-        subtitleOffset: false,
-        // STRICT requirement: disable built-in swipe-to-seek gesture.
-        gesture: false,
-        fastForward: false,
-        autoPlayback: false,
-        theme: '#ffc76b',
-        icons: {
-          loading: PLAYER_ICONS.loading,
-          state: PLAYER_ICONS.state,
-          play: PLAYER_ICONS.play,
-          pause: PLAYER_ICONS.pause,
-          volume: PLAYER_ICONS.volume,
-          volumeClose: PLAYER_ICONS.volumeClose,
-          setting: PLAYER_ICONS.setting,
-          pip: PLAYER_ICONS.pip,
-          fullscreenWebOn: PLAYER_ICONS.wideOn,
-          fullscreenWebOff: PLAYER_ICONS.wideOff,
-          fullscreenOn: PLAYER_ICONS.fullscreenOn,
-          fullscreenOff: PLAYER_ICONS.fullscreenOff,
-        },
-        // ArtPlayer writes its text once, so a language change rebuilds it.
-        lang: language.toLowerCase() as never,
-        i18n: { [language.toLowerCase()]: artMessages() } as never,
-        moreVideoAttr: {
-          playsInline: true,
-          preload: 'metadata',
-        },
-        subtitle: {
-          url: '',
-          type: 'vtt',
-          escape: true,
-          onVttLoad: sanitizeVttText,
-        },
-        customType: {
-          m3u8: async (video: HTMLVideoElement, url: string, artInstance: Artplayer) => {
-            const attachNativeHls = () => {
-              video.src = url
-              const syncNativeTracks = () => {
-                if (cancelled) return
-                let playing = -1
-                const nativeAudio = (video as HTMLVideoElement & {
-                  audioTracks?: ArrayLike<{ label?: string; language?: string; enabled?: boolean }>
-                }).audioTracks
-                if (nativeAudio && nativeAudio.length > 0) {
-                  const list: RawAudioTrack[] = []
-                  playing = 0
-                  for (let i = 0; i < nativeAudio.length; i += 1) {
-                    const t = nativeAudio[i]
-                    list.push({ id: i, name: t.label, lang: t.language })
-                    if (t.enabled) playing = i
-                  }
-                  streamAudio = list
-                  setAudioTracks(list)
-                  setCurrentAudioTrack(playing)
-                }
-                const nativeSubs = video.textTracks
-                if (nativeSubs && nativeSubs.length > 0) {
-                  const list: RawSubtitleTrack[] = []
-                  for (let i = 0; i < nativeSubs.length; i += 1) {
-                    const t = nativeSubs[i]
-                    if (t.kind === 'metadata' || t.kind === 'chapters') continue
-                    // A track that arrives late must not switch off the one being shown.
-                    if (chosenRef.current.subtitle !== `hls:${i}`) t.mode = 'disabled'
-                    list.push({ id: i, lang: t.language, label: t.label })
-                  }
-                  streamSubtitles = list
-                  setHlsSubtitles(list)
-                }
-                // Before the metadata the lists are still incomplete.
-                if (video.readyState > 0) announceTracks(() => playing)
-              }
-              video.addEventListener('loadedmetadata', syncNativeTracks)
-              video.textTracks?.addEventListener?.('addtrack', syncNativeTracks)
-            }
-
-            if (typeof window.MediaSource === 'undefined') {
-              if (hasNativeHLS(video)) {
-                attachNativeHls()
-                return
-              }
-              reportError('player.error.hlsUnsupported')
-              return
-            }
-
-            try {
-              const { default: HlsCtor } = await import('hls.js')
-              if (cancelled || artInstance.isDestroy) return
-              if (!HlsCtor.isSupported()) {
-                if (hasNativeHLS(video)) {
-                  attachNativeHls()
-                  return
-                }
-                reportError('player.error.hlsUnsupported')
-                return
-              }
-
-              const from = startAt()
-              const initialResume =
-                typeof from === 'number' && Number.isFinite(from) && (restore ? from > 0 : from > 5) ? from : -1
-              // hls.js sets its clock by the first segment it loads: where that segment
-              // starts according to the playlist. Playlists round their durations, so
-              // half-way through a film that is off by the summed error (up to seconds),
-              // and external subtitles with it. Only the first segment has no error:
-              // load it, then seek (`tryResume` and `restorePlayer`, on loadedmetadata).
-              const hlsInstance = new HlsCtor(
-                initialResume > 0
-                  ? { ...HLS_CONFIG, startPosition: restore?.live ? initialResume : 0 }
-                  : { ...HLS_CONFIG },
-              )
-              hls = hlsInstance
-              hlsRef.current = hlsInstance
-              artInstance.hls = hlsInstance
-
-              let networkRetries = 0
-              let mediaRetries = 0
-              let throttledRetries = 0
-              let refreshedAt = 0
-              let refreshing = false
-              let refreshPending = false
-              let refreshAbort: AbortController | null = null
-              let resumeAt = 0
-              let wasPlaying = false
-              let wasLive = false
-              /** Runs once the first segment after a refresh has set the clock. */
-              let onClockSet: (() => void) | null = null
-
-              // Re-signs and re-resolves the playlist in place when a signed URL expires
-              // (e.g. a tab left paused past the 4-hour TTL) or an upstream CDN token
-              // expires mid-film. Pre-warms /api/stream/play BEFORE calling loadSource so
-              // the existing MediaSource buffer stays on screen (no multi-second black
-              // screen while the provider re-resolves). The new load starts at the first
-              // segment, which sets the clock (see above), and then seeks to the playhead.
-              const refreshSource = (): boolean => {
-                const now = Date.now()
-                if (refreshPending || now - refreshedAt < 60_000) return false
-                refreshedAt = now
-                refreshPending = true
-                hlsInstance.stopLoad()
-
-                const reloadAtCurrentTime = () => {
-                  refreshPending = false
-                  if (cancelled || artInstance.isDestroy || hlsRef.current !== hlsInstance) return
-                  refreshing = true
-                  resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0
-                  wasPlaying = !video.paused
-                  wasLive = isLive(hlsInstance)
-                  onClockSet = null
-                  if (hlsInstance.config) {
-                    hlsInstance.config.startPosition = wasLive ? resumeAt : 0
-                  }
-                  hlsInstance.loadSource(url)
-                }
-
-                if (typeof fetch !== 'function') {
-                  reloadAtCurrentTime()
-                  return true
-                }
-
-                refreshAbort?.abort()
-                const controller = new AbortController()
-                refreshAbort = controller
-                void fetch(url, { credentials: 'same-origin', signal: controller.signal })
-                  .catch(() => undefined)
-                  .finally(() => {
-                    if (refreshAbort === controller) refreshAbort = null
-                    reloadAtCurrentTime()
-                  })
-                return true
-              }
-
-              // hls.js exposes audioTrack and subtitleTrack as 0-based array indices,
-              // whereas media.id is a shared incrementing counter across AUDIO and
-              // SUBTITLES in parseMasterPlaylistMedia (e.g. subtitles get id 2,3,4).
-              // Always index by array position `idx` so track selection never goes out of bounds.
-              const syncAudioTracks = (tracks: Array<{ id?: number; name?: string; lang?: string }> | undefined) => {
-                if (cancelled || !tracks) return
-                const list = tracks.map((track, idx) => ({ id: idx, name: track.name, lang: track.lang }))
-                streamAudio = list
-                setAudioTracks(list)
-                const activeIdx =
-                  typeof hlsInstance.audioTrack === 'number' &&
-                  hlsInstance.audioTrack >= 0 &&
-                  hlsInstance.audioTrack < list.length
-                    ? hlsInstance.audioTrack
-                    : 0
-                setCurrentAudioTrack(activeIdx)
-              }
-
-              const syncSubtitleTracks = (
-                tracks: Array<{ id?: number; name?: string; lang?: string; forced?: boolean }> | undefined,
-              ) => {
-                if (cancelled || !tracks) return
-                const list = tracks.map((track, idx) => ({
-                  id: idx,
-                  lang: track.lang,
-                  label: track.name,
-                  forced: track.forced,
-                }))
-                streamSubtitles = list
-                setHlsSubtitles(list)
-              }
-
-              hlsInstance.on(HlsCtor.Events.ERROR, (_event, data) => {
-                if (cancelled) return
-                const status = (data as { response?: { code?: number } } | undefined)?.response?.code
-                // Checked before `fatal`: hls.js may first try another level, and
-                // every level carries the same expired signature. While a background
-                // pre-warm is already in flight, ignore duplicate stale errors.
-                if (status === 403 && (refreshPending || refreshSource())) return
-                if (refreshPending) return
-                if (!data?.fatal) return
-                const errorTypes = HlsCtor.ErrorTypes
-                // Our own rate limiter answered 429. hls.js does not retry a 4xx
-                // either, so wait out the one-second window and carry on.
-                if (status === 429 && throttledRetries < 5) {
-                  throttledRetries += 1
-                  window.setTimeout(() => {
-                    if (!cancelled && !artInstance.isDestroy) hlsInstance.startLoad()
-                  }, 1500 * throttledRetries)
-                  return
-                }
-                if (errorTypes?.NETWORK_ERROR && data.type === errorTypes.NETWORK_ERROR && networkRetries < 3) {
-                  networkRetries += 1
-                  hlsInstance.startLoad()
-                  if (artInstance.notice) {
-                    artInstance.notice.show = t('player.notice.reconnecting')
-                  }
-                  return
-                }
-                // Persistent upstream 502 (e.g. an upstream CDN token expired mid-film):
-                // re-resolve a fresh playlist once before giving up.
-                if (errorTypes?.NETWORK_ERROR && data.type === errorTypes.NETWORK_ERROR && status === 502 && refreshSource()) {
-                  if (artInstance.notice) {
-                    artInstance.notice.show = t('player.notice.reconnecting')
-                  }
-                  return
-                }
-                if (errorTypes?.MEDIA_ERROR && data.type === errorTypes.MEDIA_ERROR && mediaRetries < 2) {
-                  mediaRetries += 1
-                  hlsInstance.recoverMediaError()
-                  if (artInstance.notice) {
-                    artInstance.notice.show = t('player.notice.recovering')
-                  }
-                  return
-                }
-                refreshing = false
-                reportError('player.error.playbackFailed')
-              })
-
-              if (HlsCtor.Events.FRAG_LOADED) {
-                hlsInstance.on(HlsCtor.Events.FRAG_LOADED, () => {
-                  networkRetries = 0
-                  mediaRetries = 0
-                  throttledRetries = 0
-                })
-              }
-
-              if (HlsCtor.Events.INIT_PTS_FOUND) {
-                hlsInstance.on(HlsCtor.Events.INIT_PTS_FOUND, () => {
-                  const run = onClockSet
-                  onClockSet = null
-                  if (!cancelled) run?.()
-                })
-              }
-
-              if (HlsCtor.Events.MANIFEST_PARSED) {
-                hlsInstance.on(HlsCtor.Events.MANIFEST_PARSED, (_event, data) => {
-                  if (cancelled) return
-                  const parsedLevels = (data?.levels ?? []).map((lvl, idx) => ({
-                    index: idx,
-                    height: lvl.height,
-                    name: lvl.name,
-                  }))
-                  setLevels(parsedLevels)
-                  if (refreshing) {
-                    // Same playlist, fresh signatures: put back what was chosen.
-                    refreshing = false
-                    // loadSource rebuilds the MediaSource, which drops the playhead
-                    // to 0; startPosition alone is not honoured on that path.
-                    hlsInstance.startLoad(wasLive ? resumeAt : 0)
-                    const restorePlayback = () => {
-                      if (cancelled || artInstance.isDestroy) return
-                      if (Math.abs(video.currentTime - resumeAt) > 1) video.currentTime = resumeAt
-                      if (wasPlaying && video.paused) {
-                        void video.play?.().catch(() => undefined)
-                      }
-                    }
-                    const restoreWhenReady = () => {
-                      if (video.readyState > 0) restorePlayback()
-                      else video.addEventListener('loadedmetadata', restorePlayback, { once: true })
-                    }
-                    if (wasLive) restoreWhenReady()
-                    else onClockSet = restoreWhenReady
-                    const chosen = chosenRef.current
-                    if (chosen.level >= 0 && chosen.level < parsedLevels.length) hlsInstance.currentLevel = chosen.level
-                    if (chosen.audio >= 0) hlsInstance.audioTrack = chosen.audio
-                    hlsInstance.subtitleTrack = -1
-                    hlsInstance.subtitleDisplay = false
-                    if (chosen.subtitle.startsWith('hls:')) {
-                      const key = chosen.subtitle
-                      // After the tracks are re-announced, so the index exists.
-                      window.setTimeout(() => !cancelled && applySubtitleRef.current(key), 0)
-                    }
-                    return
-                  }
-                  setCurrentLevel(restore ? chosenRef.current.level : -1)
-                  const parsedAudio =
-                    Array.isArray(hlsInstance.audioTracks) && hlsInstance.audioTracks.length > 0
-                      ? hlsInstance.audioTracks
-                      : data?.audioTracks
-                  if (Array.isArray(parsedAudio) && parsedAudio.length > 0) {
-                    syncAudioTracks(parsedAudio)
-                  }
-                  const parsedSubs =
-                    Array.isArray(hlsInstance.subtitleTracks) && hlsInstance.subtitleTracks.length > 0
-                      ? hlsInstance.subtitleTracks
-                      : data?.subtitleTracks
-                  if (Array.isArray(parsedSubs) && parsedSubs.length > 0) {
-                    syncSubtitleTracks(parsedSubs)
-                  }
-                  // Keep built-in HLS subtitles off by default so subtitles always start at Kapalı.
-                  hlsInstance.subtitleTrack = -1
-                  hlsInstance.subtitleDisplay = false
-                  // After the tracks are announced, so the chosen ones exist.
-                  if (restore) window.setTimeout(restorePlayer, 0)
-                  announceTracks(() => hlsInstance.audioTrack)
-                })
-              }
-
-              if (HlsCtor.Events.AUDIO_TRACKS_UPDATED) {
-                hlsInstance.on(HlsCtor.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
-                  syncAudioTracks(data?.audioTracks ?? hlsInstance.audioTracks)
-                  if (cancelled) return
-                  // hls.js picks its own default only after this event, and only
-                  // when none is set: choosing now loads a single audio track.
-                  session.setAudio(streamAudio.map(audioFacts))
-                  announceTracks(() => hlsInstance.audioTrack)
-                })
-              }
-
-              if (HlsCtor.Events.AUDIO_TRACK_SWITCHED) {
-                hlsInstance.on(HlsCtor.Events.AUDIO_TRACK_SWITCHED, (_event, data) => {
-                  if (!cancelled && typeof data?.id === 'number' && data.id >= 0) {
-                    setCurrentAudioTrack(data.id)
-                    session.audioStarted(data.id)
-                  }
-                })
-              }
-
-              if (HlsCtor.Events.SUBTITLE_TRACKS_UPDATED) {
-                hlsInstance.on(HlsCtor.Events.SUBTITLE_TRACKS_UPDATED, (_event, data) => {
-                  syncSubtitleTracks(data?.subtitleTracks ?? hlsInstance.subtitleTracks)
-                  announceTracks(() => hlsInstance.audioTrack)
-                })
-              }
-
-              // Attach media before loading source so SubtitleTrackController
-              // and AudioTrackController have <video> ready on MANIFEST_PARSED.
-              hlsInstance.attachMedia(video)
-              hlsInstance.loadSource(url)
-
-              artInstance.once('destroy', () => {
-                refreshAbort?.abort()
-                refreshAbort = null
-                if (hlsRef.current === hlsInstance) hlsRef.current = null
-                hlsInstance.destroy()
-              })
-            } catch (err) {
-              if (cancelled) return
-              console.error('hls.js yüklenemedi', err)
-              reportError('player.error.loadFailed')
-            }
-          },
-        },
-      })
+      const instance = new ArtplayerCtor(
+        artOptions({
+          container: containerEl,
+          src,
+          format,
+          poster: metadataRef.current.poster,
+          paused: restore?.paused,
+          language,
+          m3u8: (video: HTMLVideoElement, url: string, artInstance: Artplayer) =>
+            attachHlsEngine(engine, video, url, artInstance),
+        }),
+      )
 
       art = instance
       artRef.current = instance
