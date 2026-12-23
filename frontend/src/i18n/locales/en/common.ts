@@ -8,6 +8,11 @@ export default {
     hoursMinutes: '{hours}h {minutes}m',
     minutes: '{minutes}m',
   },
+  crash: {
+    title: 'This page couldn’t be shown',
+    description: 'The app may have been updated while this tab was open. Reloading the page usually fixes it.',
+    reload: 'Reload page',
+  },
   notFound: {
     documentTitle: 'Page not found',
     title: 'This reel isn’t in the archive',

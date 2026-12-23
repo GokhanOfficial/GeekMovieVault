@@ -228,3 +228,30 @@ describe('AppLayout navigation', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+describe('AppLayout error boundary', () => {
+  function Broken(): never {
+    throw new Error('broken page')
+  }
+
+  it('TestAppLayoutKeepsTheHeaderWhenAPageThrowsAndRecoversOnNavigation', async () => {
+    authState.current = { ...authState.current, user: USER }
+    const { navigate } = renderRoute(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/home" element={<Broken />} />
+          <Route path="/discover" element={<p>keşfet içeriği</p>} />
+        </Route>
+      </Routes>,
+      '/home',
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('common.crash.title'))
+    expect(screen.getByRole('link', { name: /Movie Archive ana sayfa/ })).toBeInTheDocument()
+
+    navigate('/discover')
+
+    expect(await screen.findByText('keşfet içeriği')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

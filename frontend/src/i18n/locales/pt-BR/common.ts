@@ -8,6 +8,11 @@ export default {
     hoursMinutes: '{hours}h {minutes}min',
     minutes: '{minutes} min',
   },
+  crash: {
+    title: 'Não foi possível exibir esta página',
+    description: 'O app pode ter sido atualizado nesse meio-tempo. Recarregar a página costuma resolver.',
+    reload: 'Recarregar a página',
+  },
   notFound: {
     documentTitle: 'Página não encontrada',
     title: 'Este rolo não está no acervo',
