@@ -45,6 +45,9 @@ RUN mkdir -p /app/registry && chown -R gmv:gmv /app && chmod -R u+rwX,go-w /app
 USER 10002:10002
 
 ENV PROVIDER_PORT=8090
+# Every connection resolves its host with getaddrinfo, and libuv runs those on at most
+# half of this pool. With the default of 4, two unresponsive domains stall all lookups.
+ENV UV_THREADPOOL_SIZE=64
 EXPOSE 8090
 
 STOPSIGNAL SIGTERM

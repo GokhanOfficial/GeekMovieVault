@@ -26,6 +26,9 @@ import { Registry } from './registry.js'
 /** STATE_FILE records which generation is live, so a restart need not wait for Go. */
 const STATE_FILE = 'state.json'
 
+/** DOWNLOAD_CONCURRENCY bounds how many bundles of one sync are fetched at a time. */
+const DOWNLOAD_CONCURRENCY = 6
+
 /**
  * buildRegistry downloads every enabled manifest's bundles into a new generation
  * directory and loads them.
@@ -71,6 +74,8 @@ export async function buildRegistry({
   // The cap counts bundles actually attempted, not manifests: a hostile manifest
   // is one entry with a million providers.
   let attempted = 0
+  const limit = limiter(DOWNLOAD_CONCURRENCY)
+  const bundles = []
 
   for (const manifest of Array.isArray(manifests) ? manifests : []) {
     // A manifest the operator switched off must leave the pool entirely — not be
@@ -155,106 +160,135 @@ export async function buildRegistry({
       }
       attempted++
 
-      const fail = (error, detail) => {
-        failed.push({ id: key, manifest_id: manifestId, provider_id: providerId, name, error })
-        if (detail) log.warn(`provider ${key} not loaded: ${detail}`)
-      }
+      const bundle = { key, manifestId, providerId, name, categories, entry }
+      bundle.file = limit(() => fetchBundle({ dir, baseURL, entry, providerId, allowHosts, fetchImpl, log }))
+      bundles.push(bundle)
+    }
+  }
 
-      const joined = joinBundleURL(baseURL, entry?.filename)
-      if (joined.error) {
-        fail('invalid bundle filename')
-        continue
-      }
+  await Promise.all(bundles.map((bundle) => bundle.file))
 
-      const download = await downloadBundle(joined.url, {
-        expectedSha256: entry?.expected_sha256,
-        allowHosts,
-        fetchImpl,
-        log,
-      })
-      if (download.error) {
-        // A bundle that 404s is one provider that no longer exists, not a
-        // reason to fail the manifest. It is still reported so the panel can
-        // show it rather than silently dropping a row the operator configured.
-        fail(download.error, download.missing ? 'not found upstream' : '')
-        continue
-      }
+  for (const { key, manifestId, providerId, name, categories, entry, file } of bundles) {
+    const fail = (error, detail) => {
+      failed.push({ id: key, manifest_id: manifestId, provider_id: providerId, name, error })
+      if (detail) log.warn(`provider ${key} not loaded: ${detail}`)
+    }
 
-      // Flattened: the upstream path's directories are dropped and the local
-      // name is derived from the content hash and the id. A nested path would
-      // change how far a bundle's own `../config.json` probe walks.
-      const localName = localBundleName(providerId, download.sha256)
-      let absPath
-      try {
-        absPath = await writeBundle(dir, localName, download.bytes)
-      } catch (e) {
-        fail('download failed', e && e.message)
-        continue
-      }
+    const { error, detail, absPath, localName, sha256 } = await file
+    if (error) {
+      fail(error, detail)
+      continue
+    }
 
-      const result = loadBundle(absPath, { providerId: key, log })
-      if (result.error) {
-        fail('no usable getStreams', 'bundle evaluation or export check failed')
-        registry.set(key, {
-          id: key,
-          providerId,
-          manifestId,
-          name,
-          categories,
-          has: [],
-          loaded: false,
-          // The wire string, NOT result.error. A bundle that throws at
-          // evaluation carries its own message, and a scraper's message routinely
-          // embeds the URL it was fetching — query token included. `registry.
-          // failed()` is serialised by BOTH `GET /registry` and `GET /healthz`,
-          // so the raw text there is a live stream URL on two routes. The full
-          // text goes to the log, via fail()'s detail argument, which is where
-          // it belongs. Measured before this: a bundle whose throw said
-          // "could not fetch https://cdn.example/x.m3u8?token=LEAKED-SECRET"
-          // put that whole string into /healthz.
-          error: 'no usable getStreams',
-        })
-        continue
-      }
-
-      const provider = {
+    const result = loadBundle(absPath, { providerId: key, log })
+    if (result.error) {
+      fail('no usable getStreams', 'bundle evaluation or export check failed')
+      registry.set(key, {
         id: key,
         providerId,
         manifestId,
         name,
         categories,
-        formats: Array.isArray(entry?.formats) ? entry.formats : [],
-        has: result.has,
-        sha256: download.sha256,
-        localName,
-        loaded: true,
-        module: result.module,
-      }
-      registry.set(key, provider)
-      // snake_case on the wire, as the Go client decodes it. The in-memory
-      // entries above stay camelCase; this is the one place the two shapes meet.
-      loaded.push({
-        id: key,
-        manifest_id: manifestId,
-        provider_id: providerId,
-        name,
-        hooks: result.has,
-        categories,
-        formats: provider.formats,
-        sha256: download.sha256,
-        // Not on the wire as far as any contract describes, but commitBuild
-        // needs it to record which file a restored generation should require,
-        // and deriving it later from the id would not work: the name carries the
-        // content hash.
-        local_name: localName,
+        has: [],
+        loaded: false,
+        // The wire string, NOT result.error. A bundle that throws at
+        // evaluation carries its own message, and a scraper's message routinely
+        // embeds the URL it was fetching — query token included. `registry.
+        // failed()` is serialised by BOTH `GET /registry` and `GET /healthz`,
+        // so the raw text there is a live stream URL on two routes. The full
+        // text goes to the log, via fail()'s detail argument, which is where
+        // it belongs. Measured before this: a bundle whose throw said
+        // "could not fetch https://cdn.example/x.m3u8?token=LEAKED-SECRET"
+        // put that whole string into /healthz.
+        error: 'no usable getStreams',
       })
+      continue
     }
+
+    const formats = Array.isArray(entry?.formats) ? entry.formats : []
+    registry.set(key, {
+      id: key,
+      providerId,
+      manifestId,
+      name,
+      categories,
+      formats,
+      has: result.has,
+      sha256,
+      localName,
+      loaded: true,
+      module: result.module,
+    })
+    // snake_case on the wire, as the Go client decodes it. The in-memory
+    // entries above stay camelCase; this is the one place the two shapes meet.
+    loaded.push({
+      id: key,
+      manifest_id: manifestId,
+      provider_id: providerId,
+      name,
+      hooks: result.has,
+      categories,
+      formats,
+      sha256,
+      // Not on the wire as far as any contract describes, but commitBuild
+      // needs it to record which file a restored generation should require,
+      // and deriving it later from the id would not work: the name carries the
+      // content hash.
+      local_name: localName,
+    })
   }
 
   log.log(
     `registry build gen-${generation}: ${loaded.length} loaded, ${failed.length} failed from ${attempted} attempted`
   )
   return { registry, loaded, failed, generation, dir }
+}
+
+/** limiter returns a function that runs at most `max` async tasks at a time. */
+function limiter(max) {
+  let active = 0
+  const waiting = []
+  return async (task) => {
+    if (active < max) active++
+    else await new Promise((resolve) => waiting.push(resolve)) // inherits a finished task's slot
+    try {
+      return await task()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else active--
+    }
+  }
+}
+
+/**
+ * fetchBundle downloads one bundle into the generation directory. It never rejects:
+ * the answer is the file, or `{error, detail}` with one of the wire's error strings.
+ */
+async function fetchBundle({ dir, baseURL, entry, providerId, allowHosts, fetchImpl, log }) {
+  const joined = joinBundleURL(baseURL, entry?.filename)
+  if (joined.error) return { error: 'invalid bundle filename' }
+
+  try {
+    const download = await downloadBundle(joined.url, {
+      expectedSha256: entry?.expected_sha256,
+      allowHosts,
+      fetchImpl,
+      log,
+    })
+    // A bundle that 404s is one provider that no longer exists, not a
+    // reason to fail the manifest. It is still reported so the panel can
+    // show it rather than silently dropping a row the operator configured.
+    if (download.error) return { error: download.error, detail: download.missing ? 'not found upstream' : '' }
+
+    // Flattened: the upstream path's directories are dropped and the local
+    // name is derived from the content hash and the id. A nested path would
+    // change how far a bundle's own `../config.json` probe walks.
+    const localName = localBundleName(providerId, download.sha256)
+    return { absPath: await writeBundle(dir, localName, download.bytes), localName, sha256: download.sha256 }
+  } catch (e) {
+    return { error: 'download failed', detail: (e && e.message) || 'failed' }
+  }
 }
 
 /**

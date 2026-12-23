@@ -7,10 +7,10 @@
 // behind it and this process executes it. That is the whole risk of the phase,
 // and every rule below is a piece of the mitigation.
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { basename, join } from 'node:path'
+import { basename, join, sep } from 'node:path'
 
 import { assertFetchable, runWithConnectExemption } from './fetch-guard.js'
 
@@ -41,10 +41,8 @@ const protectedGlobals = [
  *
  * The content hash is IN the name, not merely recorded beside it. Node's require
  * cache is keyed by absolute path, so re-downloading new bytes to the same path
- * returns the OLD module object and the update silently does nothing. Deleting
- * `require.cache[path]` is not a fix: an in-flight fan-out holds the old module
- * object and its closures, so the delete frees nothing and merely lets the same
- * filename execute a second time. Distinct content gets a distinct name.
+ * returns the OLD module object and the update silently does nothing. Distinct
+ * content gets a distinct name; forgetBundles drops the modules of old generations.
  */
 export function localBundleName(id, sha256) {
   const digest = String(sha256 || '').replace(/[^0-9a-f]/gi, '').toLowerCase()
@@ -110,6 +108,26 @@ export function loadBundle(absPath, { providerId, log = console } = {}) {
     }
   }
   return { module: mod, has }
+}
+
+/**
+ * forgetBundles releases the modules of every generation under `rootDir` but `keepDir`.
+ *
+ * Node keeps a required module for the life of the process, and every sync requires a
+ * whole new generation: without this, each panel edit adds one more copy of every
+ * bundle until the container's memory limit. An in-flight call holds its own reference
+ * and finishes undisturbed. Both paths must be real paths, as the cache keys are.
+ */
+export function forgetBundles(rootDir, keepDir) {
+  const cache = requireFromSidecar.cache
+  for (const [file, mod] of Object.entries(cache)) {
+    if (!file.startsWith(rootDir + sep) || file.startsWith(keepDir + sep)) continue
+    // The module that required it lists it too, and would keep it alive.
+    const siblings = mod?.parent?.children ?? []
+    const index = siblings.indexOf(mod)
+    if (index >= 0) siblings.splice(index, 1)
+    delete cache[file]
+  }
 }
 
 /**
@@ -269,12 +287,13 @@ async function readCapped(response, limit) {
  * Written to a temp name and renamed, so a crash mid-write leaves no half-file
  * that a later require would load: a partially written bundle is worse than a
  * missing one, because it fails at evaluation with a syntax error naming an
- * innocent line.
+ * innocent line. The temp name is unique because downloads run in parallel and two
+ * manifests may list the same provider with the same bytes.
  */
 export async function writeBundle(dir, name, bytes) {
   await mkdir(dir, { recursive: true })
   const target = join(dir, name)
-  const temp = `${target}.part`
+  const temp = `${target}.${randomUUID()}.part`
   await writeFile(temp, bytes)
   try {
     await rename(temp, target)

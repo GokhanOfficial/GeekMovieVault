@@ -21,12 +21,14 @@
 
 import http from 'node:http'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { downloadBundle } from './src/bundle-loader.js'
 import { installFetchGuard, runWithConnectExemption } from './src/fetch-guard.js'
 import { normaliseCandidate, normaliseStreams, sanitise } from './src/normalize.js'
+import { Registry } from './src/registry.js'
 import { createApp } from './src/server.js'
 import { loadInitialRegistry } from './src/startup.js'
 import { buildRegistry, commitBuild, readSnapshot } from './src/sync.js'
@@ -283,6 +285,117 @@ probes['POST /registry/sync swaps on usable build, keeps live registry on all-br
     return null
   } finally {
     await new Promise((resolve) => server.close(resolve))
+    await rm(syncRoot, { recursive: true, force: true })
+  }
+}
+
+// --- 5a. repeated syncs, parallel downloads, restarts and paused addons ---
+
+/** serve runs createApp on a real port and returns JSON helpers for it. */
+async function serve(options) {
+  const server = http.createServer(createApp({ log: quiet, ...options }))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const call = (method, path, body) =>
+    runWithConnectExemption(new Set(['127.0.0.1']), async () => {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+        method,
+        body: body && JSON.stringify(body),
+      })
+      return res.json()
+    })
+  return { call, close: () => new Promise((resolve) => server.close(resolve)) }
+}
+
+probes['repeated syncs keep only the live generation in the require cache'] = async () => {
+  for (const id of ['a', 'b', 'c']) fixture.routes.set(`/keep-${id}.js`, bundle(id, id))
+  const syncRoot = await mkdtemp(join(tmpdir(), 'gmv-sync-cache-'))
+  const app = await serve({ registry: new Registry(), rootDir: syncRoot })
+  const { cache } = createRequire(import.meta.url)
+  const cached = () => Object.keys(cache).filter((file) => file.includes(basename(syncRoot)))
+  const manifests = [{
+    id: '1', base_url: base, enabled: true,
+    providers: ['a', 'b', 'c'].map((id) => ({ id, filename: `keep-${id}.js`, categories: ['movie'] })),
+  }]
+  try {
+    for (let i = 0; i < 4; i++) {
+      const answer = await app.call('POST', '/registry/sync', { allow_hosts: ['127.0.0.1'], manifests })
+      if (answer.loaded?.length !== 3) return `sync ${i + 1} loaded ${answer.loaded?.length} bundles, want 3`
+      const files = cached()
+      if (files.length !== 3) return `${files.length} bundle modules cached after sync ${i + 1}, want 3`
+      if (!files.every((file) => file.includes(`gen-${answer.generation}`))) return `an old generation is still cached: ${files}`
+    }
+    const { streams } = await app.call('POST', '/streams', { id: '603', type: 'movie' })
+    return streams?.length === 3 ? null : `the live generation no longer answers: ${JSON.stringify(streams)}`
+  } finally {
+    await app.close()
+    await rm(syncRoot, { recursive: true, force: true })
+  }
+}
+
+probes['downloads run in parallel, bounded, and keep the request order'] = async () => {
+  let active = 0
+  let peak = 0
+  const fetchImpl = async (url) => {
+    peak = Math.max(peak, ++active)
+    // The first requested answers last.
+    await new Promise((resolve) => setTimeout(resolve, url.endsWith('p0.js') ? 60 : 10))
+    active--
+    if (url.endsWith('p3.js')) throw new Error('connection reset')
+    return new Response(SOUND)
+  }
+  const ids = Array.from({ length: 14 }, (_, i) => `p${i}`)
+  const providers = ids.map((id) => ({ id, filename: `${id}.js`, categories: ['movie'] }))
+  // The second manifest lists the same ids with the same bytes, so both write one file.
+  const built = await build(['1', '2'].map((id) => ({ id, base_url: base, enabled: true, providers })), { fetchImpl })
+  if (peak < 2 || peak > 6) return `${peak} downloads ran at once, want 2-6`
+  const want = ['1', '2'].flatMap((m) => ids.filter((id) => id !== 'p3').map((id) => `${m}-${id}`))
+  if (built.loaded.map((p) => p.id).join() !== want.join()) return `loaded ${built.loaded.map((p) => p.id)}`
+  const failures = built.failed.map((p) => `${p.id}: ${p.error}`).join()
+  return failures === '1-p3: download failed,2-p3: download failed' ? null : `failed: ${failures}`
+}
+
+probes['the boot id is stable across syncs and differs between processes'] = async () => {
+  const syncRoot = await mkdtemp(join(tmpdir(), 'gmv-boot-id-'))
+  const [first, second] = [
+    await serve({ registry: new Registry(), rootDir: syncRoot }),
+    await serve({ registry: new Registry(), rootDir: syncRoot }),
+  ]
+  try {
+    const before = (await first.call('GET', '/healthz')).boot_id
+    const answer = await first.call('POST', '/registry/sync', { manifests: [] })
+    if (!before || answer.boot_id !== before) return `sync answered boot_id ${answer.boot_id}, healthz ${before}`
+    return (await second.call('GET', '/healthz')).boot_id === before ? 'two apps share a boot id' : null
+  } finally {
+    await Promise.all([first.close(), second.close()])
+    await rm(syncRoot, { recursive: true, force: true })
+  }
+}
+
+probes['a dead addon route is paused, not switched off, and one missing title pauses nothing'] = async () => {
+  const syncRoot = await mkdtemp(join(tmpdir(), 'gmv-addon-pause-'))
+  let clock = 0
+  const app = await serve({ registry: new Registry(), rootDir: syncRoot, now: () => clock })
+  const asked = (imdb) => fixture.requests.filter((url) => url === `/stream/movie/${imdb}.json`).length
+  const play = (imdb) => app.call('POST', '/streams', { id: '603', type: 'movie', imdb })
+  try {
+    await app.call('POST', '/registry/sync', {
+      allow_hosts: ['127.0.0.1'],
+      manifests: [{ id: '8', base_url: base, enabled: true, has_http_streams: true, providers: [] }],
+    })
+    await play('tt1')
+    await play('tt1')
+    if (asked('tt1') !== 1) return `a dead route was asked ${asked('tt1')} times within the pause`
+
+    clock += 10 * 60 * 1000
+    fixture.routes.set('/stream/movie/tt2.json', JSON.stringify({ streams: [{ url: 'https://cdn.example/v.mp4' }] }))
+    const { streams } = await play('tt2')
+    if (streams?.length !== 1) return `the addon was not asked again after the pause: ${JSON.stringify(streams)}`
+
+    await play('tt3')
+    await play('tt4')
+    return asked('tt4') === 1 ? null : 'one title without streams paused a working addon'
+  } finally {
+    await app.close()
     await rm(syncRoot, { recursive: true, force: true })
   }
 }

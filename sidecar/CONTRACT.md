@@ -46,7 +46,7 @@ Error body shape is uniform:
 | `internal_error` | 500 | Bug in the sidecar | `ErrUnavailable`. |
 | *(no body)* | 502/503/504 from a proxy | Service down | `ErrUnavailable`. |
 
-`/catalog`, `/meta`, `/streams` and `/streams/stream` are handled independently
+`/catalog`, `/streams` and `/streams/stream` are handled independently
 and concurrently; there is no shared lock, and a slow fan-out does not delay
 `/healthz`.
 
@@ -63,6 +63,7 @@ and concurrently; there is no shared lock, and a slow fan-out does not delay
   "failed": 0,
   "syncing": false,
   "last_sync_at": "2026-10-28T04:50:26.255Z",
+  "boot_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "providers": [
     {"id": "3-provider-a", "loaded": true,
      "has": ["getStreams"], "categories": ["movie", "series"]},
@@ -104,6 +105,11 @@ Same entries as `/healthz`, minus `error`, plus `loaded`:
 
 This is the provider **catalogue** — what exists — not a health report. Use
 `/healthz` to decide whether the service is up.
+
+`boot_id` names the running process and is also in the `/registry/sync` answer. A
+restarted sidecar serves its snapshot without the host allow-list, so the API sends
+the registry again when the id changes. The list is not kept on disk because bundles
+can write there.
 
 ## `GET /registry` → 200
 
@@ -195,30 +201,11 @@ Response:
   side must only rely on `id`, `type` and `name` being present, and should treat
   everything else as optional decoration.
 - **These are provider-native ids** (`<provider>:<kind>:<slug>`), not TMDB ids.
-  They are only meaningful to `/meta` and to the same provider's `getStreams`.
+  They are only meaningful to the same provider's `getStreams`.
 - A bundle answering a bare array instead of `{metas}` is accepted.
 
 Status codes: `404 provider_unavailable` when the provider is unknown, failed
 to load, or has no `getCatalog`; `504 timeout`; `502 provider_error`.
-
-## `POST /meta` → 200
-
-```json
-{"provider": "4-provider-a", "id": "provider-a:movie:sample-2026"}
-```
-
-Response — always this shape, whether or not the provider found anything:
-
-```json
-{"meta": {"id": "…", "type": "movie", "name": "…", "videos": [{"id": "…", …}]}}
-{"meta": null}
-```
-
-- `meta.videos[]` is where per-episode ids live: each entry has the `id` that
-  the same provider's `getStreams` understands, plus `season`/`episode` where
-  the provider models episodes. This is the only way to reach some episodes of
-  some providers.
-- Same 404/504 rules as `/catalog`, requiring `getMeta`.
 
 ## `POST /live/streams` → 200
 
@@ -501,9 +488,9 @@ Three rules, each of which was a decision rather than an accident:
 - **A dead `/stream` route is `empty` too, and is not retried.** 404, 410 and 403
   mean "this manifest does not serve this route" (for example, a manifest that
   declares `resources:["stream"]` while serving only extension bundles and
-  answering 404/403 HTML on `/stream/...`). The first such answer disables the
-  adapter for that provider until the next `/registry/sync`, because retrying it
-  per title is a round trip that can only fail.
+  answering 404/403 HTML on `/stream/...`). Such an answer pauses the adapter for
+  ten minutes, or until the next `/registry/sync`. An addon that has answered since
+  the last sync is not paused: its 404 is about one title.
 - **No imdb id means the addon is not asked at all.** Go builds every request from
   a TMDB id, so today that is every request from the API; the `imdb` body field
   exists so this path can be proven from this service's own body. The log says so
