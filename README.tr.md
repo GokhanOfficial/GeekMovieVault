@@ -2,7 +2,7 @@
 
 [English](README.md) | [Türkçe](README.tr.md)
 
-[![CI](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml/badge.svg)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml)
+[![CI](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml)
 [![Container Images](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/image.yml/badge.svg)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/image.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -43,7 +43,7 @@ flowchart LR
 |---|---|---|---|
 | `frontend` | React 18, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA sunumu, CSP ve güvenlik başlıkları, tamponsuz NDJSON/akış proxy'si | Host koruması, sıkı CSP, `X-Forwarded-For` sıfırlama |
 | `app` | Go 1.26, `chi/v5`, SQLite WAL, `ffmpeg` | Kratos ile oturum doğrulama, TMDB kataloğu, kütüphane, watch-sync, imzalı HLS & pure-remux | `uid 10001`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges` |
-| `provider` | Node 24 Alpine, `cheerio` | Operatörün eklediği Stremio HTTP eklentileri ve JS paketleri için izole çalışma ortamı | `uid 10002`, sadece iç ağ, DB/sır erişimi yok, 3 katmanlı SSRF koruması |
+| `provider` | Node 24 Alpine, `cheerio` | Operatörün eklediği Stremio HTTP eklentileri ve JS paketleri için izole çalışma ortamı | `uid 10002`, sadece iç ağ, DB/sır erişimi yok, 3 katmanlı SSRF koruması, Node Permission Model (alt süreç, worker ve native eklenti yok) |
 | `kratos` (isteğe bağlı) | `oryd/kratos:v1.3.1`, SQLite | Hazır gelen kimlik sunucusu, `standalone` profili; merkezi Kratos varsa gerekmez | Dışarıya port açmaz, yönetim API'si yalnız konteynerin loopback'inde, `read_only: true` |
 
 Teknik ayrıntılar için [docs/architecture.md](docs/architecture.md) dosyasına bakın.
@@ -68,16 +68,17 @@ cd GeekMovieVault
 cp .env.example .env
 ```
 
-Güçlü bir `JWT_SECRET` üretin (en az 32 karakter) ve `.env` dosyasını doldurun:
+Güçlü bir `JWT_SECRET` ve ondan farklı bir `INTEGRATIONS_ENC_KEY` üretin (her biri en az 32 karakter) ve `.env` dosyasını doldurun:
 
 ```bash
 openssl rand -base64 48
 ```
 
-Zorunlu temel değişkenler:
+Temel değişkenler (`INTEGRATIONS_ENC_KEY` isteğe bağlıdır, ancak boşsa Trakt/SIMKL jetonları şifrelenmeden saklanır):
 
 ```env
 JWT_SECRET=<uretilen-rastgele-anahtar>
+INTEGRATIONS_ENC_KEY=<baska-bir-rastgele-anahtar>
 COMPOSE_PROFILES=standalone
 # APP_PUBLIC_URL: yerelde denemek için http://localhost:5050
 APP_PUBLIC_URL=https://movies.example.com
@@ -109,7 +110,7 @@ Kendi merkezi Kratos'unuzu kullanmak, kullanıcı eklemek ve OIDC sürümünden 
 
 ### 4. Hazır GHCR İmajlarıyla Kullanım
 
-`main` dalına her push sonrasında hazır `linux/amd64` imajları yayınlanır:
+Hazır `linux/amd64` imajları, `main` dalındaki tüm CI kontrolleri geçtikten sonra yayınlanır. `latest` yalnızca üç imaj da oluştuğunda ilerler; belirli bir sürüme sabitlemek için `sha-<commit>` etiketi veya digest kullanın:
 
 - `ghcr.io/gokhanofficial/geekmovievault-app:latest`
 - `ghcr.io/gokhanofficial/geekmovievault-frontend:latest`

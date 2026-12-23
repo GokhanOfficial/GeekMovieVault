@@ -2,7 +2,7 @@
 
 [English](README.md) | [Türkçe](README.tr.md)
 
-[![CI](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml/badge.svg)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml)
+[![CI](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/ci.yml)
 [![Container Images](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/image.yml/badge.svg)](https://github.com/GokhanOfficial/GeekMovieVault/actions/workflows/image.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -43,7 +43,7 @@ flowchart LR
 |---|---|---|---|
 | `frontend` | React 18, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA delivery, CSP & security headers, unbuffered NDJSON/stream proxy | Non-privileged host guard, strict CSP, overwrites `X-Forwarded-For` |
 | `app` | Go 1.26, `chi/v5`, SQLite WAL, `ffmpeg` | Session check against Kratos, TMDB catalogue, user library, watch-sync, signed HLS & pure-remux proxy | `uid 10001`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges` |
-| `provider` | Node 24 Alpine, `cheerio` | Isolated runtime for operator-added Stremio HTTP addons & extension bundles | `uid 10002`, internal network only, no DB/secrets access, 3-layer SSRF guard |
+| `provider` | Node 24 Alpine, `cheerio` | Isolated runtime for operator-added Stremio HTTP addons & extension bundles | `uid 10002`, internal network only, no DB/secrets access, 3-layer SSRF guard, Node Permission Model (no child processes, workers or native add-ons) |
 | `kratos` (optional) | `oryd/kratos:v1.3.1`, SQLite | Bundled identity server, profile `standalone`; not needed with a central Kratos | No published port, admin API on container loopback only, `read_only: true` |
 
 For deeper technical details, see [docs/architecture.md](docs/architecture.md).
@@ -68,16 +68,17 @@ cd GeekMovieVault
 cp .env.example .env
 ```
 
-Generate a strong `JWT_SECRET` (minimum 32 characters) and fill in the required variables in `.env`:
+Generate a strong `JWT_SECRET` and a separate `INTEGRATIONS_ENC_KEY` (minimum 32 characters each) and fill in the required variables in `.env`:
 
 ```bash
 openssl rand -base64 48
 ```
 
-Minimum required variables:
+Minimum variables (`INTEGRATIONS_ENC_KEY` is optional, but tracker tokens are stored unencrypted without it):
 
 ```env
 JWT_SECRET=<generated-random-secret>
+INTEGRATIONS_ENC_KEY=<another-random-secret>
 COMPOSE_PROFILES=standalone
 # APP_PUBLIC_URL: http://localhost:5050 to try it locally
 APP_PUBLIC_URL=https://movies.example.com
@@ -109,7 +110,7 @@ Using your own central Kratos, adding users and upgrading from the OIDC version:
 
 ### 4. Using Prebuilt GHCR Images
 
-Prebuilt `linux/amd64` images are published on every push to `main`:
+Prebuilt `linux/amd64` images are published from `main` once every CI check has passed. `latest` moves only when all three images were built; `sha-<commit>` tags and digests pin a release:
 
 - `ghcr.io/gokhanofficial/geekmovievault-app:latest`
 - `ghcr.io/gokhanofficial/geekmovievault-frontend:latest`

@@ -37,8 +37,12 @@ and PR description MUST follow these non-negotiable rules:
   host `./data` must be `10001:10001`). Never set `read_only: true` on `provider` (uid `10002`, internal only; writes
   `/app/config.json` & `/app/registry/gen-<n>`). Keep `app` `depends_on: provider: service_started` (never
   `service_healthy` — API pushes the registry, so waiting deadlocks).
+- **Publishing**: `image.yml` calls `ci.yml` (`workflow_call`) on every push to `main`, pushes `sha-*` tags only when it
+  passes, and moves `latest` by digest in the `promote` job once all three images exist. Never tag `latest` in `build`.
 - **Sidecar isolation**: Keep `provider` as a separate container from `app` so operator-loaded JavaScript extensions
-  never share filesystem, UID, cgroup, secrets, or SQLite access with the Go API.
+  never share filesystem, UID, cgroup, secrets, or SQLite access with the Go API. It runs under Node's Permission Model
+  (flags in `sidecar/Dockerfile` and `npm start`, asserted by `src/isolation.js`): never allow child processes, workers,
+  add-ons or WASI, and do not use `fsync` there (Node disables it).
 
 ## Auth & Security
 
@@ -55,7 +59,10 @@ and PR description MUST follow these non-negotiable rules:
 - **Kratos admin API** (`:4434`) stays on `127.0.0.1` in its container: never publish or proxy it. Under `/_auth/` nginx
   exposes only the browser flows listed in `frontend/docker-entrypoint.d/20-kratos.sh`.
 - **`JWT_SECRET`** signs only non-browser credentials (playback, HLS, subtitle and add-on tokens); their key purposes are
-  pinned strings, do not rename them.
+  pinned strings, do not rename them. A shared-link token names one film or episode: routes that accept it use
+  `middleware.RequireViewer` and check the scope; `RequireUser` refuses it.
+- **`INTEGRATIONS_ENC_KEY`** (optional, never derived from `JWT_SECRET`) encrypts `user_integrations` credentials. Read and
+  write those columns only through `integrations.Store`.
 - **Config & SSRF**: `config.Validate()` fails fast on weak `JWT_SECRET` (<32 chars), malformed `KRATOS_*`, or missing TMDB
   creds. SSRF is gated in Go (`internal/config/mediaurl.go`) and sidecar 3-layer `fetch-guard.js` (`fetch` redirect loop
   + `dns.lookup` + `net.Socket.connect`); LAN addons need `MANIFEST_HOST_ALLOWLIST`.
@@ -70,7 +77,8 @@ and PR description MUST follow these non-negotiable rules:
   + `/api/stream/live/{token}/play`, backed by sidecar `POST /live/streams`.
 - **Routes & Nginx**: Keep doubled `/api/media/media/{mediaID}` (and `/sources/stream`) aligned across `router.go`,
   `frontend/src/api/`, and `frontend/nginx.conf`. In `nginx.conf`, include `nginx-security-headers.conf` in **every**
-  `location`, keep bare `proxy_pass http://app_backend` + `proxy_buffering off` on `/sources/stream`, and keep
+  `location`, keep the `no_query` access log (links carry tokens), keep bare
+  `proxy_pass http://app_backend` + `proxy_buffering off` on `/sources/stream`, and keep
   `application/x-ndjson` out of `gzip_types`.
 - **Player**: Keep **ArtPlayer** with audio/subtitle/delay controls inside `TrackPanel` (no external HTML selects).
 - **Internationalization (Planned)**: Keep user-facing strings clean and structured to support upcoming EN/TR
@@ -79,7 +87,8 @@ and PR description MUST follow these non-negotiable rules:
 ## Database & CI
 
 - **SQLite**: WAL, `_foreign_keys=ON`, 6-conn pool (`geekmovie.db` default, overridable via `DATABASE_URL`), embedded
-  migrations `001`–`027` auto-run on boot (`legacy:` IDs are intentional).
+  migrations `001`–`027` auto-run on boot (`legacy:` IDs are intentional), after a `VACUUM INTO` copy to
+  `snapshots/` beside the database (newest three kept).
 - **CI gates** (`ci.yml`, SHA-pinned actions, `persist-credentials: false`, `ubuntu-latest`): Go 1.26 `CGO_ENABLED=1`
   (`gofmt -l`, `go vet`, `go build`, `go test -race -coverpkg=./...` >=75%, `golangci-lint`); Sidecar Node 24 offline
   checks; Frontend Node 20 (`eslint --max-warnings 0`, `tsc --noEmit`, Vitest, `npm run build`); Docker builds for all

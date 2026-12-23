@@ -21,6 +21,7 @@ import (
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/database"
 	"geekmovievault/internal/handler"
+	"geekmovievault/internal/integrations"
 	"geekmovievault/internal/kratos"
 	"geekmovievault/internal/manifests"
 	"geekmovievault/internal/middleware"
@@ -126,8 +127,11 @@ func main() {
 		BundleClient: providerClient,
 	}
 
-	h.WarmHome()
 	h.Tracking = h.TrackingService()
+	if err := sealIntegrations(h.Tracking.Store, cfg); err != nil {
+		failFastConfig(err)
+	}
+	h.WarmHome()
 	outboxDone, syncDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(outboxDone); h.Tracking.RunOutbox(syncBase) }()
 	go func() { defer close(syncDone); h.Tracking.RunScheduler(syncBase) }()
@@ -223,6 +227,26 @@ func main() {
 		log.Println("Shutdown deadline exceeded")
 	}
 	log.Println("Server stopped")
+}
+
+// sealIntegrations encrypts tracker credentials that are still plain text, and refuses
+// to go on when the key does not open the ones that are not.
+func sealIntegrations(store *integrations.Store, cfg *config.Config) error {
+	if cfg.IntegrationsKey == "" {
+		log.Printf("WARNING: INTEGRATIONS_ENC_KEY is not set, so tracker tokens are stored unencrypted. " +
+			"Set it (`openssl rand -base64 48`) and restart; existing tokens are encrypted then.")
+	}
+	sealed, err := store.SealStoredCredentials(context.Background())
+	if errors.Is(err, integrations.ErrSecretsKey) {
+		return fmt.Errorf("%w: restore the key they were stored with, or see \"Integration credentials\" in docs/deployment.md", err)
+	}
+	if err != nil {
+		return err
+	}
+	if sealed > 0 {
+		log.Printf("Encrypted the stored tracker credentials of %d accounts", sealed)
+	}
+	return nil
 }
 
 // Include even components without a context parameter in the same grace period.

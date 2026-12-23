@@ -846,6 +846,8 @@ describe('MediaDetailPage player link', () => {
     await waitFor(() => {
       expect(callsTo('/auth/stream-token')).toHaveLength(1)
     })
+    // The token has to name the same title as the link it is appended to.
+    expect(callsTo('/auth/stream-token')[0].params).toMatchObject({ media: MOVIE_ID, type: 'movie' })
   })
 
   it('TestMediaDetailPageTellsTheUserWhenTheCopyFailed', async () => {

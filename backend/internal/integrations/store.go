@@ -25,6 +25,7 @@ type Store struct {
 	outboxWake      chan struct{}
 	appLocks        *sync.Map
 	clients         map[string]ClientCredentials
+	secrets         *secretBox // nil stores credentials as plain text
 	db              *sqlx.DB
 	now             func() time.Time
 	WatchChangeSink WatchChangeSink

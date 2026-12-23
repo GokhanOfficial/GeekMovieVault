@@ -454,16 +454,11 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
 
   const copyPlayerLink = useCallback(async () => {
     if (!selection) return
-    const path = playUrl({
-      sourceId: selection.source.id,
-      mediaId: data.id,
-      type,
-      season: selection.season,
-      episode: selection.episode,
-    })
+    const target = { mediaId: data.id, type, season: selection.season, episode: selection.episode }
+    const path = playUrl({ sourceId: selection.source.id, ...target })
     let token: string
     try {
-      token = await requestStreamToken()
+      token = await requestStreamToken(target)
     } catch {
       return
     }

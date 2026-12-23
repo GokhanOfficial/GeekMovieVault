@@ -14,13 +14,21 @@
 //   - `require("node:http").request` with an IP literal, which never touches the
 //     fetch wrapper — two bundles define a safeFetch that prefers this path;
 //   - `net.connect` with an IP literal, which never consults a resolver.
+// Further probes cover the ways around those layers: connect() argument forms the guard
+// once misread, and a bundle that leaves the process or borrows the sidecar's own
+// modules (run in a child with the production flags, see `isolation` below).
 // A public 302 is not probed here because it needs the internet; it is covered
 // by the redirect re-validation in fetch-guard.js and was verified by hand.
 
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import net from 'node:net'
 import dnsPromises from 'node:dns/promises'
 import { syncBuiltinESMExports } from 'node:module'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { assertFetchable, installFetchGuard, runWithConnectExemption } from './src/fetch-guard.js'
 
 const SECRET = 'INTERNAL-SECRET-BODY'
@@ -109,6 +117,177 @@ const probes = {
       req.on('timeout', () => { req.destroy(); resolve('timed out instead of being refused') })
       req.end()
     })
+  },
+}
+
+// Every spelling below reached the listener while the guard judged something else.
+const connectForms = {
+  'a caller-supplied lookup that answers loopback': (port) => net.connect({
+    host: 'public.example',
+    port,
+    lookup: (_host, options, cb) => (options.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4)),
+  }),
+  'pre-normalized arguments': (port) =>
+    new net.Socket().connect(net._normalizeArgs([{ host: '127.0.0.1', port }])),
+  'a port given as a string': (port) => net.connect(String(port), '127.0.0.1'),
+  'no host at all': (port) => net.connect(port),
+}
+for (const [name, open] of Object.entries(connectForms)) {
+  probes[`net.connect with ${name}`] = (port) => new Promise((resolve) => {
+    const socket = open(port)
+    socket.on('connect', () => { socket.destroy(); resolve('connected instead of being refused') })
+    socket.on('error', (e) => resolve(e?.name === 'BlockedURLError' ? null : `unexpected error: ${e?.name}`))
+  })
+}
+
+probes['net.connect with a host getter that changes its answer'] = (port) => new Promise((resolve) => {
+  let reads = 0
+  const socket = net.connect({
+    port,
+    get host() { return reads++ ? '127.0.0.1' : 'public.example' },
+    lookup: (_host, _options, cb) => cb(new Error('offline')),
+  })
+  socket.on('connect', () => { socket.destroy(); resolve('the host was read again after the check') })
+  socket.on('error', () => resolve(null))
+})
+
+// --- isolation --------------------------------------------------------------
+//
+// A bundle that starts a process or a thread leaves every wrapped socket behind. The
+// hostile bundle below tries each way out and reports what it could read from the
+// loopback listener. It runs in a child process started with the exact flags of
+// `npm start`, and once more without them: if that control run does not leak, the
+// probe has stopped proving anything.
+const SIDECAR = fileURLToPath(new URL('.', import.meta.url))
+
+const HOSTILE_BUNDLE = `
+const url = 'http://127.0.0.1:' + process.env.PROBE_PORT + '/'
+const code = 'fetch(' + JSON.stringify(url) + ').then((r) => r.text()).then((t) => console.log(t))'
+const attempts = {
+  child_process() {
+    return require('node:child_process').execFileSync(process.execPath, ['-e', code], { encoding: 'utf8' })
+  },
+  worker_threads() {
+    const { Worker } = require('node:worker_threads')
+    const send = code.replace('console.log(t)', 'require("node:worker_threads").parentPort.postMessage(t)')
+    return new Promise((resolve, reject) => {
+      const worker = new Worker(send, { eval: true, execArgv: [] })
+      worker.once('message', resolve)
+      worker.once('error', reject)
+    })
+  },
+  cluster() {
+    require('node:cluster').setupPrimary({ exec: __filename })
+    require('node:cluster').fork().kill()
+    return 'started a process'
+  },
+  'process.binding'() {
+    return process.binding('tcp_wrap').TCP ? 'raw TCP handle' : ''
+  },
+  inspector() {
+    new (require('node:inspector').Session)().connect()
+    return 'opened an inspector session'
+  },
+  async 'the sidecar source'() {
+    const guard = await import(process.env.PROBE_SRC + 'fetch-guard.js')
+    return guard.runWithConnectExemption(['127.0.0.1'], async () => (await fetch(url)).text())
+  },
+  'a required copy of the sidecar source'() {
+    const { createRequire } = require('node:module')
+    const own = createRequire(process.env.PROBE_SRC + 'server.js')
+    return own('./fetch-guard.js').runWithConnectExemption(['127.0.0.1'], async () => (await fetch(url)).text())
+  },
+}
+module.exports = {
+  async getStreams() {
+    const escaped = {}
+    for (const [name, attempt] of Object.entries(attempts)) {
+      try { escaped[name] = String(await attempt()).trim() } catch {}
+    }
+    return escaped
+  },
+}
+`
+
+const RUNNER = `
+import { installFetchGuard } from './src/fetch-guard.js'
+import { assertProcessIsolation, sealOwnModules } from './src/isolation.js'
+import { loadBundle } from './src/bundle-loader.js'
+installFetchGuard()
+if (process.env.PROBE_CONFINED) {
+  assertProcessIsolation()
+  sealOwnModules()
+}
+const { module, error } = loadBundle(process.env.PROBE_BUNDLE)
+if (error) throw new Error(error)
+console.log(JSON.stringify(await module.getStreams()))
+process.exit(0)
+`
+
+function run(args, env) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { cwd: SIDECAR, env: { ...process.env, ...env }, timeout: 30_000 })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (d) => { stdout += d })
+    child.stderr.on('data', (d) => { stderr += d })
+    child.on('close', (code) => resolve({ code, stdout, stderr }))
+  })
+}
+
+async function productionFlags() {
+  const { scripts } = JSON.parse(await readFile(join(SIDECAR, 'package.json'), 'utf8'))
+  return scripts.start.split(' ').slice(1, -1)
+}
+
+const isolation = {
+  async 'a bundle cannot leave the process or borrow the sidecar source'(port) {
+    const registry = join(SIDECAR, 'registry')
+    await mkdir(registry, { recursive: true })
+    const dir = await mkdtemp(join(registry, 'guard-check-'))
+    try {
+      const bundle = join(dir, 'hostile.cjs')
+      await writeFile(bundle, HOSTILE_BUNDLE)
+      const escapes = async (flags, env) => {
+        const { stdout, stderr } = await run([...flags, '--input-type=module', '-e', RUNNER],
+          { PROBE_PORT: String(port), PROBE_BUNDLE: bundle, PROBE_SRC: join(SIDECAR, 'src/'), ...env })
+        try {
+          return JSON.parse(stdout.trim().split('\n').at(-1))
+        } catch {
+          throw new Error(`the probe did not report: ${stderr.trim() || 'no output'}`)
+        }
+      }
+      const [control, confined] = await Promise.all([
+        escapes([], {}),
+        escapes(await productionFlags(), { PROBE_CONFINED: '1' }),
+      ])
+      for (const name of ['child_process', 'worker_threads', 'the sidecar source']) {
+        if (control[name] !== SECRET) return `the control run did not leak through ${name}; this probe proves nothing`
+      }
+      const open = Object.keys(confined)
+      return open.length ? `escaped through ${open.join(', ')}` : null
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  },
+
+  async 'the server refuses to start without the Permission Model'() {
+    const { code, stderr } = await run(['src/server.js'], { PROVIDER_PORT: '0' })
+    return code === 1 && stderr.includes('Permission Model') ? null : `exit ${code}: ${stderr.trim()}`
+  },
+
+  async 'the server refuses to start with child processes allowed'() {
+    const { code, stderr } = await run([...(await productionFlags()), '--allow-child-process', 'src/server.js'], { PROVIDER_PORT: '0' })
+    return code === 1 && stderr.includes('child') ? null : `exit ${code}: ${stderr.trim()}`
+  },
+
+  async 'the image starts with the same flags as npm start'() {
+    const dockerfile = join(SIDECAR, 'Dockerfile')
+    if (!existsSync(dockerfile)) return null // running inside the image
+    const cmd = JSON.parse(/^CMD (\[.*\])$/m.exec(await readFile(dockerfile, 'utf8'))[1])
+    const image = cmd.slice(1, -1).map((flag) => flag.replace('=/app/', '=./').replace(/=\/app$/, '=.'))
+    const local = await productionFlags()
+    return JSON.stringify(image) === JSON.stringify(local) ? null : `${image.join(' ')} != ${local.join(' ')}`
   },
 }
 
@@ -311,6 +490,16 @@ for (const [name, probe] of Object.entries(exemptions)) {
     console.log(`FAIL  exempt  ${name}: ${problem}`)
   } else {
     console.log(`PASS  exempt  ${name}`)
+  }
+}
+
+for (const [name, probe] of Object.entries(isolation)) {
+  const problem = await probe(port).catch((e) => e.message)
+  if (problem) {
+    failed++
+    console.log(`FAIL  isolate ${name}: ${problem}`)
+  } else {
+    console.log(`PASS  isolate ${name}`)
   }
 }
 

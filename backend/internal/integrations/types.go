@@ -154,6 +154,7 @@ type ListItem struct {
 type IntegrationConfig struct {
 	Lifetime       int `db:"token_lifetime_seconds" json:"-"`
 	server         bool
+	storedRefresh  string     // refresh_token as it is in the row, possibly encrypted
 	UserID         int        `db:"user_id" json:"-"`
 	Provider       string     `db:"provider" json:"provider"`
 	APIKey         string     `db:"api_key" json:"-"`

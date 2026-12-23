@@ -1,16 +1,17 @@
 name: CI
 
+# A push to main runs these jobs through image.yml, which publishes only when they pass.
 on:
-  push:
-    paths-ignore: ['**.md', 'docs/**', '.github/dependabot.yml']
-    branches: [main]
+  workflow_call:
   pull_request:
     paths-ignore: ['**.md', 'docs/**', '.github/dependabot.yml']
   workflow_dispatch:
 
-# A new push to the same branch supersedes the previous run.
+# A new push to the same branch supersedes the previous run. In a called workflow
+# github.workflow is the caller's name, so the prefix keeps this group apart from the
+# caller's own: sharing one would cancel or deadlock the run that is waiting for us.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

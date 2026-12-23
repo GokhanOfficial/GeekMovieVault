@@ -19,6 +19,9 @@ services:
       # Signs playback links and stream URLs; not related to sign-in
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (e.g. openssl rand -base64 48)}
 
+      # Encrypts the stored Trakt/SIMKL/MDBList credentials (docs/deployment.md)
+      INTEGRATIONS_ENC_KEY: ${INTEGRATIONS_ENC_KEY:-}
+
       # Sign-in: the bundled Ory Kratos (profile "standalone") or a central one
       KRATOS_PUBLIC_URL: ${KRATOS_PUBLIC_URL:-/_auth}
       KRATOS_INTERNAL_URL: ${KRATOS_INTERNAL_URL:-http://kratos:4433}

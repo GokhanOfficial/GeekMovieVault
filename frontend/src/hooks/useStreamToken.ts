@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getStreamToken } from '../api/auth'
+import { getStreamToken, type ShareTarget } from '../api/auth'
 import { useT } from '../i18n'
 
 /**
@@ -17,11 +17,11 @@ import { useT } from '../i18n'
  */
 export interface StreamTokenController {
   /**
-   * Resolves with a usable token, rejecting when the request failed. Concurrent
-   * calls share one request, so a double click cannot mint two tokens or
-   * abandon the first response.
+   * Resolves with a token for `target`, rejecting when the request failed.
+   * Concurrent calls for one target share a request, so a double click cannot
+   * mint two tokens or abandon the first response.
    */
-  getToken: () => Promise<string>
+  getToken: (target: ShareTarget) => Promise<string>
   /** True while a request started from a click is in flight. */
   pending: boolean
   /** Non-empty after a failed request; cleared by the next attempt. */
@@ -30,35 +30,38 @@ export interface StreamTokenController {
 
 /**
  * The token is fetched on the first click, not at mount, and then reused for
- * the rest of the page visit: a season of twelve episodes is one request, not
- * twelve, and nothing is requested for a page that is only browsed.
+ * that film or episode for the rest of the page visit. It is never reused for
+ * another one: the server refuses a token outside the title it was made for.
  */
 export function useStreamToken(): StreamTokenController {
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const t = useT()
   const controllerRef = useRef<AbortController | null>(null)
-  const inFlightRef = useRef<Promise<string> | null>(null)
-  const tokenRef = useRef<string | null>(null)
+  const inFlightRef = useRef<{ key: string; request: Promise<string> } | null>(null)
+  const tokensRef = useRef(new Map<string, string>())
 
   // Leaving the page cancels a token request that is still open.
   useEffect(() => () => controllerRef.current?.abort(), [])
 
-  const getToken = useCallback((): Promise<string> => {
-    const cached = tokenRef.current
+  const getToken = useCallback((target: ShareTarget): Promise<string> => {
+    const key = [target.mediaId, target.type, target.season, target.episode].join('|')
+    const cached = tokensRef.current.get(key)
     if (cached) return Promise.resolve(cached)
 
     const running = inFlightRef.current
-    if (running) return running
+    if (running?.key === key) return running.request
+    // Another episode was asked for meanwhile; the newest click wins.
+    controllerRef.current?.abort()
 
     setFailed(false)
     setPending(true)
     const controller = new AbortController()
     controllerRef.current = controller
 
-    const request = getStreamToken(controller.signal)
+    const request = getStreamToken(target, controller.signal)
       .then((res) => {
-        tokenRef.current = res.data.token
+        tokensRef.current.set(key, res.data.token)
         return res.data.token
       })
       .catch((err: unknown) => {
@@ -78,7 +81,7 @@ export function useStreamToken(): StreamTokenController {
         }
       })
 
-    inFlightRef.current = request
+    inFlightRef.current = { key, request }
     // A cached rejection is always re-observed by a caller that awaited it, but
     // an unhandled one would still be reported if the component unmounted
     // between the click and the response.

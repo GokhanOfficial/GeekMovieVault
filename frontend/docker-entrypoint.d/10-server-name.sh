@@ -73,6 +73,7 @@ cat > "$GUARD" <<'EOF'
 server {
     listen 80 default_server;
     server_name _;
+    access_log /var/log/nginx/access.log no_query;
     return 444;
 }
 EOF

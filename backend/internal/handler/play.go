@@ -68,12 +68,12 @@ const (
 
 // Play serves GET /api/stream/play.
 func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
-	user := middleware.RequireUser(w, r)
+	user, scope := middleware.RequireViewer(w, r)
 	if user == nil {
 		return
 	}
 
-	mediaID, candidate, ok := h.resolvePlayTarget(w, r)
+	mediaID, candidate, ok := h.resolvePlayTarget(w, r, scope)
 	if !ok {
 		return
 	}
@@ -147,15 +147,16 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 // drift the first time one of them learned a new failure (it already has: the
 // 409 source_stale branch), and the drift would be a security hole in the route
 // that handed out raw URLs.
-func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (catalog.ID, provider.Candidate, bool) {
+//
+// scope is the title a shared link was made for, nil for a signed-in user. Being here,
+// it is checked on every route that resolves a title.
+func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request, scope *auth.StreamScope) (catalog.ID, provider.Candidate, bool) {
 	if h.Providers == nil || h.Streamer == nil {
 		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 
-	q := r.URL.Query()
-
-	sourceID := strings.TrimSpace(q.Get("src"))
+	sourceID := strings.TrimSpace(r.URL.Query().Get("src"))
 	if !validSourceID(sourceID) {
 		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSourceId, "Geçersiz kaynak kimliği")
 		return catalog.ID{}, provider.Candidate{}, false
@@ -166,22 +167,12 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 	// re-signed per request, so playback re-resolves instead of replaying a cached
 	// URL — and re-resolving needs the media identity, which is why it travels here
 	// rather than being looked up from the id.
-	mediaID, ok := h.parseMediaID(w, q.Get("media"), q.Get("type"))
+	mediaID, season, episode, ok := h.parsePlayIdentity(w, r)
 	if !ok {
 		return catalog.ID{}, provider.Candidate{}, false
 	}
-	season := parseIntParam(r, "season", 0)
-	episode := parseIntParam(r, "episode", 0)
-	if season < 0 || episode < 0 {
-		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodePositiveEpisodeRequired, "season ve episode pozitif olmalıdır")
-		return catalog.ID{}, provider.Candidate{}, false
-	}
-	if (season > 0) != (episode > 0) {
-		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
-		return catalog.ID{}, provider.Candidate{}, false
-	}
-	if season > 0 && mediaID.Type == catalog.TypeMovie {
-		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
+	if scope != nil && *scope != (auth.StreamScope{MediaID: mediaID.String(), Season: season, Episode: episode}) {
+		middleware.WriteLinkForbidden(w)
 		return catalog.ID{}, provider.Candidate{}, false
 	}
 
@@ -245,6 +236,32 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 	return mediaID, candidate, true
 }
 
+// parsePlayIdentity reads which title, and which episode of it, a request names from
+// `media`, `type`, `season` and `episode`. It writes the error response itself.
+//
+// A stream token is minted and checked through this one function, so a link cannot be
+// valid for something other than what the play routes then resolve.
+func (h *Handler) parsePlayIdentity(w http.ResponseWriter, r *http.Request) (id catalog.ID, season, episode int, ok bool) {
+	q := r.URL.Query()
+	id, ok = h.parseMediaID(w, q.Get("media"), q.Get("type"))
+	if !ok {
+		return catalog.ID{}, 0, 0, false
+	}
+	season = parseIntParam(r, "season", 0)
+	episode = parseIntParam(r, "episode", 0)
+	switch {
+	case season < 0 || episode < 0:
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodePositiveEpisodeRequired, "season ve episode pozitif olmalıdır")
+	case (season > 0) != (episode > 0):
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
+	case season > 0 && id.Type == catalog.TypeMovie:
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
+	default:
+		return id, season, episode, true
+	}
+	return catalog.ID{}, 0, 0, false
+}
+
 // Direct serves GET /api/stream/direct — the resolved provider URL itself, handed
 // to the caller so a download manager can fetch it.
 //
@@ -277,12 +294,12 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request) (cat
 // expiring CDN URL and hand it to somebody else later. `no-store` says the same
 // thing to the caches that read headers.
 func (h *Handler) Direct(w http.ResponseWriter, r *http.Request) {
-	user := middleware.RequireUser(w, r)
+	user, scope := middleware.RequireViewer(w, r)
 	if user == nil {
 		return
 	}
 
-	mediaID, candidate, ok := h.resolvePlayTarget(w, r)
+	mediaID, candidate, ok := h.resolvePlayTarget(w, r, scope)
 	if !ok {
 		return
 	}

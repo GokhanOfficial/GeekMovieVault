@@ -30,6 +30,12 @@ type Config struct {
 	// fixed in internal/auth and deliberately not configurable.
 	JWTSecret string
 
+	// IntegrationsKey encrypts the tracker credentials in the database. It is not
+	// derived from JWTSecret because that one is meant to be rotated freely, and a
+	// lost key here costs every user their connected accounts. Empty stores them as
+	// plain text, as releases before it did.
+	IntegrationsKey string
+
 	// CORS
 	CORSOrigins string
 
@@ -146,7 +152,8 @@ func Load() *Config {
 		Port:    envInt("PORT", 8080),
 		DataDir: envStr("DATA_DIR", "./data"),
 
-		JWTSecret: envStr("JWT_SECRET", "change-me-in-production"),
+		JWTSecret:       envStr("JWT_SECRET", "change-me-in-production"),
+		IntegrationsKey: strings.TrimSpace(envStr("INTEGRATIONS_ENC_KEY", "")),
 
 		CORSOrigins: envStr("CORS_ORIGINS", ""),
 
@@ -399,6 +406,9 @@ func (c *Config) Validate() error {
 	if err := c.ValidateJWTSecret(); err != nil {
 		return err
 	}
+	if err := c.ValidateIntegrationsKey(); err != nil {
+		return err
+	}
 	if err := c.Kratos.Validate(); err != nil {
 		return err
 	}
@@ -520,27 +530,50 @@ const jwtSecretRemedy = "generate one with `openssl rand -base64 48`, set it as 
 
 // ValidateJWTSecret checks the key used for playback links and signed URLs.
 func (c *Config) ValidateJWTSecret() error {
-	secret := strings.TrimSpace(c.JWTSecret)
+	if problem := secretProblem(c.JWTSecret); problem != "" {
+		return fmt.Errorf("%w: JWT_SECRET %s; %s", ErrInsecureJWTSecret, problem, jwtSecretRemedy)
+	}
+	return nil
+}
+
+// ErrInsecureIntegrationsKey is returned by Validate when INTEGRATIONS_ENC_KEY is set
+// to something that does not protect anything.
+var ErrInsecureIntegrationsKey = errors.New("insecure INTEGRATIONS_ENC_KEY")
+
+// ValidateIntegrationsKey checks the key for stored tracker credentials. Unset is valid.
+func (c *Config) ValidateIntegrationsKey() error {
+	if c.IntegrationsKey == "" {
+		return nil
+	}
+	problem := secretProblem(c.IntegrationsKey)
+	if problem == "" && c.IntegrationsKey == strings.TrimSpace(c.JWTSecret) {
+		problem = "is the same as JWT_SECRET, so rotating one would lose the other"
+	}
+	if problem != "" {
+		return fmt.Errorf("%w: INTEGRATIONS_ENC_KEY %s; generate one with `openssl rand -base64 48`",
+			ErrInsecureIntegrationsKey, problem)
+	}
+	return nil
+}
+
+// secretProblem says why a configured secret must not be used, or "".
+func secretProblem(secret string) string {
+	secret = strings.TrimSpace(secret)
 	if secret == "" {
-		return fmt.Errorf("%w: JWT_SECRET is empty; %s", ErrInsecureJWTSecret, jwtSecretRemedy)
+		return "is empty"
 	}
 	normalized := normalizeSecret(secret)
 	for _, placeholder := range placeholderJWTSecrets {
 		if normalized == normalizeSecret(placeholder) {
 			// The published spelling, not the operator's own: it is the one value
 			// that is certainly safe to write to a log.
-			return fmt.Errorf("%w: JWT_SECRET is still the example placeholder %q; %s",
-				ErrInsecureJWTSecret, placeholder, jwtSecretRemedy)
+			return fmt.Sprintf("is still the example placeholder %q", placeholder)
 		}
 	}
 	if len(secret) < minJWTSecretLength {
-		return fmt.Errorf("%w: JWT_SECRET is %d characters, need at least %d; %s",
-			ErrInsecureJWTSecret, len(secret), minJWTSecretLength, jwtSecretRemedy)
+		return fmt.Sprintf("is %d characters, need at least %d", len(secret), minJWTSecretLength)
 	}
-	if reason := weakJWTSecretReason(secret); reason != "" {
-		return fmt.Errorf("%w: JWT_SECRET %s; %s", ErrInsecureJWTSecret, reason, jwtSecretRemedy)
-	}
-	return nil
+	return weakJWTSecretReason(secret)
 }
 
 // --- helpers ---

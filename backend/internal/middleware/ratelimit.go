@@ -357,8 +357,8 @@ func warnUntrustedProxy(lastWarn *atomic.Int64, r *http.Request) {
 		"reverse proxy can reach this port).", socketIP(r))
 }
 
-// UserOrClientKey buckets a signed-in request by its user and everything else by
-// the client key it wraps.
+// UserOrClientKey buckets a signed-in request by its user, a shared link by its owner
+// and everything else by the client key it wraps.
 //
 // An address is only as good as the proxy chain in front of the app. Behind a
 // layer-4 passthrough that opens its own connection to the next hop (an nginx
@@ -373,6 +373,9 @@ func UserOrClientKey(client func(*http.Request) string) func(*http.Request) stri
 	return func(r *http.Request) string {
 		if u := UserFromContext(r.Context()); u != nil {
 			return "user:" + strconv.Itoa(u.ID)
+		}
+		if link, ok := r.Context().Value(sharedLinkKey).(sharedLink); ok {
+			return "user:" + strconv.Itoa(link.user.ID)
 		}
 		return client(r)
 	}

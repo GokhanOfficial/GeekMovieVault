@@ -99,6 +99,9 @@ func Open(dbPath string) (*sqlx.DB, error) {
 
 // Migrate applies all pending SQL migrations in order.
 // Tracks applied migrations in a _migrations meta-table.
+//
+// A database that already holds data is copied first (see snapshotBefore), and without
+// that copy nothing is migrated.
 func Migrate(db *sqlx.DB) error {
 	// Ensure the migrations tracking table exists.
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS _migrations (
@@ -119,6 +122,7 @@ func Migrate(db *sqlx.DB) error {
 		return entries[i].Name() < entries[j].Name()
 	})
 
+	var pending []string
 	for _, entry := range entries {
 		name := entry.Name()
 
@@ -126,10 +130,17 @@ func Migrate(db *sqlx.DB) error {
 		if err := db.Get(&count, "SELECT COUNT(*) FROM _migrations WHERE name = ?", name); err != nil {
 			return fmt.Errorf("check migration %s: %w", name, err)
 		}
-		if count > 0 {
-			continue // already applied
+		if count == 0 {
+			pending = append(pending, name)
 		}
+	}
+	if len(pending) > 0 {
+		if err := snapshotBefore(db, pending[0]); err != nil {
+			return fmt.Errorf("snapshot the database before migration %s: %w", pending[0], err)
+		}
+	}
 
+	for _, name := range pending {
 		content, err := migrationFS.ReadFile("migrations/" + name)
 		if err != nil {
 			return fmt.Errorf("read migration %s: %w", name, err)

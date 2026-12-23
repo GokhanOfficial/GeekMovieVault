@@ -110,13 +110,21 @@ func (h *Handler) Session(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// StreamToken handles GET /api/auth/stream-token
+// StreamToken handles GET /api/auth/stream-token?media=…&type=…[&season=…&episode=…]
+//
+// The token opens that film or episode and nothing else; see resolvePlayTarget.
 func (h *Handler) StreamToken(w http.ResponseWriter, r *http.Request) {
 	user := middleware.RequireUser(w, r)
 	if user == nil {
 		return
 	}
-	token, err := auth.CreateStreamToken(user.Username, h.Config.JWTSecret, 24*time.Hour)
+	id, season, episode, ok := h.parsePlayIdentity(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	scope := auth.StreamScope{MediaID: id.String(), Season: season, Episode: episode}
+	token, err := auth.CreateStreamToken(user.Username, scope, h.Config.JWTSecret, 24*time.Hour)
 	if err != nil {
 		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeTokenCreationFailed, "Jeton oluşturulamadı")
 		return

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -30,10 +31,10 @@ func (s *Store) stored(ctx context.Context, userID int, provider string) (*Integ
 	if !ValidProvider(provider) {
 		return nil, ErrInvalidProvider
 	}
-	return storedIntegration(ctx, s.db, userID, provider)
+	return s.storedIntegration(ctx, s.db, userID, provider)
 }
 
-func storedIntegration(ctx context.Context, q sqlx.QueryerContext, userID int, provider string) (*IntegrationConfig, error) {
+func (s *Store) storedIntegration(ctx context.Context, q sqlx.QueryerContext, userID int, provider string) (*IntegrationConfig, error) {
 	var cfg IntegrationConfig
 	err := sqlx.GetContext(ctx, q, &cfg, `
 		SELECT user_id, provider, api_key, api_secret, access_token, refresh_token,
@@ -47,6 +48,9 @@ func storedIntegration(ctx context.Context, q sqlx.QueryerContext, userID int, p
 			return nil, nil
 		}
 		return nil, fmt.Errorf("get integration %s: %w", provider, err)
+	}
+	if err := s.openRow(&cfg); err != nil {
+		return nil, fmt.Errorf("get integration: %w", err)
 	}
 	return &cfg, nil
 }
@@ -70,6 +74,9 @@ func (s *Store) ListIntegrations(ctx context.Context, userID int) ([]Integration
 	}
 	byProvider := make(map[string]IntegrationConfig, len(rows))
 	for _, r := range rows {
+		if err := s.openRow(&r); err != nil {
+			return nil, fmt.Errorf("list integrations: %w", err)
+		}
 		s.resolve(&r)
 		byProvider[r.Provider] = r
 	}
@@ -103,6 +110,9 @@ func (s *Store) ListEnabledIntegrations(ctx context.Context, userID int) ([]Inte
 		return nil, fmt.Errorf("list enabled integrations: %w", err)
 	}
 	for i := range rows {
+		if err := s.openRow(&rows[i]); err != nil {
+			return nil, fmt.Errorf("list enabled integrations: %w", err)
+		}
 		s.resolve(&rows[i])
 	}
 	return rows, nil
@@ -131,6 +141,11 @@ func (s *Store) ListExpiringIntegrations(ctx context.Context, within time.Durati
 	now := s.now()
 	out := make([]IntegrationConfig, 0, len(rows))
 	for _, r := range rows {
+		if err := s.openRow(&r); err != nil {
+			// One damaged account must not stop the others from being refreshed.
+			slog.Warn("integration skipped", "user_id", r.UserID, "err", err)
+			continue
+		}
 		s.resolve(&r)
 		if r.APIKey != "" && r.TokenExpiresAt != nil && !r.TokenExpiresAt.After(now.Add(min(within, r.refreshWindow()))) {
 			out = append(out, r)
@@ -165,7 +180,7 @@ func (s *Store) save(ctx context.Context, userID int, provider string, input Int
 	if _, err = tx.ExecContext(ctx, "UPDATE user_integrations SET enabled=enabled WHERE 0"); err != nil {
 		return IntegrationStatus{}, err
 	}
-	existing, err := storedIntegration(ctx, tx, userID, provider)
+	existing, err := s.storedIntegration(ctx, tx, userID, provider)
 	if err != nil {
 		return IntegrationStatus{}, err
 	}
@@ -225,6 +240,10 @@ func (s *Store) save(ctx context.Context, userID int, provider string, input Int
 		enabledInt = 1
 	}
 
+	sealed, err := s.sealRow(cfg)
+	if err != nil {
+		return IntegrationStatus{}, err
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO user_integrations (
 			user_id, provider, api_key, api_secret, access_token, refresh_token,
@@ -241,14 +260,14 @@ func (s *Store) save(ctx context.Context, userID int, provider string, input Int
 			enabled          = excluded.enabled,
 			last_error       = '',
 			updated_at       = CURRENT_TIMESTAMP`,
-		userID, provider, cfg.APIKey, cfg.APISecret, cfg.AccessToken, cfg.RefreshToken,
+		userID, provider, sealed.APIKey, sealed.APISecret, sealed.AccessToken, sealed.RefreshToken,
 		cfg.Lifetime, cfg.TokenExpiresAt, cfg.RedirectURI, cfg.Username, enabledInt,
 	)
 	if err != nil {
 		return IntegrationStatus{}, fmt.Errorf("save integration %s: %w", provider, err)
 	}
 
-	saved, err := storedIntegration(ctx, tx, userID, provider)
+	saved, err := s.storedIntegration(ctx, tx, userID, provider)
 	if err != nil {
 		return IntegrationStatus{}, err
 	}

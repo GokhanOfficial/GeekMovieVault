@@ -868,6 +868,7 @@ func TestOAuthTraktAutoRefreshConcurrencyAndBackgroundKeeper(t *testing.T) {
 	svc := NewService(db)
 	svc.Trakt.BaseURL = srv.URL
 	svc.refreshLocker = newTokenRefreshLocker()
+	svc.Store.SetEncryptionKey(testSecretsKey) // rotation compares the stored, encrypted value
 	ctx := context.Background()
 
 	// Seed an expiring token (5 minutes left, inside 15m proactive window).

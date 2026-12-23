@@ -147,12 +147,12 @@ func remuxURLExpired(expiry int64, now time.Time) bool {
 // preserving all audio tracks (DUAL) and built-in subtitles.
 // For direct MP4/MKV sources, it streams directly via Streamer.ProxyStream.
 func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
-	user := middleware.RequireUser(w, r)
+	user, scope := middleware.RequireViewer(w, r)
 	if user == nil {
 		return
 	}
 
-	mediaID, candidate, ok := h.resolvePlayTarget(w, r)
+	mediaID, candidate, ok := h.resolvePlayTarget(w, r, scope)
 	if !ok {
 		return
 	}
