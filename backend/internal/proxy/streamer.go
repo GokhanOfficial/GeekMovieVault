@@ -124,11 +124,9 @@ func NewStreamer(cfg *config.Config, db *sqlx.DB, opts ...StreamerOption) *Strea
 		// so multiplexing many streams over a single TCP connection removes a
 		// large share of handshake/TLS cost and idle-connection churn.
 		ForceAttemptHTTP2: true,
-		// TCP keep-alive prevents connection drops on idle streams.
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		// Refuses a host that resolves to a private address: the URL policy only sees
+		// the name. Both clients below use it.
+		DialContext: config.GuardedDial(nil),
 		// Disable compression — video content is already compressed.
 		DisableCompression: true,
 		// Allow more time for reading response bodies.
@@ -181,9 +179,7 @@ func NewStreamer(cfg *config.Config, db *sqlx.DB, opts ...StreamerOption) *Strea
 	// slot. It is a field rather than a package global so a test can point it at an
 	// httptest server: the policy refuses loopback, so no test can reach a local
 	// upstream through the real client.
-	fetchTransport := transport.Clone()
-	fetchTransport.DialContext = config.GuardedDial(nil)
-	s.fetchClient = &http.Client{Transport: fetchTransport, Timeout: 0}
+	s.fetchClient = &http.Client{Transport: transport.Clone(), Timeout: 0}
 	s.guardRedirects(s.fetchClient)
 
 	for _, opt := range opts {
@@ -904,6 +900,9 @@ func (s *Streamer) doWithRetry(req *http.Request) (*http.Response, error) {
 		// (internal/catalog/tmdb.go do, which returns on ctx.Err before retrying).
 		if ctxErr := req.Context().Err(); ctxErr != nil {
 			return nil, fmt.Errorf("upstream request cancelled: %w", ctxErr)
+		}
+		if errors.Is(err, config.ErrMediaURLNotAllowed) {
+			return nil, err // a refused address stays refused
 		}
 		lastErr = err
 	}

@@ -39,7 +39,10 @@ func newTestStreamer(t *testing.T, mutate func(*config.Config)) *Streamer {
 	if mutate != nil {
 		mutate(cfg)
 	}
-	return NewStreamer(cfg, nil)
+	s := NewStreamer(cfg, nil)
+	// The fixtures listen on loopback, which the production dialer refuses.
+	s.client.Transport.(*http.Transport).DialContext = (&net.Dialer{}).DialContext
+	return s
 }
 
 // --- DetectContentType ---
@@ -1480,4 +1483,45 @@ func TestFetchSampleTruncationPolicyAndFetchOnceFinalURL(t *testing.T) {
 			t.Errorf("got body=%q finalURL=%q", string(body), finalURL)
 		}
 	})
+}
+
+// A name that resolves to a private address passes the URL policy, which only sees the
+// name, so both clients have to refuse the connection itself.
+func TestNoClientConnectsToAPrivateAddress(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	var accepted atomic.Int32
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			conn.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	target := "https://localhost:" + port + "/segment.ts"
+
+	s := NewStreamer(testConfig(), nil)
+	if err := s.ValidateMediaURL(target); err != nil {
+		t.Skipf("the URL policy refuses the name already: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	if err := s.ProxyStream(rec, httptest.NewRequest(http.MethodGet, "/", nil), target, StreamOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status = %d, want 502", rec.Code)
+	}
+	if _, err := s.FetchOnce(t.Context(), target, nil, 1024); !errors.Is(err, config.ErrMediaURLNotAllowed) {
+		t.Errorf("FetchOnce error = %v, want the policy error", err)
+	}
+	if n := accepted.Load(); n != 0 {
+		t.Errorf("%d connections reached the private address", n)
+	}
 }
