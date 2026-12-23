@@ -131,6 +131,7 @@ func main() {
 	if err := sealIntegrations(h.Tracking.Store, cfg); err != nil {
 		failFastConfig(err)
 	}
+	manifestScheduler.AfterPush = h.ForgetReadySources
 	h.WarmHome()
 	outboxDone, syncDone := make(chan struct{}), make(chan struct{})
 	go func() { defer close(outboxDone); h.Tracking.RunOutbox(syncBase) }()

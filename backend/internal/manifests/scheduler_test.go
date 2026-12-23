@@ -38,8 +38,8 @@ type schedulerHarness struct {
 	// keeps a pass in flight.
 	block chan struct{}
 
-	// boot is the boot_id the fixture sidecar reports; "" for one that has none.
-	boot atomic.Value
+	health     atomic.Value // what the fixture sidecar answers on /healthz
+	allowLists atomic.Int32 // POST /registry/allow-hosts received
 }
 
 func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
@@ -65,8 +65,10 @@ func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
 
 			// An answer shaped like the sidecar's, reporting every provider in the body
 			// as loaded with a digest. A test that wants a failure edits it.
-			boot, _ := h.boot.Load().(string)
-			answer := registrySyncAnswer{BootID: boot}
+			answer := registrySyncAnswer{}
+			if health, ok := h.health.Load().(string); ok {
+				_ = json.Unmarshal([]byte(health), &answer)
+			}
 			for _, m := range body.Manifests {
 				for _, p := range m.Providers {
 					answer.Loaded = append(answer.Loaded, loadedProvider{
@@ -82,8 +84,12 @@ func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
 			return
 		}
 
-		if r.URL.Path == "/healthz" {
-			fmt.Fprintf(w, `{"ok":true,"boot_id":%q}`, h.boot.Load())
+		switch r.URL.Path {
+		case "/healthz":
+			fmt.Fprint(w, h.health.Load())
+			return
+		case "/registry/allow-hosts":
+			h.allowLists.Add(1)
 			return
 		}
 
@@ -640,29 +646,43 @@ func waitFor(t *testing.T, cond func() bool) {
 	t.Fatal("condition not met within 5 s")
 }
 
-// A restarted sidecar serves its snapshot without the host allow-list, so it needs the
-// registry again, once per process.
-func TestARestartedSidecarGetsTheRegistryAgain(t *testing.T) {
+// A restarted sidecar has its bundles and lacks only the host allow-list. A push would
+// download everything again, and during an outage replace the pool with less.
+func TestARestartedSidecarGetsOnlyTheAllowList(t *testing.T) {
 	h := newSchedulerHarness(t, time.Now())
-	h.boot.Store("first")
+	var afterPush int
+	h.sched.AfterPush = func() { afterPush++ }
+	check := func(what string, pushes, lists int) {
+		t.Helper()
+		h.sched.checkSidecar(t.Context())
+		if gotPushes, gotLists := h.pushCount(), int(h.allowLists.Load()); gotPushes != pushes || gotLists != lists {
+			t.Fatalf("%s: %d pushes and %d allow-lists so far, want %d and %d", what, gotPushes, gotLists, pushes, lists)
+		}
+	}
+
+	h.health.Store(`{"boot_id":"first","generation":1}`)
 	h.sched.pass(t.Context())
-	h.sched.checkSidecar(t.Context())
-	if got := h.pushCount(); got != 1 {
-		t.Fatalf("%d pushes while the sidecar kept running, want 1", got)
-	}
+	check("still running", 1, 0)
+	h.health.Store(`{"boot_id":"second","generation":1}`)
+	check("restarted", 1, 1)
+	check("known by now", 1, 1)
+	h.health.Store(`{"boot_id":"third","generation":null}`)
+	check("restarted without a snapshot", 2, 1)
 
-	h.boot.Store("second")
-	h.sched.checkSidecar(t.Context())
-	h.sched.checkSidecar(t.Context())
-	if got := h.pushCount(); got != 2 {
-		t.Errorf("%d pushes after one restart, want 2", got)
-	}
-
-	h.boot.Store("") // an older sidecar does not report an id
-	h.sched.checkSidecar(t.Context())
+	h.sched.pushMissed = true // an edit was made while it was down
+	h.health.Store(`{"boot_id":"third","generation":1}`)
+	check("missed a push", 3, 1)
+	h.health.Store(`{"ok":true}`)
+	check("older than boot_id", 3, 1)
 	h.srv.Close()
-	h.sched.checkSidecar(t.Context())
-	if got := h.pushCount(); got != 2 {
-		t.Errorf("%d pushes, want 2: no id and no sidecar are not a restart", got)
+	check("not running", 3, 1)
+	if afterPush != 3 {
+		t.Errorf("AfterPush ran %d times, want once per push", afterPush)
 	}
+
+	h.sched.pushRetryOverride = time.Millisecond
+	if _, err := h.sched.PushNow(t.Context()); err == nil || !h.sched.pushMissed {
+		t.Errorf("err=%v pushMissed=%v after a push into a closed port", err, h.sched.pushMissed)
+	}
+
 }

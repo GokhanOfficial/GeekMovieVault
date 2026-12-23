@@ -20,7 +20,7 @@ func testProbe(t *testing.T, h *Handler, stream bool, candidates ...provider.Can
 	t.Helper()
 	var ids []string
 	for _, c := range candidates {
-		h.ready.put(titleKey{tmdbID: 603, mediaType: "movie"}, provider.SourceID(c), c, time.Now().Add(time.Minute))
+		h.ready.put(h.ready.begin(), titleKey{tmdbID: 603, mediaType: "movie"}, provider.SourceID(c), c, time.Now().Add(time.Minute))
 		ids = append(ids, provider.SourceID(c))
 	}
 	body, _ := json.Marshal(probeRequest{Media: "tmdb:movie:603", Type: "movie", IDs: ids})

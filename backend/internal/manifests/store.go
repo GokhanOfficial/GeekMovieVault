@@ -648,6 +648,20 @@ func (s *Store) RecordParse(ctx context.Context, manifestID string, m Manifest) 
 	return nil
 }
 
+// DisabledProviderKeys returns the "<manifest>-<provider>" keys the operator switched off.
+func (s *Store) DisabledProviderKeys(ctx context.Context) (map[string]bool, error) {
+	var keys []string
+	if err := s.DB.SelectContext(ctx, &keys,
+		`SELECT manifest_id || '-' || provider_id FROM manifest_providers WHERE enabled = 0`); err != nil {
+		return nil, fmt.Errorf("manifests: disabled providers: %w", err)
+	}
+	disabled := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		disabled[key] = true
+	}
+	return disabled, nil
+}
+
 // ErrProviderNotFound is returned by SetProviderEnabled when the manifest does
 // not declare a provider with the given id.
 var ErrProviderNotFound = errors.New("provider not found")

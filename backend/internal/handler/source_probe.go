@@ -125,7 +125,7 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 			}
 			probeCtx, stop := context.WithTimeout(ctx, probeTimeout)
 			defer stop()
-			candidate, found := h.ready.get(titleKeyOf(req), sid, time.Now())
+			candidate, found, _ := h.ready.get(titleKeyOf(req), sid, time.Now())
 			if !found {
 				if !listed[sid] {
 					return

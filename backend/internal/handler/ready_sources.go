@@ -45,6 +45,7 @@ type readyKey struct {
 
 type readySource struct {
 	candidate provider.Candidate
+	failed    bool // its upstream refused it: resolve again, and not from a cache
 	until     time.Time
 }
 
@@ -61,14 +62,27 @@ type playStart struct {
 // The zero value is ready to use.
 type readySources struct {
 	mu      sync.Mutex
+	epoch   uint64 // raised by clear
 	sources map[readyKey]readySource
 	starts  map[playStart]time.Time // when the last request of a counted play came
 }
 
-func (r *readySources) put(title titleKey, sourceID string, c provider.Candidate, until time.Time) {
+// begin returns the epoch to pass to put. Read it before asking the providers.
+func (r *readySources) begin() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.epoch
+}
+
+// put stores an answer, unless clear was called since the question was asked: it may come
+// from a provider the operator has just disabled.
+func (r *readySources) put(epoch uint64, title titleKey, sourceID string, c provider.Candidate, until time.Time) {
 	c.Headers = maps.Clone(c.Headers)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if epoch != r.epoch {
+		return
+	}
 	if r.sources == nil {
 		r.sources = make(map[readyKey]readySource)
 	}
@@ -86,33 +100,46 @@ func (r *readySources) put(title titleKey, sourceID string, c provider.Candidate
 			delete(r.sources, key)
 		}
 	}
-	r.sources[readyKey{title, sourceID}] = readySource{c, until}
+	r.sources[readyKey{title, sourceID}] = readySource{candidate: c, until: until}
 }
 
-func (r *readySources) get(title titleKey, sourceID string, now time.Time) (provider.Candidate, bool) {
+// get returns a playable candidate. failed reports that the last one was refused.
+func (r *readySources) get(title titleKey, sourceID string, now time.Time) (c provider.Candidate, ok, failed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	source, ok := r.sources[readyKey{title, sourceID}]
-	if !ok || !now.Before(source.until) {
-		return provider.Candidate{}, false
+	source, found := r.sources[readyKey{title, sourceID}]
+	if !found || !now.Before(source.until) {
+		return provider.Candidate{}, false, false
+	}
+	if source.failed {
+		return provider.Candidate{}, false, true
 	}
 	source.candidate.Headers = maps.Clone(source.candidate.Headers)
-	return source.candidate, true
+	return source.candidate, true, false
 }
 
-// forget drops a candidate whose upstream failed, so that the next /play resolves it anew.
-func (r *readySources) forget(title titleKey, sourceID string) {
+// fail marks a candidate whose upstream refused it, so that the next /play gets a new link.
+func (r *readySources) fail(title titleKey, sourceID string, now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.sources, readyKey{title, sourceID})
+	key := readyKey{title, sourceID}
+	if _, ok := r.sources[key]; ok {
+		r.sources[key] = readySource{failed: true, until: now.Add(listedSourceTTL)}
+	}
 }
 
-// clear drops every candidate: a provider the operator just disabled must not play on.
+// clear drops every candidate, and those still being fetched.
 func (r *readySources) clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.epoch++
 	clear(r.sources)
 }
+
+// ForgetReadySources makes every play ask the current providers. It runs at a panel edit,
+// and again once the sidecar has the edit: until then it still answers for a provider the
+// operator has disabled.
+func (h *Handler) ForgetReadySources() { h.ready.clear() }
 
 // started reports whether a request begins a play that has not been counted yet.
 func (r *readySources) started(play playStart, now time.Time) bool {

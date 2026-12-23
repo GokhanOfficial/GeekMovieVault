@@ -240,6 +240,11 @@ func (h *Handler) enabledAddonCatalogs(ctx context.Context) addonRead {
 		return addonRead{failed: []string{"addon:manifests"}}
 	}
 
+	disabled, err := h.Manifests.DisabledProviderKeys(ctx)
+	if err != nil {
+		slog.Warn("addon shelves: list disabled providers", "err", err)
+	}
+
 	var out addonRead
 	// The fingerprint is built from the ENABLED manifests and their ENABLED
 	// catalogues and nothing else, so it names exactly the set a shelf can come
@@ -265,7 +270,9 @@ func (h *Handler) enabledAddonCatalogs(ctx context.Context) addonRead {
 
 		base, baseErr := manifests.BaseURL(entry.URL)
 		for _, row := range rows {
-			if !row.Enabled {
+			// A bundle catalogue answers through its owner, and every card of one that is
+			// switched off leads nowhere.
+			if !row.Enabled || disabled[addonCatalog{Row: row, ManifestID: entry.ID}.providerKey()] {
 				continue
 			}
 			print.WriteString("  ")

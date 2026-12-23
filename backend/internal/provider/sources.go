@@ -376,7 +376,7 @@ func (c *Client) Resolve(ctx context.Context, req StreamRequest, sourceID string
 	if strings.TrimSpace(sourceID) == "" {
 		return Candidate{}, ErrSourceGone
 	}
-	if cached, ok := c.cachedStreams(req, resolveMaxAge); ok {
+	if cached, ok := c.cachedStreams(req, resolveMaxAge); ok && !req.Fresh {
 		if found, err := resolveCandidate(cached.Candidates, sourceID); err != ErrSourceGone {
 			return found, err
 		}
@@ -393,6 +393,12 @@ func (c *Client) Resolve(ctx context.Context, req StreamRequest, sourceID string
 		}
 		if err := ctx.Err(); err != nil {
 			return Candidate{}, err
+		}
+		if req.Fresh { // the listing below may be the cached one that failed
+			if err != nil {
+				return Candidate{}, err
+			}
+			return Candidate{}, ErrSourceGone
 		}
 	}
 	result, err := c.streamsCached(ctx, req, resolveMaxAge)

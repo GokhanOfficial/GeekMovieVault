@@ -396,6 +396,7 @@ func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
 	defer run.cancel()
 
 	started := time.Now()
+	epoch := h.ready.begin()
 	succeeded := false
 	// final is the terminal event, held back until the answer is stored: a viewer who
 	// has read `done` may come straight back, and must find the cache already warm.
@@ -421,7 +422,7 @@ func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
 
 			if event.Candidate != nil {
 				// Playable at once, while the others are still being asked.
-				h.ready.put(titleKeyOf(req), provider.SourceID(*event.Candidate), *event.Candidate, time.Now().Add(listedSourceTTL))
+				h.ready.put(epoch, titleKeyOf(req), provider.SourceID(*event.Candidate), *event.Candidate, time.Now().Add(listedSourceTTL))
 			}
 		}
 		if event.T == "done" {

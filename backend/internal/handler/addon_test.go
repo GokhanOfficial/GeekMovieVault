@@ -1003,3 +1003,30 @@ func TestAHungAddonCostsOneRequestItsWait(t *testing.T) {
 		t.Errorf("%d fetches, want 1", got)
 	}
 }
+
+// The shelf of a bundle whose provider is switched off would keep its old cards for a day,
+// and none of them could play.
+func TestAShelfGoesWithItsDisabledProvider(t *testing.T) {
+	h, _, client, store := addonHandler(t)
+	if err := store.ReplaceProviders(t.Context(), "1", []manifests.ProviderRow{{ManifestID: "1", ProviderID: "imu", Name: "Imu", Filename: "imu.js"}}); err != nil {
+		t.Fatal(err)
+	}
+	setCatalogRow(t, store, "1", bundleRow("1", "top", "movie", "imu"))
+	client.answer("top", 0, nil, "Card")
+	if got := firstAddonTitle(t, h); got != "Card" {
+		t.Fatalf("shelf shows %q", got)
+	}
+	if err := store.SetProviderEnabled(t.Context(), "1", "imu", false); err != nil {
+		t.Fatal(err)
+	}
+	body := decodeMap(t, doGet(h.Home, "/api/media/home"))
+	if shelves, catalogs := body["addon_shelves"].([]any), body["addon_catalogs"].([]any); len(shelves)+len(catalogs) != 0 {
+		t.Errorf("shelves=%v catalogs=%v, want neither", shelves, catalogs)
+	}
+	if err := store.SetProviderEnabled(t.Context(), "1", "imu", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := firstAddonTitle(t, h); got != "Card" {
+		t.Errorf("shelf shows %q after the provider is back", got)
+	}
+}

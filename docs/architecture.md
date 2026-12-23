@@ -35,7 +35,7 @@ flowchart TB
 
 - Runs unprivileged (`10002:10002`) on Docker's internal network only (no published port), with no access to `geekmovie.db`, `JWT_SECRET`, session cookies, or OAuth tokens.
 - Runs under Node's Permission Model (`--permission`): it can read only its own directory, write only the registry and `config.json`, and start no child process, worker, native add-on or inspector. Extension bundles share the process with the SSRF guard, so any of these would let one leave it. The sidecar checks this at startup and refuses to run otherwise (`src/isolation.js`); bundles cannot load the sidecar's own modules either.
-- Starts from its last snapshot, or empty, until the Go API pushes the enabled manifests via `POST /registry/sync`. The API compares the sidecar's `boot_id` every minute and pushes again after a restart, because the snapshot does not hold the host allow-list: bundles can write to that directory.
+- Starts from its last snapshot, or empty, until the Go API pushes the enabled manifests via `POST /registry/sync`. The API compares the sidecar's `boot_id` every minute and sends a restarted one its host allow-list again; the snapshot does not hold the list because bundles can write to that directory.
 - Builds each sync into an immutable `/app/registry/gen-<n>` directory, pins bundle SHA-256 digests on first load, and swaps the in-memory registry pointer atomically.
 
 ### 4. `kratos` (optional, profile `standalone`)

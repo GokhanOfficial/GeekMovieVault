@@ -354,7 +354,7 @@ probes['downloads run in parallel, bounded, and keep the request order'] = async
   return failures === '1-p3: download failed,2-p3: download failed' ? null : `failed: ${failures}`
 }
 
-probes['the boot id is stable across syncs and differs between processes'] = async () => {
+probes['the boot id names the process, and a restarted one can get its allow-list back'] = async () => {
   const syncRoot = await mkdtemp(join(tmpdir(), 'gmv-boot-id-'))
   const [first, second] = [
     await serve({ registry: new Registry(), rootDir: syncRoot }),
@@ -364,6 +364,17 @@ probes['the boot id is stable across syncs and differs between processes'] = asy
     const before = (await first.call('GET', '/healthz')).boot_id
     const answer = await first.call('POST', '/registry/sync', { manifests: [] })
     if (!before || answer.boot_id !== before) return `sync answered boot_id ${answer.boot_id}, healthz ${before}`
+
+    // The list alone makes a LAN addon reachable again, without a new generation.
+    const manifests = [{ id: '7', base_url: base, enabled: true, has_http_streams: true, providers: [] }]
+    await first.call('POST', '/registry/sync', { manifests })
+    fixture.routes.set('/stream/movie/tt70.json', JSON.stringify({ streams: [{ url: 'https://cdn.example/v.mp4' }] }))
+    const play = async () => (await first.call('POST', '/streams', { id: '603', type: 'movie', imdb: 'tt70' })).streams.length
+    if ((await play()) !== 0) return 'a LAN addon was asked without the allow-list'
+    const { generation } = await first.call('GET', '/healthz')
+    const listed = await first.call('POST', '/registry/allow-hosts', { allow_hosts: ['127.0.0.1'] })
+    if (listed.boot_id !== before || (await play()) !== 1) return 'the allow-list alone did not reach the addon'
+    if ((await first.call('GET', '/healthz')).generation !== generation) return 'the allow-list built a new generation'
     return (await second.call('GET', '/healthz')).boot_id === before ? 'two apps share a boot id' : null
   } finally {
     await Promise.all([first.close(), second.close()])

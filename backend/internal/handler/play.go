@@ -82,7 +82,7 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 	w = cw
 	defer func() {
 		if cw.status == http.StatusBadGateway {
-			h.ready.forget(target.title, target.sourceID)
+			h.ready.fail(target.title, target.sourceID, time.Now())
 		}
 	}()
 
@@ -194,13 +194,15 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request, scop
 	defer cancel()
 
 	title := playTitleKey(mediaID, season, episode)
-	candidate, found := h.ready.get(title, sourceID, time.Now())
+	epoch := h.ready.begin()
+	candidate, found, failed := h.ready.get(title, sourceID, time.Now())
 	var err error
 	if !found {
 		// Use the listing's pool without reserving exploration slots.
 		streamReq := h.streamRequestFor(ctx, title.tmdbID, title.mediaType, season, episode, false)
+		streamReq.Fresh = failed
 		if candidate, err = h.Providers.Resolve(ctx, streamReq, sourceID); err == nil {
-			h.ready.put(title, sourceID, candidate, time.Now().Add(resolvedSourceTTL))
+			h.ready.put(epoch, title, sourceID, candidate, time.Now().Add(resolvedSourceTTL))
 		}
 	}
 	if err != nil {

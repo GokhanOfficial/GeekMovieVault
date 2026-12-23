@@ -249,12 +249,7 @@ function syncRequest(body) {
     throw new HttpError(400, 'bad_request', '"source" must be "panel"')
   }
   const source = 'panel'
-  const allowHosts = new Set(
-    (Array.isArray(body.allow_hosts) ? body.allow_hosts : [])
-      .filter((h) => typeof h === 'string')
-      .map((h) => h.trim().toLowerCase())
-      .filter(Boolean)
-  )
+  const allowHosts = hostSet(body.allow_hosts)
 
   if (!Array.isArray(body.manifests)) {
     throw new HttpError(400, 'bad_request', '"manifests" must be an array')
@@ -262,6 +257,15 @@ function syncRequest(body) {
   const manifests = body.manifests.filter((m) => m && typeof m === 'object' && !Array.isArray(m))
   const enabledCount = manifests.filter((m) => m.enabled !== false).length
   return { source, allowHosts, manifests, enabledCount }
+}
+
+function hostSet(list) {
+  return new Set(
+    (Array.isArray(list) ? list : [])
+      .filter((h) => typeof h === 'string')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean)
+  )
 }
 
 export function createApp({ registry, log = console, configPath, rootDir = REGISTRY_DIR, now = Date.now }) {
@@ -284,7 +288,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
 
   // Names this process. A restart serves the snapshot but has lost the host
   // allow-list, which is not kept on disk: bundles can write there, and one could
-  // grant itself a LAN host. The API compares this id and sends the registry again.
+  // grant itself a LAN host. The API compares this id and sends the list again.
   const bootId = randomUUID()
 
   // Addons whose /stream route answered 403/404/410: id -> when to ask again.
@@ -343,6 +347,14 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
    *
    * Answer shapes and the reasoning behind the swap rule are on syncRequest below.
    */
+  // Restores the allow-list after a restart. A whole sync would do it too, but it
+  // downloads every bundle again and would replace a complete snapshot with whatever
+  // a flaky bundle host still serves.
+  async function handleAllowHosts(req, res) {
+    activeAllowHosts = hostSet((await readJSONBody(req)).allow_hosts)
+    sendJSON(res, 200, { boot_id: bootId })
+  }
+
   async function handleSync(req, res) {
     if (syncing) {
       // Deliberately awaited, not rejected: the caller wants a registry to be
@@ -780,6 +792,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
       if (path === '/providers' && req.method === 'GET') return handleProviders(res)
       if (path === '/registry' && req.method === 'GET') return handleRegistry(res)
       if (path === '/registry/sync' && req.method === 'POST') return await handleSync(req, res)
+      if (path === '/registry/allow-hosts' && req.method === 'POST') return await handleAllowHosts(req, res)
       if (path === '/catalog' && req.method === 'POST') return await handleCatalog(req, res)
       if (path === '/live/streams' && req.method === 'POST') return await handleLiveStreams(req, res)
       if (path === '/streams' && req.method === 'POST') return await handleStreams(req, res)
@@ -788,7 +801,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
       // A known path with the wrong method is worth distinguishing from a typo:
       // it tells a caller their URL is right and their verb is not.
       const knownGet = new Set(['/healthz', '/providers', '/registry'])
-      const knownPost = new Set(['/catalog', '/live/streams', '/streams', '/streams/stream', '/registry/sync'])
+      const knownPost = new Set(['/catalog', '/live/streams', '/streams', '/streams/stream', '/registry/sync', '/registry/allow-hosts'])
       if (knownGet.has(path) || knownPost.has(path)) {
         res.setHeader('Allow', knownGet.has(path) ? 'GET' : 'POST')
         return sendError(res, 405, 'method_not_allowed')

@@ -108,8 +108,9 @@ This is the provider **catalogue** — what exists — not a health report. Use
 
 `boot_id` names the running process and is also in the `/registry/sync` answer. A
 restarted sidecar serves its snapshot without the host allow-list, so the API sends
-the registry again when the id changes. The list is not kept on disk because bundles
-can write there.
+the list to `POST /registry/allow-hosts` when the id changes, or the whole registry
+when `generation` is `null`. The list is not kept on disk because bundles can write
+there.
 
 ## `GET /registry` → 200
 
@@ -170,6 +171,16 @@ Answer:
   `MANIFEST_HOST_ALLOWLIST`. A host named here may be fetched over http and may
   resolve to a private address — that is what makes the operator's own LAN
   addon reachable — and it applies only for the duration of one download.
+
+---
+
+## `POST /registry/allow-hosts` → 200
+
+```json
+{"allow_hosts": ["192.168.1.10"]}
+```
+
+Replaces the allow-list and touches nothing else. Answers `{"boot_id": "…"}`.
 
 ---
 
