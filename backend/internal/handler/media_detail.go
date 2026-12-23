@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -26,11 +25,14 @@ import (
 // described the old panel's per-title source list, which no longer exists. They
 // are kept (rather than removed) so the frontend's MediaDetail type stays valid;
 // playback goes through /sources and /api/stream/play.
+//
+// No field here, at any depth, may carry a provider link or header.
+// TestMediaDetailFieldsAreReviewed holds the list of what may be sent.
 type MediaDetailOut struct {
 	catalog.Detail
-	Videos     []any `json:"videos"`
-	Downloads  []any `json:"downloads"`
-	IsFavorite bool  `json:"is_favorite"`
+	Videos     []struct{} `json:"videos"`
+	Downloads  []struct{} `json:"downloads"`
+	IsFavorite bool       `json:"is_favorite"`
 }
 
 // MediaDetail handles GET /api/media/media/{mediaID}
@@ -114,19 +116,12 @@ func (h *Handler) MediaDetail(w http.ResponseWriter, r *http.Request) {
 	// data later.
 	h.cacheMedia(ctx, detail.MediaItem)
 
-	// Strip every URL-bearing field before the payload reaches the browser.
-	//
-	// This is not redundant with the typed payload: the point of the scrub is that
-	// a field added to catalog.Detail (or to Person, or to Episode) in a later
-	// change cannot start shipping a provider link without someone deliberately
-	// allowing the key here. Playback must always go through /api/stream/*.
-	out := MediaDetailOut{
+	httputil.JSON(w, http.StatusOK, MediaDetailOut{
 		Detail:     detail,
-		Videos:     []any{},
-		Downloads:  []any{},
+		Videos:     []struct{}{},
+		Downloads:  []struct{}{},
 		IsFavorite: isFavorite,
-	}
-	httputil.JSON(w, http.StatusOK, scrubDetailPayload(out))
+	})
 }
 
 // --- Sources ---
@@ -355,144 +350,4 @@ func (h *Handler) streamRequestFor(ctx context.Context, tmdbID int, mediaType st
 	req.Exclude = excluded
 	req.DynamicOrder = true
 	return req
-}
-
-// --- Detail scrubbing ---
-
-// detailAllowedKeys is the positive allow-list of top-level detail fields.
-//
-// SECURITY: a field that is not listed here is dropped, so a link can only reach
-// the browser through an explicit, reviewable change to this list. It is applied
-// to the MARSHALLED payload rather than to a raw upstream map, because the payload
-// is now typed: this is the guard against a future field being added to
-// catalog.Detail (or to Person, or to Episode) and shipping something the provider
-// side owns.
-var detailAllowedKeys = map[string]bool{
-	"id":             true,
-	"title":          true,
-	"type":           true,
-	"year":           true,
-	"poster":         true,
-	"backdrop":       true,
-	"overview":       true,
-	"vote_average":   true,
-	"release_date":   true,
-	"original_title": true,
-	"genre_ids":      true,
-	"genres":         true,
-	"videos":         true,
-	"downloads":      true,
-	"seasons":        true,
-	"cast":           true,
-	"crew":           true,
-	"runtime":        true,
-	"tagline":        true,
-	"status":         true,
-	"is_favorite":    true,
-}
-
-// detailDeniedKeys is the recursive deny-list applied to every nested object.
-//
-// Video/CDN links must only ever leave the server through /api/stream/*; handing a
-// raw provider link to the browser both bypasses our access logs and leaks the
-// provider's catalogue structure. Keys are matched case-insensitively and with
-// separators stripped, so `embed_url`, `embedUrl` and `embedURL` are all caught.
-//
-// "key" is deliberately NOT here even though a stream key would be exactly the
-// kind of thing this list exists to hide. It is not a link-shaped name: a genre
-// chip carries {"key": "action", "label_tr": "Aksiyon"}, and dropping it left the
-// detail payload with genre labels that no filter could act on. A future nested
-// object with a real `key` belongs in the allow-list discussion instead — the
-// deny-list is for names that are always a URL.
-var detailDeniedKeys = map[string]bool{
-	"link":        true,
-	"links":       true,
-	"youtubelink": true,
-	"embed":       true,
-	"embedurl":    true,
-	"url":         true,
-	"homepage":    true,
-	"source":      true,
-	"src":         true,
-	"href":        true,
-	"iframe":      true,
-	"trailer":     true,
-	"videourl":    true,
-	"downloadurl": true,
-	"externalurl": true,
-	"stream":      true,
-	"file":        true,
-	"filepath":    true,
-	"headers":     true,
-}
-
-// scrubDetailPayload runs the two-layer guard over a detail payload and returns it
-// as a map, which is what the response body is built from.
-//
-// Two layers, on purpose:
-//  1. top-level positive allow-list — unknown fields never ship;
-//  2. recursive deny-list — no nested object (seasons, episodes, cast, crew, or any
-//     future structure) can smuggle a URL through.
-//
-// Marshalling to a map and back is the cost of keeping the guard independent of the
-// struct's shape; the detail endpoint is cached and not hot, and a guard that has to
-// be re-audited whenever a field is added is the failure this prevents.
-func scrubDetailPayload(v any) map[string]any {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		// Cannot happen for these types; a 500 would be worse than an empty page.
-		slog.Error("detail payload could not be marshalled", "err", err)
-		return map[string]any{}
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		slog.Error("detail payload could not be re-read", "err", err)
-		return map[string]any{}
-	}
-	scrubMap(out)
-	return out
-}
-
-func scrubMap(detail map[string]any) {
-	for k := range detail {
-		if !detailAllowedKeys[k] {
-			delete(detail, k)
-		}
-	}
-	scrubValue(detail)
-}
-
-func scrubValue(v any) {
-	switch val := v.(type) {
-	case map[string]any:
-		for k, inner := range val {
-			if isDeniedKey(k) {
-				delete(val, k)
-				continue
-			}
-			scrubValue(inner)
-		}
-	case []any:
-		for _, item := range val {
-			scrubValue(item)
-		}
-	}
-}
-
-func isDeniedKey(k string) bool {
-	return detailDeniedKeys[normalizeKey(k)]
-}
-
-// normalizeKey lowercases a key and drops separators so that url / URL / u_r_l /
-// url-style variants all collapse to the same comparison token.
-func normalizeKey(k string) string {
-	var b strings.Builder
-	b.Grow(len(k))
-	for _, r := range strings.ToLower(k) {
-		if r == '_' || r == '-' || r == ' ' {
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
 }
