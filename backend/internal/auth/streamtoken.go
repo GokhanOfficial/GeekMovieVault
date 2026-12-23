@@ -26,8 +26,17 @@ const (
 	streamKeyPurpose = "casdoor-session"
 )
 
+// StreamScope is the one title, or the one episode of it, that a stream token opens.
+// Season and Episode are zero for a film.
+type StreamScope struct {
+	MediaID string `json:"media_id,omitempty"`
+	Season  int    `json:"season,omitempty"`
+	Episode int    `json:"episode,omitempty"`
+}
+
 type streamClaims struct {
 	jwt.RegisteredClaims
+	StreamScope
 	Type string `json:"type,omitempty"`
 }
 
@@ -42,8 +51,8 @@ func streamKey(secret string) []byte {
 // It ends up in a ?token= query parameter, i.e. in a link the user pastes into
 // VLC or a chat app, and anything in a URL eventually leaks through history,
 // proxy logs and Referer headers. It is therefore accepted by the streaming
-// routes and nowhere else.
-func CreateStreamToken(username, secret string, dur time.Duration) (string, error) {
+// routes and nowhere else, and only for the title in scope.
+func CreateStreamToken(username string, scope StreamScope, secret string, dur time.Duration) (string, error) {
 	now := time.Now().UTC()
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, streamClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -51,17 +60,20 @@ func CreateStreamToken(username, secret string, dur time.Duration) (string, erro
 			ExpiresAt: jwt.NewNumericDate(now.Add(dur)),
 			IssuedAt:  jwt.NewNumericDate(now),
 		},
-		Type: streamTokenType,
+		StreamScope: scope,
+		Type:        streamTokenType,
 	}).SignedString(streamKey(secret))
 }
 
-// ParseStreamToken returns the username a valid stream token was issued to.
-func ParseStreamToken(token, secret string) (string, error) {
+// ParseStreamToken returns the username a valid stream token was issued to and what it
+// opens. A token without a title is refused: earlier releases issued those, and each
+// one opens the whole catalogue until it expires.
+func ParseStreamToken(token, secret string) (string, StreamScope, error) {
 	var claims streamClaims
 	_, err := jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return streamKey(secret), nil },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
-	if err != nil || claims.Type != streamTokenType || claims.Subject == "" {
-		return "", ErrInvalidToken
+	if err != nil || claims.Type != streamTokenType || claims.Subject == "" || claims.MediaID == "" {
+		return "", StreamScope{}, ErrInvalidToken
 	}
-	return claims.Subject, nil
+	return claims.Subject, claims.StreamScope, nil
 }

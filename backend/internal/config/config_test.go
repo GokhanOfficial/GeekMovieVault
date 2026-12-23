@@ -471,3 +471,23 @@ func TestManifestHostAllowlistIsASeparateEnvVariable(t *testing.T) {
 		t.Error("ValidateMediaURL accepted an address that is only in MANIFEST_HOST_ALLOWLIST")
 	}
 }
+
+func TestValidateIntegrationsKey(t *testing.T) {
+	const jwt = "kJ8vQ2mZ7xR4tB9nW1cL6pD3sF0gH5yA"
+	for key, want := range map[string]bool{
+		"":                                 true, // optional
+		"Vq3Zt8Lw5Xn1Rb6Km9Yc2Hd7Pf4Js0Ga": true,
+		"short":                            false,
+		"change-me-in-production":          false,
+		strings.Repeat("k", 40):            false,
+		jwt:                                false, // must not be the key that is rotated
+	} {
+		err := (&Config{JWTSecret: jwt, IntegrationsKey: key}).ValidateIntegrationsKey()
+		if (err == nil) != want || err != nil && !errors.Is(err, ErrInsecureIntegrationsKey) {
+			t.Errorf("ValidateIntegrationsKey(%q) = %v, want valid %v", key, err, want)
+		}
+		if err != nil && (strings.Contains(err.Error(), jwt) || key == "short" && strings.Contains(err.Error(), `"short"`)) {
+			t.Errorf("the error echoes the key: %v", err)
+		}
+	}
+}

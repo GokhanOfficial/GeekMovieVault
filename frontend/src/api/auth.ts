@@ -1,4 +1,5 @@
 import api from './client'
+import type { PlayTarget } from '../lib/stream'
 
 export interface User {
   id: number
@@ -24,9 +25,15 @@ export const getSession = (signal?: AbortSignal) => api.get<Session>('/auth/sess
 
 export const getMe = (signal?: AbortSignal) => api.get<User>('/auth/me', { signal })
 
+/** What a shared link opens: one film, or one episode. */
+export type ShareTarget = Pick<PlayTarget, 'mediaId' | 'type' | 'season' | 'episode'>
+
 /**
- * The stream token is requested when the user asks for a shareable link, not at
+ * The token opens only `target`, so the server needs the same identity as the playback URL.
+ *
+ * It is requested when the user asks for a shareable link, not at
  * mount: a page that is only browsed never needs one, and a token fetched on
  * mount can expire before the button is ever pressed.
  */
-export const getStreamToken = (signal?: AbortSignal) => api.get<{token: string}>('/auth/stream-token', { signal })
+export const getStreamToken = ({ mediaId, type, season, episode }: ShareTarget, signal?: AbortSignal) =>
+  api.get<{ token: string }>('/auth/stream-token', { params: { media: mediaId, type, season, episode }, signal })

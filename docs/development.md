@@ -22,8 +22,10 @@ CGO_ENABLED=1 go run ./cmd/server
 ```bash
 cd sidecar
 npm ci
-PROVIDER_PORT=8090 node src/server.js
+PROVIDER_PORT=8090 npm start
 ```
+
+`npm start` passes the Permission Model flags; the sidecar refuses to run without them.
 
 ### Frontend (`frontend/`)
 

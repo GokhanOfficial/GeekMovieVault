@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/database"
+	"geekmovievault/internal/integrations"
 	"geekmovievault/internal/manifests"
 )
 
@@ -114,5 +116,26 @@ func TestNewServerTimeouts(t *testing.T) {
 	}
 	if srv.MaxHeaderBytes < 4<<10 || srv.MaxHeaderBytes > 64<<10 {
 		t.Errorf("MaxHeaderBytes = %d, want within [4 KiB, 64 KiB]", srv.MaxHeaderBytes)
+	}
+}
+
+// TestSealIntegrationsStopsOnAForeignKey: starting with the wrong key would show every
+// connected account as broken and let users overwrite what the right key still opens.
+func TestSealIntegrationsStopsOnAForeignKey(t *testing.T) {
+	db := newAdminTestDB(t)
+	db.MustExec(`INSERT INTO users (id, username, password_hash) VALUES (1, 'alice', 'x');
+		INSERT INTO user_integrations (user_id, provider, api_key, access_token) VALUES (1, 'trakt', 'client', 'token')`)
+	start := func(key string) error {
+		store := integrations.NewStore(db)
+		store.SetEncryptionKey(key)
+		return sealIntegrations(store, &config.Config{IntegrationsKey: key})
+	}
+	for _, step := range []struct {
+		key string
+		ok  bool
+	}{{"", true}, {"first-key", true}, {"first-key", true}, {"second-key", false}, {"", false}} {
+		if err := start(step.key); (err == nil) != step.ok || err != nil && !errors.Is(err, integrations.ErrSecretsKey) {
+			t.Fatalf("start with key %q = %v, want success %v", step.key, err, step.ok)
+		}
 	}
 }

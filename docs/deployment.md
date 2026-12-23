@@ -56,6 +56,11 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
+Images are published only after all CI checks passed on `main`, and `latest` moves only when all three were built. To
+pin or roll back a release, replace `latest` with `sha-<commit>` on all three images. The monthly rebuild with fresh base
+packages reuses those tags; for an image that can never change use its digest (`…-app@sha256:…`), which every run of
+the *image* workflow lists in its summary.
+
 ## 3. Sign-in
 
 Sign-in is handled by Ory Kratos. Choose one in `.env`:
@@ -85,8 +90,47 @@ The application state lives in `./data/geekmovie.db` (SQLite WAL). To back up sa
 sqlite3 ./data/geekmovie.db ".backup './data/geekmovie-backup-$(date +%F).db'"
 ```
 
+### Snapshots before an upgrade
+
+When a new version brings database migrations, the server first writes a copy to
+`./data/snapshots/geekmovie-before-<migration>.db` and stops if it cannot. The three newest are kept. They need as much
+free space as the database, and they are no substitute for backups on another disk.
+
+To go back, stop the server, put the copy in place and start the previous image. Everything saved since the upgrade is
+lost:
+
+```bash
+docker compose stop app
+sudo rm -f ./data/geekmovie.db-wal ./data/geekmovie.db-shm
+sudo cp ./data/snapshots/geekmovie-before-<migration>.db ./data/geekmovie.db
+sudo chown 10001:10001 ./data/geekmovie.db
+docker compose up -d --no-build
+```
+
+### Other state
+
 The bundled Kratos keeps accounts and secrets in the `kratos_data` volume; back it up as well.
 
 Upgrading from the OIDC version needs a few extra steps: see [authentication.md](authentication.md#upgrading-from-the-oidc-version).
 
 Database migrations (`001`–`027`) run automatically at startup. Always allow the full 40-second stop grace period when restarting `app` so the WAL flushes cleanly.
+
+## 6. Integration credentials
+
+With `INTEGRATIONS_ENC_KEY` set, the users' Trakt, SIMKL and MDBList credentials are stored encrypted (AES-256-GCM).
+
+- **Turn it on**: generate a value with `openssl rand -base64 48`, put it in `.env` and run `docker compose up -d app`.
+  Credentials that are already stored are encrypted during that start. Backups and snapshots made earlier still hold them
+  as plain text; delete those you no longer need.
+- **Keep it**: it is not in the database, so back it up separately. `make jwt-secret` does not touch it.
+- **Lost or changed key**: the server refuses to start rather than overwrite credentials it cannot read. Restore the old
+  key, or discard the connections and let the users connect again:
+
+  ```bash
+  docker compose stop app
+  sudo sqlite3 ./data/geekmovie.db "DELETE FROM user_integrations;"
+  sudo chown 10001:10001 ./data/geekmovie.db*
+  docker compose up -d app
+  ```
+
+- **Older images** cannot read encrypted credentials. After a rollback, users have to connect again.

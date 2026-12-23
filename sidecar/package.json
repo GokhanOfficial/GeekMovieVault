@@ -5,10 +5,10 @@
   "type": "module",
   "description": "Isolated Node.js runtime for user-configured media extension bundles and Stremio HTTP addons.",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node --permission --allow-fs-read=. --allow-fs-write=./registry --allow-fs-write=./config.json* src/server.js"
   },
   "dependencies": {
     "cheerio": "1.2.0"

@@ -17,7 +17,7 @@ function parse(path: string): URL {
  *  2. `download: true` must *always* add `download=1`. Without that parameter
  *     the proxy streams inline, so a button labelled "İndir" played the file
  *     instead of saving it.
- *  3. `shareableUrl` must not invent a credential. A full-access stream token
+ *  3. `shareableUrl` must not invent a credential. A stream token
  *     pasted into a chat is a leak; a detail link is not. So the *default* (no
  *     token argument) must come out clean, and only an explicit token may end
  *     up in the query string.

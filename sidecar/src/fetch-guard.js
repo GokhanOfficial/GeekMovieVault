@@ -31,6 +31,9 @@
 //      reaches dns.lookup — the socket connects to it directly. That is the
 //      shortest path to 169.254.169.254 and the one an attacker would pick.
 //
+// These layers wrap THIS process. What stops a bundle from leaving it (child
+// processes, worker threads, native bindings) is in isolation.js.
+//
 // What is rejected:
 //   - any scheme other than http/https (file:, data: and friends are local
 //     reads, not network requests);
@@ -422,8 +425,9 @@ export function installFetchGuard() {
     return followRedirects(realFetch, input.url, mergedInit)
   }
 
+  const realLookup = dns.lookup
   installLookupGuard()
-  installSocketGuard()
+  installSocketGuard(realLookup)
 }
 
 /**
@@ -527,29 +531,19 @@ function checkAnswer(hostname, address, family, all) {
  * This is the layer that closes the IP-literal hole: `http.get({ host:
  * "169.254.169.254" })` never calls dns.lookup, so the lookup guard cannot see
  * it, and measured before this existed the request reached the address.
- *
- * A hostname connect is left to the lookup guard — it resolves through it and is
- * refused there — so this only inspects literal addresses.
  */
-function installSocketGuard() {
+function installSocketGuard(realLookup) {
   const realConnect = net.Socket.prototype.connect
 
-  // Both net.connect and net.createConnection (the same function in Node 24)
-  // are patched as well as the prototype, and this is not belt-and-braces.
-  // Measured: patching only the prototype left `http.request({host:
-  // "127.0.0.1"})` able to reach the listener. The call chain is
-  // http.Agent.createConnection -> net.connect -> normalizeArgs(args) ->
-  // socket.connect(normalized), and normalizeArgs returns an object whose
-  // `host` is already gone by the time the prototype method runs (the raw
-  // address has moved into the Socket instance), so the prototype hook sees
-  // `{}` and has nothing to check. The module-level call still receives the
-  // caller's own options object, with `host` intact.
+  // net.connect and net.createConnection (the same function in Node 24) are patched
+  // as well as the prototype, so a caller gets the refusal without a real socket
+  // having been set up first.
   const guarded = function guardedConnect(...args) {
-    return guardedConnectImpl(this, args, realConnect)
+    return guardedConnectImpl(this, args, realConnect, realLookup)
   }
   const guardedModuleConnect = function guardedCreateConnection(...args) {
     const socket = new net.Socket()
-    return guardedConnectImpl(socket, args, realConnect)
+    return guardedConnectImpl(socket, args, realConnect, realLookup)
   }
 
   net.Socket.prototype.connect = guarded
@@ -563,71 +557,71 @@ function installSocketGuard() {
  * guardedConnectImpl decides the fate of one connection attempt.
  *
  * A literal address is checked directly. A HOSTNAME is resolved here, by this
- * layer, rather than trusted to the lookup guard — and that is the decision this
- * function exists to record. Measured: `node:dns/promises` cannot be patched for
- * ESM at all. Its module namespace is a frozen Module exotic object (assignment
- * throws "Cannot assign to read only property 'lookup'"), and `dns.promises` is
- * a getter that returns a fresh CJS object each access, so patching what the
- * getter returned only ever patched a throwaway. A bundle importing
- * `node:dns/promises` would therefore resolve `localhost` to 127.0.0.1 with the
- * callback-form guard installed and nothing noticing.
+ * layer, rather than trusted to the lookup guard: `node:dns/promises` cannot be
+ * patched for ESM at all (its namespace is frozen, and `dns.promises` is a getter
+ * that returns a fresh object), while every TCP connection — http, https, tls, net —
+ * passes through connect. The callback-form dns.lookup guard is kept as well: it
+ * fails code that resolves explicitly earlier and with a clearer error.
  *
- * Resolving here closes that hole for every caller, because every TCP connection
- * — http, https, tls, net, and any future one — passes through connect. The
- * callback-form dns.lookup guard is kept as well: it fails the request earlier
- * and with a clearer error for code that resolves explicitly.
+ * What was checked is exactly what is connected to. The options are copied once, so
+ * a getter cannot answer differently the second time, and the name is resolved once,
+ * by a lookup that vets its own answer. Resolving twice instead was measured to be an
+ * escape: a caller's own `lookup` option, or a DNS name that changes its answer, passed
+ * the check as public and connected to loopback.
  */
-function guardedConnectImpl(socket, args, realConnect) {
-  const target = connectTarget(args)
-  const host = target && typeof target.host === 'string' ? target.host : ''
+function guardedConnectImpl(socket, args, realConnect, realLookup) {
+  const { options, callback } = connectOptions(args)
+  const connect = (extra) => realConnect.call(socket, { ...options, ...extra }, callback)
+
+  // A pipe or unix socket is not a network target.
+  if (options.path) return connect()
+
+  // No host means localhost to Node, so it is judged as that.
+  const host = options.host || 'localhost'
 
   // A manifest download running inside runWithConnectExemption. Checked first,
   // and only for the exact host that call approved: the exemption is a property
   // of one async context, so it is gone the moment that download returns, and it
   // says nothing about any other host — including one a bundle tries to reach
   // while the download is in flight.
-  if (connectExempt(host)) {
-    return realConnect.apply(socket, args)
-  }
+  if (typeof host !== 'string' || connectExempt(host)) return connect()
 
-  if (net.isIP(stripBrackets(host))) {
-    const literal = stripBrackets(host)
+  const literal = stripBrackets(host)
+  if (net.isIP(literal)) {
     if (!isPublicAddress(literal, net.isIP(literal))) {
       return refuseSocket(socket, new BlockedURLError(`${literal} is a non-public address`))
     }
-    return realConnect.apply(socket, args)
+    return connect()
   }
 
-  // No host at all (a pipe, an fd) or an empty host (Node treats that as
-  // localhost — which is exactly the case to refuse, so it is resolved, not
-  // skipped).
-  if (target === null) return realConnect.apply(socket, args)
+  // The caller's resolver is honoured, but only for public answers.
+  const resolve = typeof options.lookup === 'function' ? options.lookup : realLookup
+  return connect({ lookup: vettedLookup(resolve) })
+}
 
-  dns.lookup(host, { all: true }, (err, answers) => {
-    if (err) {
-      // A name that does not resolve is not an SSRF risk; it is a connection that
-      // would have failed anyway, and the real connect produces a clearer error
-      // than this layer could. But a BlockedURLError must NOT take this path: the
-      // callback-form guard above rejects a name whose answer is private, and
-      // treating that rejection as a benign lookup failure would let the connect
-      // proceed and defeat the guard entirely. Resolving through the cached
-      // resolver settles it either way.
-      resolveHost(host).then((addresses) => {
-        if (!checkAnswer(host, addresses, undefined, true)) {
-          refuseSocket(socket, new BlockedURLError(`${host} resolves to a non-public address`))
-          return
-        }
-        realConnect.apply(socket, args)
-      }, () => realConnect.apply(socket, args))
-      return
-    }
-    if (!checkAnswer(host, answers, undefined, true)) {
-      refuseSocket(socket, new BlockedURLError(`${host} resolves to a non-public address`))
-      return
-    }
-    realConnect.apply(socket, args)
-  })
-  return socket
+/**
+ * vettedLookup wraps a resolver so that the connection using it fails unless every
+ * answer is public: one private record is enough to send the connection there.
+ *
+ * It runs as the connection's own lookup rather than ahead of it. That keeps the
+ * socket in its "connecting" state, in which Node queues writes; resolving first left
+ * plain http.request() writing into a socket that did not exist yet.
+ */
+function vettedLookup(resolve) {
+  return (hostname, options, callback) => {
+    resolve(hostname, { ...options, all: true }, (err, address, family) => {
+      if (err) return callback(err)
+      const answers = (Array.isArray(address) ? address : [{ address, family }]).map((a) => {
+        const text = String(a?.address)
+        return { address: text, family: net.isIP(text) }
+      })
+      if (!answers.length || answers.some((a) => !a.family || !isPublicAddress(a.address, a.family))) {
+        return callback(new BlockedURLError(`${hostname} resolves to a non-public address`))
+      }
+      if (options.all) callback(null, answers)
+      else callback(null, answers[0].address, answers[0].family)
+    })
+  }
 }
 
 function stripBrackets(host) {
@@ -654,25 +648,22 @@ function refuseSocket(socket, error) {
 }
 
 /**
- * connectTarget normalises the three argument shapes net.Socket#connect accepts:
- * (port, host, cb), (port, cb), and (options, cb). Returns {host, port} or null
- * when the call carries no host (a pipe or an fd), which is not a network target.
+ * connectOptions reads the arguments of net.Socket#connect the way Node does:
+ * (options, cb), (path, cb), (port, host, cb), or the single [options, cb] array that
+ * net.connect passes on internally and that `net._normalizeArgs` hands to anyone.
+ *
+ * It must not be more lenient or stricter than Node: a form that Node understands and
+ * this does not is a connection nobody checked. A port may be a numeric string.
  */
-function connectTarget(args) {
-  const first = args[0]
-  if (first && typeof first === 'object') {
-    if (typeof first.path === 'string' && first.path) return null // unix socket
-    return { host: first.host, port: first.port }
+function connectOptions(args) {
+  if (Array.isArray(args[0])) {
+    const [options, callback] = args[0]
+    return { options: { ...options }, callback: callback || undefined }
   }
-  if (typeof first === 'number') {
-    const host = typeof args[1] === 'string' ? args[1] : undefined
-    return { host, port: first }
-  }
-  if (typeof first === 'string') {
-    // Legacy "host:port" form (net.connect("example.com:80")).
-    const idx = first.lastIndexOf(':')
-    if (idx === -1) return { host: first, port: undefined }
-    return { host: first.slice(0, idx), port: Number(first.slice(idx + 1)) }
-  }
-  return null
+  const [first, second] = args
+  const last = args.at(-1)
+  const callback = typeof last === 'function' ? last : undefined
+  if (first !== null && typeof first === 'object') return { options: { ...first }, callback }
+  if (typeof first === 'string' && !(Number(first) >= 0)) return { options: { path: first }, callback }
+  return { options: { port: first, host: typeof second === 'string' ? second : undefined }, callback }
 }

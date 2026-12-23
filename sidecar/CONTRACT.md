@@ -449,7 +449,7 @@ nobody left to write to.
 | `EARLY_STOP_RESULTS` | `8` | Distinct candidates that end the fan-out. |
 | `FANOUT_CONCURRENCY` | `4` | Providers in flight at once. |
 | `TMDB_API_KEY` | — | Written into `config.json` at startup; some bundles use it to resolve a TMDB id. Never logged, never in the image. |
-| `PROVIDERS_CONFIG_OVERRIDE` | — | Path to a config file to use instead of the generated `config.json`. Operator escape hatch for debugging a provider; the file is not written by the process. |
+| `PROVIDERS_CONFIG_OVERRIDE` | — | Path to a config file to use instead of the generated `config.json`. Operator escape hatch for debugging a provider; the file is not written by the process. It has to be inside the sidecar's own directory: the Permission Model lets the process read nothing else. |
 
 ## Provider bundles
 
@@ -527,6 +527,15 @@ internal hostnames are refused, and a hostname that *resolves* to a non-public
 address is refused too. This is the same policy as `config.ValidateMediaURL` on
 the Go side; the sidecar enforces it because it is the process that opens the
 sockets.
+
+A bundle runs in this process, so anything that opens a socket somewhere else would
+bypass that. The process therefore runs under Node's Permission Model (the flags are
+in `Dockerfile` and in `npm start`): no child processes, worker threads, native
+add-ons, WASI or inspector, reads limited to the sidecar's directory, writes limited
+to `registry/` and `config.json`. `src/isolation.js` refuses to start the server
+without it, and keeps bundles from importing the sidecar's own modules. The model has
+no network scope: UDP (`dgram`) is not covered, which is what an egress rule on the
+container is for. `guard-check.mjs` runs a hostile bundle against all of this.
 
 **One exemption, and its shape matters.** A manifest host named in the API's
 `MANIFEST_HOST_ALLOWLIST` and passed in `allow_hosts` on `/registry/sync` is

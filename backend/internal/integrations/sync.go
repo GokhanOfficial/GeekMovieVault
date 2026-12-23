@@ -122,8 +122,12 @@ func (s *Service) ensureToken(ctx context.Context, userID int, provider string, 
 	// even if the request was cancelled, without recreating a disconnected account.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	sealed, err := s.Store.sealRow(IntegrationConfig{UserID: userID, Provider: provider, AccessToken: tok.AccessToken, RefreshToken: newRefresh})
+	if err != nil {
+		return *cfg, err
+	}
 	res, err := s.Store.db.ExecContext(saveCtx, `UPDATE user_integrations SET access_token=?,refresh_token=?,token_expires_at=?,token_lifetime_seconds=?,last_error='',updated_at=CURRENT_TIMESTAMP
- WHERE user_id=? AND provider=? AND refresh_token=?`, tok.AccessToken, newRefresh, tok.ExpiresAt, tok.ExpiresIn, userID, provider, cfg.RefreshToken)
+ WHERE user_id=? AND provider=? AND refresh_token=?`, sealed.AccessToken, sealed.RefreshToken, tok.ExpiresAt, tok.ExpiresIn, userID, provider, cfg.storedRefresh)
 	if err != nil {
 		return *cfg, err
 	}

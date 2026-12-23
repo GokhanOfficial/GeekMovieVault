@@ -25,7 +25,15 @@ const (
 	UserContextKey contextKey = "user"
 	// authErrorKey carries why StreamOptional could not identify the caller.
 	authErrorKey contextKey = "auth_error"
+	// sharedLinkKey carries the sharedLink of a request that came with a stream token.
+	sharedLinkKey contextKey = "shared_link"
 )
+
+// sharedLink is the account that shared a playback link, and the title it opens.
+type sharedLink struct {
+	user  *models.User
+	scope *auth.StreamScope
+}
 
 // Session is a signed-in browser. User.IsAdmin is the live decision, never the
 // users.is_admin column.
@@ -135,18 +143,22 @@ func (a *AuthMiddleware) require(next http.Handler, admin bool) http.Handler {
 //
 // It is the ONLY middleware that accepts the token: a credential in a URL is
 // logged by every proxy in the path, so it must never open the rest of the API.
+// The token's owner is kept apart from a signed-in user: only a handler that calls
+// RequireViewer, and so receives the token's scope, ever sees them.
+//
 // An unidentified caller is passed on, since signed segment URLs authenticate
-// themselves; handlers that need a user call RequireUser.
+// themselves; handlers that need a user call RequireUser or RequireViewer.
 func (a *AuthMiddleware) StreamOptional(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := a.Session(r)
+		var scope *auth.StreamScope
 		if err != nil {
-			shared, tokenErr := a.streamTokenSession(r)
+			shared, sharedScope, tokenErr := a.streamTokenSession(r)
 			switch {
 			case tokenErr != nil:
 				err = tokenErr
 			case shared != nil:
-				session, err = shared, nil
+				session, scope, err = shared, sharedScope, nil
 			}
 		}
 		ctx := r.Context()
@@ -156,6 +168,8 @@ func (a *AuthMiddleware) StreamOptional(next http.Handler) http.Handler {
 		case !session.Approved:
 			httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeApprovalRequired, "Yönetici onayı gerekiyor")
 			return
+		case scope != nil:
+			ctx = context.WithValue(ctx, sharedLinkKey, sharedLink{session.User, scope})
 		default:
 			ctx = context.WithValue(ctx, UserContextKey, session.User)
 		}
@@ -164,11 +178,11 @@ func (a *AuthMiddleware) StreamOptional(next http.Handler) http.Handler {
 }
 
 // streamTokenSession resolves the request's stream token; no valid token, or one
-// whose account is gone, is (nil, nil).
-func (a *AuthMiddleware) streamTokenSession(r *http.Request) (*Session, error) {
-	username, err := auth.ParseStreamToken(streamToken(r), a.cfg.JWTSecret)
+// whose account is gone, is (nil, nil, nil).
+func (a *AuthMiddleware) streamTokenSession(r *http.Request) (*Session, *auth.StreamScope, error) {
+	username, scope, err := auth.ParseStreamToken(streamToken(r), a.cfg.JWTSecret)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var row struct {
 		models.User
@@ -177,13 +191,13 @@ func (a *AuthMiddleware) streamTokenSession(r *http.Request) (*Session, error) {
 	err = a.db.GetContext(r.Context(), &row, `SELECT users.*, COALESCE(k.approved, 0) AS approved
 		FROM users LEFT JOIN kratos_identities k ON k.user_id = users.id WHERE users.username = ?`, username)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	row.IsAdmin = false // a shared link never carries admin rights
-	return &Session{User: &row.User, Approved: row.Approved}, nil
+	return &Session{User: &row.User, Approved: row.Approved}, &scope, nil
 }
 
 func streamToken(r *http.Request) string {
@@ -199,11 +213,25 @@ func UserFromContext(ctx context.Context) *models.User {
 	return user
 }
 
-// RequireUser returns the caller StreamOptional identified, or answers for the
-// handler and returns nil.
+// RequireViewer returns the signed-in user, or the owner of the shared link the
+// request carries. A non-nil scope means the latter: the handler must refuse anything
+// but that title. With neither, it answers for the handler and returns a nil user.
+func RequireViewer(w http.ResponseWriter, r *http.Request) (*models.User, *auth.StreamScope) {
+	if link, ok := r.Context().Value(sharedLinkKey).(sharedLink); ok {
+		return link.user, link.scope
+	}
+	return RequireUser(w, r), nil
+}
+
+// RequireUser returns the signed-in user, or answers for the handler and returns nil.
+// A shared link is not enough.
 func RequireUser(w http.ResponseWriter, r *http.Request) *models.User {
 	if user := UserFromContext(r.Context()); user != nil {
 		return user
+	}
+	if _, ok := r.Context().Value(sharedLinkKey).(sharedLink); ok {
+		WriteLinkForbidden(w)
+		return nil
 	}
 	err, _ := r.Context().Value(authErrorKey).(error)
 	if err == nil {
@@ -211,4 +239,9 @@ func RequireUser(w http.ResponseWriter, r *http.Request) *models.User {
 	}
 	WriteAuthError(w, err)
 	return nil
+}
+
+// WriteLinkForbidden answers a shared link used for something it was not made for.
+func WriteLinkForbidden(w http.ResponseWriter) {
+	httputil.ErrorCode(w, http.StatusForbidden, httputil.CodeLinkForbidden, "Bu bağlantı yalnızca paylaşılan içeriği açar")
 }

@@ -18,6 +18,7 @@ flowchart TB
 ### 1. `frontend` (Nginx + React 18 SPA)
 
 - Serves static Vite assets with strict security headers (`frontend/nginx-security-headers.conf`) included in every `location` block.
+- Writes an access log without query strings and Referers, because playback links carry their credential in the query.
 - Proxies `/api/*` to `app:8080`, disabling buffering (`proxy_buffering off`) and gzip on `/sources/stream` so progressive NDJSON events reach the browser immediately.
 - With the bundled Kratos, proxies only its sign-in, sign-out and settings flows under `/_auth/`; with a central one it adds that origin to `connect-src` instead (`docker-entrypoint.d/20-kratos.sh`).
 - Enforces optional host guarding via `APP_SERVER_NAMES`.
@@ -33,6 +34,7 @@ flowchart TB
 ### 3. `provider` (Isolated Node 24 Sidecar)
 
 - Runs unprivileged (`10002:10002`) on Docker's internal network only (no published port), with no access to `geekmovie.db`, `JWT_SECRET`, session cookies, or OAuth tokens.
+- Runs under Node's Permission Model (`--permission`): it can read only its own directory, write only the registry and `config.json`, and start no child process, worker, native add-on or inspector. Extension bundles share the process with the SSRF guard, so any of these would let one leave it. The sidecar checks this at startup and refuses to run otherwise (`src/isolation.js`); bundles cannot load the sidecar's own modules either.
 - Starts with an empty registry until the Go API pushes enabled operator-configured manifests via `POST /registry/sync`.
 - Builds each sync into an immutable `/app/registry/gen-<n>` directory, pins bundle SHA-256 digests on first load, and swaps the in-memory registry pointer atomically.
 
@@ -61,6 +63,9 @@ Tracker updates, add-on matching and stream resolution remain independent of the
 | Threat | Mitigation |
 |---|---|
 | SSRF via manifest or stream URLs | Go `ValidateMediaURL` + redirect guards AND Node sidecar 3-layer guard (`fetch` redirect loop, `dns.lookup`, `net.Socket.connect`) blocking loopback, RFC1918, link-local, unique-local, CGNAT, and cloud metadata IPs. |
+| Extension code escaping the SSRF guard | Permission Model without child processes, workers, add-ons or WASI; the socket guard vets the address the connection really uses. The Permission Model has no network scope and UDP is not covered, so an egress rule for the container is a sensible second barrier. |
+| Leaked playback link | The token names one film or one episode; `/play`, `/direct` and `/download` refuse any other, every other route refuses the token. It lasts 24 hours and stays out of the logs. |
+| Stolen database file or backup | Tracker credentials are AES-256-GCM ciphertext under `INTEGRATIONS_ENC_KEY`, bound to their user, provider and column. |
 | Untrusted extension code tampering | SHA-256 hash pinning per bundle; unexpected hash changes refuse to load until explicitly approved in `/admin/manifests`. |
 | Extension compromise / memory leak | Separate container, UID (`10002`), memory/CPU/PID cgroups, zero secrets, and zero database access. |
 | Unauthorized admin mutations | Fail-closed gate on `metadata_public.role` or a verified `ADMIN_EMAILS` address, decided from the live Kratos session; `Origin`/`Sec-Fetch-Site` check on every cookie-authenticated mutation; self-revocation guard. |

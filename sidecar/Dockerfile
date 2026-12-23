@@ -49,4 +49,7 @@ EXPOSE 8090
 
 STOPSIGNAL SIGTERM
 
-CMD ["node", "src/server.js"]
+# The Permission Model denies extensions child processes, worker threads, native addons
+# and files outside /app; src/isolation.js refuses to start without it. Keep the flags in
+# step with "start" in package.json (guard-check.mjs compares them).
+CMD ["node", "--permission", "--allow-fs-read=/app", "--allow-fs-write=/app/registry", "--allow-fs-write=/app/config.json*", "src/server.js"]

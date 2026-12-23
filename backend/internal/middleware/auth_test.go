@@ -16,6 +16,7 @@ import (
 	"geekmovievault/internal/database"
 	"geekmovievault/internal/kratos"
 	"geekmovievault/internal/kratos/kratostest"
+	"geekmovievault/internal/models"
 )
 
 const authSecret = "middleware-test-secret-value-long-enough-0123456789"
@@ -145,7 +146,7 @@ func TestStreamToken(t *testing.T) {
 	signIn(db, fake, "root", true, "admin")
 	signIn(db, fake, "waiting", false, "")
 	mint := func(username, secret string, d time.Duration) string {
-		token, err := auth.CreateStreamToken(username, secret, d)
+		token, err := auth.CreateStreamToken(username, auth.StreamScope{MediaID: "tmdb:movie:603"}, secret, d)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,12 +156,21 @@ func TestStreamToken(t *testing.T) {
 	inQuery := func(token string) *http.Request {
 		return httptest.NewRequest("GET", "/api/stream/play?token="+token, nil)
 	}
+	viewer := func(r *http.Request) (user *models.User, scope *auth.StreamScope) {
+		m.StreamOptional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			user, scope = RequireViewer(w, r)
+		})).ServeHTTP(httptest.NewRecorder(), r)
+		return user, scope
+	}
 	inHeader := httptest.NewRequest("GET", "/api/stream/play", nil)
 	inHeader.Header.Set("Authorization", "bearer "+valid)
 
 	for _, r := range []*http.Request{inQuery(valid), inHeader} {
-		if rec, username, admin := serve(m.StreamOptional, r); rec.Code != 200 || username != "root" || admin {
-			t.Errorf("stream route: %d user %q admin %v, want root without admin rights", rec.Code, username, admin)
+		if rec, username, _ := serve(m.StreamOptional, r); rec.Code != 200 || username != "" {
+			t.Errorf("stream route: %d, %q looks signed in", rec.Code, username)
+		}
+		if user, scope := viewer(r); user == nil || user.Username != "root" || user.IsAdmin || scope == nil || scope.MediaID != "tmdb:movie:603" {
+			t.Errorf("viewer = %+v with scope %+v, want root without admin rights and the shared title", user, scope)
 		}
 		for _, wrap := range []func(http.Handler) http.Handler{m.Required, m.AdminRequired} {
 			if rec, _, _ := serve(wrap, r); rec.Code != 401 {
@@ -178,13 +188,40 @@ func TestStreamToken(t *testing.T) {
 		if rec, username, _ := serve(m.StreamOptional, inQuery(token)); rec.Code != 200 || username != "" {
 			t.Errorf("%s: %d user %q, want an anonymous pass", name, rec.Code, username)
 		}
+		if user, _ := viewer(inQuery(token)); user != nil {
+			t.Errorf("%s: accepted as %q", name, user.Username)
+		}
 	}
+
+	// The browser session wins, so opening a link does not limit a signed-in user.
+	signedIn := inQuery(valid)
+	kratostest.AddCookie(signedIn, "root")
+	if user, scope := viewer(signedIn); user == nil || scope != nil {
+		t.Errorf("signed in with a link: user %v, scope %+v, want no scope", user, scope)
+	}
+
+	// A handler that did not ask for the scope must not accept the link at all.
+	rec := httptest.NewRecorder()
+	m.StreamOptional(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if RequireUser(w, r) != nil {
+			t.Error("RequireUser accepted a shared link")
+		}
+	})).ServeHTTP(rec, inQuery(valid))
+	if rec.Code != 403 {
+		t.Errorf("RequireUser on a shared link = %d, want 403", rec.Code)
+	}
+	byUser := UserOrClientKey(func(*http.Request) string { return "address" })
+	m.StreamOptional(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if key := byUser(r); !strings.HasPrefix(key, "user:") {
+			t.Errorf("a shared link is limited by %q, want its owner", key)
+		}
+	})).ServeHTTP(httptest.NewRecorder(), inQuery(valid))
 
 	// A shared link and its signed segments keep working while Kratos is down.
 	fake.FailWith(http.StatusBadGateway)
 	withBoth := inQuery(valid)
 	kratostest.AddCookie(withBoth, "root")
-	if _, username, _ := serve(m.StreamOptional, withBoth); username != "root" {
+	if user, _ := viewer(withBoth); user == nil || user.Username != "root" {
 		t.Error("an outage broke a valid stream link")
 	}
 }

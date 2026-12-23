@@ -58,6 +58,7 @@ func (h *Handler) TrackingService() *integrations.Service {
 	svc.Store = &store
 	if c := h.Config; c != nil {
 		svc.Store.SetClients(integrations.ClientCredentials{ID: c.TraktClientID, Secret: c.TraktClientSecret}, integrations.ClientCredentials{ID: c.SimklClientID, Secret: c.SimklClientSecret})
+		svc.Store.SetEncryptionKey(c.IntegrationsKey)
 	}
 	svc.AfterPull = h.enqueueMetadataHydration
 	svc.SeriesChanged = func(_ context.Context, userID int, changed map[string]integrations.ListItem) {

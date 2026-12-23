@@ -21,6 +21,7 @@ import { pathToFileURL } from 'node:url'
 import { fetchAddonStreams } from './adapters.js'
 import { fanOutStreams } from './fanout.js'
 import { fanOutStreaming } from './fanout-stream.js'
+import { assertProcessIsolation } from './isolation.js'
 import { normaliseStreams, sanitise } from './normalize.js'
 import { loadInitialRegistry, REGISTRY_DIR } from './startup.js'
 import { buildRegistry, commitBuild } from './sync.js'
@@ -809,6 +810,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
 }
 
 async function main() {
+  assertProcessIsolation()
   // loadInitialRegistry resolves the config, installs the cheerio alias and the
   // fetch guard, and only then requires a bundle — in that order, always. The
   // bundles read the config at their own module-evaluation time, so writing it

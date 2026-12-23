@@ -12,6 +12,7 @@ import { loadBundle } from './bundle-loader.js'
 import { CONFIG_PATH, ensureProviderConfig } from './config-writer.js'
 import { installCheerioAlias } from './cheerio-alias.js'
 import { installFetchGuard } from './fetch-guard.js'
+import { sealOwnModules } from './isolation.js'
 import { Registry } from './registry.js'
 import { readSnapshot } from './sync.js'
 
@@ -27,7 +28,8 @@ export const REGISTRY_DIR = join(SIDECAR, 'registry')
  * 1. `ensureProviderConfig()` first, always: a bundle may read config.json at
  *    module-evaluation time.
  * 2. Expose TMDB_API_KEY on globalThis when set.
- * 3. Install the cheerio alias and the SSRF fetch guard before the first require.
+ * 3. Install the cheerio alias and the SSRF fetch guard, and close the sidecar's own
+ *    modules to bundles, before the first require.
  * 4. Restore the last committed panel snapshot if it loads a usable provider.
  * 5. Otherwise start with an empty panel registry and keep the process up so
  *    it can receive POST /registry/sync from the Go API.
@@ -44,6 +46,7 @@ export async function loadInitialRegistry({ rootDir = REGISTRY_DIR, log = consol
 
   installCheerioAlias()
   installFetchGuard()
+  sealOwnModules()
 
   const snapshot = await readSnapshot({ rootDir, log })
   if (snapshot) {

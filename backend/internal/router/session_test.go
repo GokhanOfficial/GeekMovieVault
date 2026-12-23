@@ -112,7 +112,7 @@ func TestSessionReadsAnythingButALiveSessionAsSignedOut(t *testing.T) {
 
 	// A stream token is a playback credential, never a session.
 	var minted struct{ Token string }
-	if err := json.Unmarshal(get(t, srv, "/api/auth/stream-token", valid).Body.Bytes(), &minted); err != nil || minted.Token == "" {
+	if err := json.Unmarshal(get(t, srv, "/api/auth/stream-token?media=tmdb:movie:603", valid).Body.Bytes(), &minted); err != nil || minted.Token == "" {
 		t.Fatalf("no stream token (%v)", err)
 	}
 	if user := sessionUser(t, get(t, srv, "/api/auth/session?token="+minted.Token, "")); user != nil {

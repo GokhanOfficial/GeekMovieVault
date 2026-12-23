@@ -18,7 +18,7 @@
 //
 // Content is exactly `{"api_keys":{"tmdb":"…"}}`, or `{}` when the key is empty.
 
-import { open, readFile, rename, unlink } from 'node:fs/promises'
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -75,16 +75,9 @@ export async function ensureProviderConfig({ env = process.env, log = console } 
   // same filesystem; a rename from /tmp into the project would be a copy on
   // many setups.
   const tmp = `${CONFIG_PATH}.${process.pid}.tmp`
-  const fh = await open(tmp, 'w')
-  try {
-    await fh.writeFile(body, 'utf8')
-    // Flush before rename: a rename is atomic with respect to readers of the
-    // directory entry, not with respect to the data blocks, so without fsync a
-    // crash can leave a correctly named, empty file.
-    await fh.sync()
-  } finally {
-    await fh.close()
-  }
+  // No fsync: the Permission Model disables it, and a crash that loses these blocks
+  // costs nothing because every start writes the file again before a bundle reads it.
+  await writeFile(tmp, body, 'utf8')
 
   try {
     await rename(tmp, CONFIG_PATH)
