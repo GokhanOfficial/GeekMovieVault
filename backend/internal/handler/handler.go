@@ -116,6 +116,7 @@ type Handler struct {
 	streamRunsMu sync.Mutex
 	streamRuns   map[string]*streamRun
 	probes       sourceProbeCache
+	ready        readySources
 
 	// mediaCacheWrites is the background writer for the persistent media cache.
 	// See cacheWriter.
