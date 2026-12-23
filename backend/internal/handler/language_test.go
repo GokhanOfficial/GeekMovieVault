@@ -68,15 +68,21 @@ func TestHomeAndSavedLanguages(t *testing.T) {
 		for range 2 {
 			rec := doGet(h.Home, "/api/media/home", viewing(lang))
 			var home struct {
-				Movies []catalog.MediaItem `json:"latest_movies"`
-				Genres []struct {
+				Shelves []Shelf `json:"shelves"`
+				Genres  []struct {
 					Key   string
 					Label string `json:"label_tr"`
 				} `json:"genres"`
 				Addons []AddonShelf `json:"addon_shelves"`
 			}
 			decode(t, rec, &home)
-			if len(home.Movies) != 1 || home.Movies[0].Title != lang || len(home.Addons) != 1 || len(home.Addons[0].Items) != 1 || home.Addons[0].Items[0].Title != lang {
+			var movies []catalog.MediaItem
+			for _, shelf := range home.Shelves {
+				if shelf.Key == "new_releases" {
+					movies = shelf.Items
+				}
+			}
+			if len(movies) != 1 || movies[0].Title != lang || len(home.Addons) != 1 || len(home.Addons[0].Items) != 1 || home.Addons[0].Items[0].Title != lang {
 				t.Errorf("%s home=%+v", lang, home)
 			}
 			if len(home.Genres) == 0 || home.Genres[len(home.Genres)-1].Label != lang {

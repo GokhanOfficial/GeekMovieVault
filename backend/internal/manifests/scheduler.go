@@ -91,6 +91,11 @@ const (
 	pushRetryBudget   = 90 * time.Second
 	pushRetryInterval = 3 * time.Second
 
+	// sidecarCheckInterval is how soon a restarted sidecar gets the registry again. It
+	// serves its snapshot meanwhile, but without the host allow-list.
+	sidecarCheckInterval = time.Minute
+	sidecarCheckTimeout  = 5 * time.Second
+
 	// maxPushResponseBytes caps the push's answer. The answer carries one entry per
 	// provider in the pool — 81 today — and each is a few hundred bytes; 4 MiB is
 	// twenty times the largest answer the contract permits and exists so a service
@@ -140,6 +145,10 @@ type Scheduler struct {
 	// passMu serializes pass() and PushNow() so a synchronous operator push and a
 	// background scheduler pass never overlap on the sidecar or RecordLoads.
 	passMu sync.Mutex
+
+	// sidecarBoot is the boot_id of the sidecar process that took the last push.
+	// Guarded by passMu.
+	sidecarBoot string
 }
 
 // SchedulerOption configures a Scheduler. The set is deliberately tiny: a clock,
@@ -291,6 +300,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 	s.pass(ctx)
 	ticker := time.NewTicker(schedulerInterval)
 	defer ticker.Stop()
+	sidecar := time.NewTicker(sidecarCheckInterval)
+	defer sidecar.Stop()
 
 	for {
 		select {
@@ -302,8 +313,50 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.pass(ctx)
 		case <-s.trigger:
 			s.pass(ctx)
+		case <-sidecar.C:
+			s.checkSidecar(ctx)
 		}
 	}
+}
+
+// checkSidecar pushes the registry again when a sidecar process is running that has not
+// taken a push yet. An unreachable sidecar is left for the next tick.
+func (s *Scheduler) checkSidecar(ctx context.Context) {
+	boot := s.sidecarBootID(ctx)
+	s.passMu.Lock()
+	known := s.sidecarBoot
+	s.passMu.Unlock()
+	if boot == "" || boot == known {
+		return
+	}
+	loads, err := s.PushNow(ctx)
+	if err != nil {
+		slog.Warn("manifest scheduler: the sidecar restarted, but the registry push failed", "err", err)
+		return
+	}
+	slog.Info("manifest scheduler: the sidecar restarted; pushed the registry again", "loads", loads)
+}
+
+// sidecarBootID asks the sidecar which process it is; "" when it does not say.
+func (s *Scheduler) sidecarBootID(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, sidecarCheckTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/healthz", nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var health struct {
+		BootID string `json:"boot_id"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, maxPushResponseBytes)).Decode(&health) != nil {
+		return ""
+	}
+	return health.BootID
 }
 
 // passStats is what one pass did, for the log line and for tests.
@@ -502,6 +555,7 @@ type registryCatalog struct {
 // RecordLoads has nothing to write and the panel keeps showing the previous
 // measurement — which is also true.
 type registrySyncAnswer struct {
+	BootID string           `json:"boot_id"`
 	Loaded []loadedProvider `json:"loaded"`
 	Failed []failedProvider `json:"failed"`
 }
@@ -728,6 +782,7 @@ func (s *Scheduler) push(ctx context.Context) ([]ProviderLoad, error) {
 		if err := json.Unmarshal(raw, &answer); err != nil {
 			return nil, fmt.Errorf("manifests: registry push: decode answer: %w", err)
 		}
+		s.sidecarBoot = answer.BootID
 		return answer.loads(), nil
 	}
 }

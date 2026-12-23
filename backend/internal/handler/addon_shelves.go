@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -25,6 +26,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"geekmovievault/internal/auth"
 	"geekmovievault/internal/catalog"
@@ -44,7 +47,19 @@ const (
 	// home payload is re-assembled per request from individually cached sections,
 	// while this holds whole upstream documents that change on the addon's own
 	// schedule. See addonShelvesCache.
-	addonShelfTTL = 10 * time.Minute
+	//
+	// Past it the old cards are still served while one fetch replaces them, up to
+	// addonShelfMaxStale: a viewer must not wait for somebody else's slow server.
+	addonShelfTTL      = 10 * time.Minute
+	addonShelfMaxStale = 24 * time.Hour
+
+	// addonFetchBudget bounds one catalogue fetch. It is longer than a request waits, so
+	// a slow addon misses one page and is there on the next.
+	addonFetchBudget = 20 * time.Second
+
+	// addonRetryPause is how long a catalogue that failed is left alone. Without it an
+	// addon that hangs costs every home request the whole addonShelvesBudget.
+	addonRetryPause = time.Minute
 
 	// addonShelfCards is how many cards one shelf renders. It is what the addon is
 	// asked for, so it also bounds the work; a catalogue that ignores `limit` may
@@ -112,7 +127,8 @@ type AddonCatalogOut struct {
 // addonShelfState is one catalogue's cached cards.
 type addonShelfState struct {
 	shelf     AddonShelf
-	fetchedAt time.Time
+	fetchedAt time.Time // zero until the catalogue has answered once
+	retryAt   time.Time // after a failure: when to ask again
 }
 
 // addonShelvesCache holds the cards of each addon shelf.
@@ -131,6 +147,8 @@ type addonShelvesCache struct {
 	// shelf whose catalogue was disabled must disappear on the NEXT REQUEST, not
 	// after a process restart.
 	fingerprint string
+	// flights joins requests that need the same catalogue at the same time.
+	flights singleflight.Group
 }
 
 // addonShelves returns the shelf cache, creating it on first use.
@@ -340,16 +358,12 @@ func (h *Handler) buildAddonShelves(ctx context.Context) (shelves []AddonShelf, 
 		featured = featured[:catalogsPerHomeShelf]
 	}
 
-	cache := h.addonShelves(ctx)
-	now := time.Now()
-
 	// The sub-budget is derived from the caller's context, so the home deadline
 	// still wins when it is the nearer of the two: an addon shelf can never extend
 	// homeBudget.
 	shelfCtx, cancel := context.WithTimeout(ctx, addonShelvesBudget)
 	defer cancel()
 
-	client := h.catalogClient()
 	results := make([]AddonShelf, len(featured))
 	ok := make([]bool, len(featured))
 
@@ -362,44 +376,19 @@ func (h *Handler) buildAddonShelves(ctx context.Context) (shelves []AddonShelf, 
 		go func() {
 			defer wg.Done()
 
-			if shelf, fresh := cache.get(read.fingerprint, target, now); fresh {
-				if len(shelf.Items) > 0 {
-					results[i] = truncateAddonShelf(shelf, addonShelfCards)
-					ok[i] = true
-				}
-				return
-			}
-
 			started := time.Now()
-			cards, err := client.Fetch(shelfCtx, manifests.CatalogQuery{
-				Catalog:     target.Row,
-				BaseURL:     target.Base,
-				Limit:       addonShelfCards,
-				ProviderKey: target.providerKey(),
-			})
-			dur := time.Since(started)
-
-			m.Lock()
-			calls++
-			ms += dur.Milliseconds()
-			m.Unlock()
-
-			if err != nil {
-				slog.Warn("addon shelf failed",
-					"catalog", target.Row.CatalogID, "manifest", target.ManifestID,
-					"err", err, "duration_ms", dur.Milliseconds())
+			shelf, waited, err := h.loadAddonShelf(shelfCtx, read.fingerprint, target, false)
+			if waited {
+				m.Lock()
+				calls++
+				ms += time.Since(started).Milliseconds()
+				m.Unlock()
+			}
+			// An empty shelf is dropped, exactly like a shelves[] row with no items.
+			if err != nil || len(shelf.Items) == 0 {
 				return
 			}
-			fullShelf := h.addonShelfFrom(target, cards, 100)
-			// Cached even when empty: "this catalogue has nothing right now" is an
-			// answer, and re-asking on every request is how a slow addon gets
-			// hammered. It is NOT added to the payload — an empty shelf is dropped,
-			// exactly like a shelves[] row with no items.
-			cache.put(read.fingerprint, target, fullShelf, now)
-			if len(fullShelf.Items) == 0 {
-				return
-			}
-			results[i] = truncateAddonShelf(fullShelf, addonShelfCards)
+			results[i] = truncateAddonShelf(shelf, addonShelfCards)
 			ok[i] = true
 		}()
 	}
@@ -413,6 +402,69 @@ func (h *Handler) buildAddonShelves(ctx context.Context) (shelves []AddonShelf, 
 		failed = append(failed, "addon:"+target.Row.CatalogID)
 	}
 	return shelves, catalogs, failed, calls, ms
+}
+
+var errAddonShelfPaused = errors.New("the catalogue failed a moment ago")
+
+// loadAddonShelf returns one catalogue's cards.
+//
+// Whatever is cached is returned at once, and refreshed behind the request when it is
+// past its TTL. Only a catalogue with nothing cached makes the caller wait, until ctx
+// ends; waited reports that. retry asks again even right after a failure, for a viewer
+// who opened this one catalogue.
+func (h *Handler) loadAddonShelf(ctx context.Context, fingerprint string, target addonCatalog, retry bool) (shelf AddonShelf, waited bool, err error) {
+	cache := h.addonShelves(ctx)
+	shelf, have, due := cache.lookup(fingerprint, target, time.Now())
+	if !due && (have || !retry) {
+		if !have {
+			return AddonShelf{}, false, errAddonShelfPaused
+		}
+		return shelf, false, nil
+	}
+
+	// Detached from the request: the answer serves the next viewers too.
+	base := h.SyncBase
+	if base == nil {
+		base = context.Background()
+	}
+	base = catalog.WithLanguage(base, catalog.LanguageOf(ctx))
+	flight := cache.flights.DoChan(fingerprint+"\x00"+target.cacheKey(), func() (any, error) {
+		fetchCtx, cancel := context.WithTimeout(base, addonFetchBudget)
+		defer cancel()
+		started := time.Now()
+		cards, err := h.catalogClient().Fetch(fetchCtx, manifests.CatalogQuery{
+			Catalog:     target.Row,
+			BaseURL:     target.Base,
+			Limit:       addonShelfCards,
+			ProviderKey: target.providerKey(),
+		})
+		if err != nil {
+			slog.Warn("addon shelf failed",
+				"catalog", target.Row.CatalogID, "manifest", target.ManifestID,
+				"err", err, "duration_ms", time.Since(started).Milliseconds())
+			cache.fail(fingerprint, target, time.Now())
+			return AddonShelf{}, err
+		}
+		full := h.addonShelfFrom(target, cards, 100)
+		// Cached even when empty: "this catalogue has nothing right now" is an
+		// answer, and re-asking on every request is how a slow addon gets hammered.
+		cache.put(fingerprint, target, full, time.Now())
+		return full, nil
+	})
+	if have {
+		return shelf, false, nil
+	}
+	select {
+	case res := <-flight:
+		return res.Val.(AddonShelf), true, res.Err
+	case <-ctx.Done():
+		// The next requests skip this row instead of waiting as long; the fetch goes on
+		// and clears the mark if it still answers. A viewer who left proves nothing.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			cache.fail(fingerprint, target, time.Now())
+		}
+		return AddonShelf{}, true, ctx.Err()
+	}
 }
 
 func truncateAddonShelf(shelf AddonShelf, limit int) AddonShelf {
@@ -455,26 +507,12 @@ func (h *Handler) AddonCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cache := h.addonShelves(r.Context())
-	now := time.Now()
-	fullShelf, fresh := cache.get(read.fingerprint, target, now)
-	if !fresh {
-		ctx, cancel := context.WithTimeout(r.Context(), addonShelvesBudget)
-		defer cancel()
-		cards, err := h.catalogClient().Fetch(ctx, manifests.CatalogQuery{
-			Catalog:     target.Row,
-			BaseURL:     target.Base,
-			Limit:       100,
-			ProviderKey: target.providerKey(),
-		})
-		if err != nil {
-			slog.Warn("addon catalog fetch failed",
-				"catalog", target.Row.CatalogID, "manifest", target.ManifestID, "err", err)
-			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogTimeout, "Katalog şu anda yanıt vermiyor")
-			return
-		}
-		fullShelf = h.addonShelfFrom(target, cards, 100)
-		cache.put(read.fingerprint, target, fullShelf, now)
+	loadCtx, cancelLoad := context.WithTimeout(r.Context(), addonShelvesBudget)
+	defer cancelLoad()
+	fullShelf, _, err := h.loadAddonShelf(loadCtx, read.fingerprint, target, true)
+	if err != nil {
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeCatalogTimeout, "Katalog şu anda yanıt vermiyor")
+		return
 	}
 
 	total := len(fullShelf.Items)
@@ -616,23 +654,27 @@ func addonShelfTypeLabel(t string) string {
 
 // --- cache ---
 
-// get returns one catalogue's cached shelf and whether it is fresh.
+// lookup returns one catalogue's cached shelf. have means there is one to serve, fresh or
+// stale; due means it should be fetched now.
 //
 // A fingerprint change drops EVERY entry before the lookup, in one place, so no
 // caller can serve a row the operator disabled since.
-func (c *addonShelvesCache) get(fingerprint string, target addonCatalog, now time.Time) (AddonShelf, bool) {
+func (c *addonShelvesCache) lookup(fingerprint string, target addonCatalog, now time.Time) (shelf AddonShelf, have, due bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.fingerprint != fingerprint {
 		c.fingerprint = fingerprint
 		c.entries = make(map[string]*addonShelfState)
-		return AddonShelf{}, false
 	}
 	state, ok := c.entries[target.cacheKey()]
-	if !ok || !now.Before(state.fetchedAt.Add(addonShelfTTL)) {
-		return AddonShelf{}, false
+	if !ok {
+		return AddonShelf{}, false, true
 	}
-	return state.shelf, true
+	due = now.Sub(state.fetchedAt) >= addonShelfTTL && !now.Before(state.retryAt)
+	if state.fetchedAt.IsZero() || now.Sub(state.fetchedAt) >= addonShelfMaxStale {
+		return AddonShelf{}, false, due
+	}
+	return state.shelf, true, due
 }
 
 func (c *addonShelvesCache) put(fingerprint string, target addonCatalog, shelf AddonShelf, now time.Time) {
@@ -647,6 +689,24 @@ func (c *addonShelvesCache) put(fingerprint string, target addonCatalog, shelf A
 		c.entries = make(map[string]*addonShelfState)
 	}
 	c.entries[target.cacheKey()] = &addonShelfState{shelf: shelf, fetchedAt: now}
+}
+
+// fail keeps what is cached and holds back the next fetch for addonRetryPause.
+func (c *addonShelvesCache) fail(fingerprint string, target addonCatalog, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fingerprint != fingerprint {
+		return
+	}
+	if c.entries == nil {
+		c.entries = make(map[string]*addonShelfState)
+	}
+	state := c.entries[target.cacheKey()]
+	if state == nil {
+		state = &addonShelfState{}
+		c.entries[target.cacheKey()] = state
+	}
+	state.retryAt = now.Add(addonRetryPause)
 }
 
 // --- clients ---

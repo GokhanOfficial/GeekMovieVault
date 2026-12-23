@@ -37,6 +37,9 @@ type schedulerHarness struct {
 	// block, when set, holds every manifest fetch until it is closed. It is how a test
 	// keeps a pass in flight.
 	block chan struct{}
+
+	// boot is the boot_id the fixture sidecar reports; "" for one that has none.
+	boot atomic.Value
 }
 
 func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
@@ -62,7 +65,8 @@ func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
 
 			// An answer shaped like the sidecar's, reporting every provider in the body
 			// as loaded with a digest. A test that wants a failure edits it.
-			answer := registrySyncAnswer{}
+			boot, _ := h.boot.Load().(string)
+			answer := registrySyncAnswer{BootID: boot}
 			for _, m := range body.Manifests {
 				for _, p := range m.Providers {
 					answer.Loaded = append(answer.Loaded, loadedProvider{
@@ -75,6 +79,11 @@ func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(answer)
+			return
+		}
+
+		if r.URL.Path == "/healthz" {
+			fmt.Fprintf(w, `{"ok":true,"boot_id":%q}`, h.boot.Load())
 			return
 		}
 
@@ -629,4 +638,31 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("condition not met within 5 s")
+}
+
+// A restarted sidecar serves its snapshot without the host allow-list, so it needs the
+// registry again, once per process.
+func TestARestartedSidecarGetsTheRegistryAgain(t *testing.T) {
+	h := newSchedulerHarness(t, time.Now())
+	h.boot.Store("first")
+	h.sched.pass(t.Context())
+	h.sched.checkSidecar(t.Context())
+	if got := h.pushCount(); got != 1 {
+		t.Fatalf("%d pushes while the sidecar kept running, want 1", got)
+	}
+
+	h.boot.Store("second")
+	h.sched.checkSidecar(t.Context())
+	h.sched.checkSidecar(t.Context())
+	if got := h.pushCount(); got != 2 {
+		t.Errorf("%d pushes after one restart, want 2", got)
+	}
+
+	h.boot.Store("") // an older sidecar does not report an id
+	h.sched.checkSidecar(t.Context())
+	h.srv.Close()
+	h.sched.checkSidecar(t.Context())
+	if got := h.pushCount(); got != 2 {
+		t.Errorf("%d pushes, want 2: no id and no sidecar are not a restart", got)
+	}
 }

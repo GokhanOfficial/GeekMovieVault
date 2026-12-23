@@ -405,8 +405,7 @@ func TestAddonBundleCardResolvesViaTMDBSearchFallback(t *testing.T) {
 // --- home shelves ---
 
 func TestHomeShelvesNeverFailTheRequest(t *testing.T) {
-	// An addon that fails costs its own row and nothing else: the nine legacy keys
-	// still ship, with their normal shape.
+	// An addon that fails costs its own row and nothing else: the TMDB shelves still ship.
 	h, _, client, store := addonHandler(t)
 	setCatalogRow(t, store, "1", bundleRow("1", "top", "movie", "imu"))
 	setCatalogRow(t, store, "1", bundleRow("1", "latest", "movie", "imu"))
@@ -416,10 +415,8 @@ func TestHomeShelvesNeverFailTheRequest(t *testing.T) {
 	statusIs(t, rec, http.StatusOK)
 	body := decodeMap(t, rec)
 
-	for _, key := range homeLegacyKeys {
-		if _, ok := body[key]; !ok {
-			t.Errorf("legacy key %q disappeared when an addon shelf failed", key)
-		}
+	if len(homeShelfItems(t, body, "new_releases")) == 0 {
+		t.Error("the TMDB shelves disappeared when an addon shelf failed")
 	}
 	if !stringsInList(body["meta"].(map[string]any)["failed_sections"], "addon:latest") {
 		t.Errorf("failed_sections = %v, want it to name addon:latest",
@@ -815,7 +812,7 @@ func TestAddonShelfWithNoCardsIsDroppedAndCached(t *testing.T) {
 func TestAddonShelvesCacheRefusesAWriteFromAnOlderGeneration(t *testing.T) {
 	// The interleaving the fingerprint guard in put() exists for, tested on the cache
 	// itself because the handler cannot be driven into it deterministically: a panel
-	// edit lands while a catalogue fetch is in flight, so get() has already advanced
+	// edit lands while a catalogue fetch is in flight, so lookup() has already advanced
 	// the generation by the time put() runs.
 	//
 	// Without the guard the row is stored under a key that does not include the
@@ -827,16 +824,16 @@ func TestAddonShelvesCacheRefusesAWriteFromAnOlderGeneration(t *testing.T) {
 	cache := &addonShelvesCache{entries: make(map[string]*addonShelfState)}
 
 	// A fetch starts under generation "old"…
-	if _, fresh := cache.get("old", target, now); fresh {
+	if _, have, _ := cache.lookup("old", target, now); have {
 		t.Fatal("an empty cache reported a hit")
 	}
 	// …the panel is edited, and the next request advances the generation.
-	cache.get("new", target, now)
+	cache.lookup("new", target, now)
 
 	// The in-flight fetch finishes and tries to store its result.
 	cache.put("old", target, AddonShelf{Key: "addon:1:top", Items: []AddonCard{{Token: "stale"}}}, now)
 
-	if shelf, fresh := cache.get("new", target, now); fresh {
+	if shelf, have, _ := cache.lookup("new", target, now); have {
 		t.Fatalf("a shelf written under the previous generation was served as current: %+v", shelf)
 	}
 }
@@ -888,4 +885,121 @@ func TestAddonCatalogEndpointFetchesAndPaginatesEnabledCatalogs(t *testing.T) {
 	// Unknown or disabled catalog returns 404.
 	rec404 := doGet(h.AddonCatalog, "/api/media/addon/catalog?manifest_id=1&catalog_id=nonexistent&type=movie")
 	statusIs(t, rec404, http.StatusNotFound)
+}
+
+// ageAddonShelves moves every cached addon shelf back in time, retries included.
+func ageAddonShelves(t *testing.T, h *Handler, by time.Duration) {
+	t.Helper()
+	cache := h.addonShelves(t.Context())
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	for _, state := range cache.entries {
+		if !state.fetchedAt.IsZero() {
+			state.fetchedAt = state.fetchedAt.Add(-by)
+		}
+		state.retryAt = state.retryAt.Add(-by)
+	}
+}
+
+func (f *fakeCatalogs) answer(id string, hold time.Duration, err error, titles ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.held[id], f.err[id], f.cards[id] = hold, err, nil
+	for i, title := range titles {
+		f.cards[id] = append(f.cards[id], manifests.CatalogCard{ID: fmt.Sprintf("tt%d", i+1), Title: title, Year: "2026", Type: "movie"})
+	}
+}
+
+func firstAddonTitle(t *testing.T, h *Handler) string {
+	t.Helper()
+	shelves := addonShelvesOf(t, doGet(h.Home, "/api/media/home"))
+	if len(shelves) == 0 {
+		return ""
+	}
+	return mediaItemsOf(t, shelves[0]["items"])[0]["title"].(string)
+}
+
+func TestAnExpiredAddonShelfIsServedWhileItRefreshes(t *testing.T) {
+	h, _, client, store := addonHandler(t)
+	setCatalogRow(t, store, "1", bundleRow("1", "top", "movie", "imu"))
+	client.answer("top", 0, nil, "Old")
+	if got := firstAddonTitle(t, h); got != "Old" {
+		t.Fatalf("cold shelf shows %q", got)
+	}
+
+	ageAddonShelves(t, h, addonShelfTTL)
+	client.answer("top", 300*time.Millisecond, nil, "New")
+	started := time.Now()
+	for range 3 {
+		if got := firstAddonTitle(t, h); got != "Old" {
+			t.Fatalf("shelf shows %q during the refresh, want the old cards", got)
+		}
+	}
+	if took := time.Since(started); took > 250*time.Millisecond {
+		t.Errorf("three requests took %s: they waited for the addon", took)
+	}
+	waitFor(t, func() bool { return firstAddonTitle(t, h) == "New" })
+	if got := client.fetchCount(); got != 2 {
+		t.Errorf("%d fetches, want 2: one cold, one shared refresh", got)
+	}
+
+	// Past the limit, old cards are worse than a missing row.
+	ageAddonShelves(t, h, addonShelfMaxStale)
+	client.answer("top", 0, errors.New("down"))
+	if got := firstAddonTitle(t, h); got != "" {
+		t.Errorf("a day-old shelf is still served: %q", got)
+	}
+}
+
+func TestAFailedAddonCatalogueIsNotAskedOnEveryRequest(t *testing.T) {
+	h, _, client, store := addonHandler(t)
+	setCatalogRow(t, store, "1", bundleRow("1", "top", "movie", "imu"))
+	client.answer("top", 0, errors.New("down"))
+	for range 3 {
+		if got := firstAddonTitle(t, h); got != "" {
+			t.Fatalf("a failed catalogue shows %q", got)
+		}
+	}
+	if got := client.fetchCount(); got != 1 {
+		t.Errorf("%d fetches for three requests, want 1", got)
+	}
+
+	// Opening that one catalogue asks at once; the pause is for the home page.
+	client.answer("top", 0, nil, "Back")
+	rec := doGet(h.AddonCatalog, "/api/media/addon/catalog?manifest_id=1&catalog_id=top")
+	statusIs(t, rec, http.StatusOK)
+	if got := firstAddonTitle(t, h); got != "Back" {
+		t.Errorf("home shows %q after the catalogue answered again", got)
+	}
+
+	// A failed refresh keeps the old cards.
+	ageAddonShelves(t, h, addonShelfTTL)
+	client.answer("top", 0, errors.New("down again"))
+	before := client.fetchCount()
+	firstAddonTitle(t, h)
+	waitFor(t, func() bool { return client.fetchCount() > before })
+	if got := firstAddonTitle(t, h); got != "Back" {
+		t.Errorf("home shows %q after a failed refresh, want the old cards", got)
+	}
+}
+
+func TestAHungAddonCostsOneRequestItsWait(t *testing.T) {
+	h, _, client, store := addonHandler(t)
+	setCatalogRow(t, store, "1", bundleRow("1", "slow", "movie", "imu"))
+	client.answer("slow", 400*time.Millisecond, nil, "Late")
+	read := h.enabledAddonCatalogs(t.Context())
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, waited, err := h.loadAddonShelf(ctx, read.fingerprint, read.catalogs[0], false); !waited || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first load: waited=%v err=%v, want a timeout", waited, err)
+	}
+	if _, waited, err := h.loadAddonShelf(t.Context(), read.fingerprint, read.catalogs[0], false); waited || !errors.Is(err, errAddonShelfPaused) {
+		t.Fatalf("second load: waited=%v err=%v, want an immediate skip", waited, err)
+	}
+	// The abandoned fetch still answers, and the row comes back.
+	waitFor(t, func() bool { return firstAddonTitle(t, h) == "Late" })
+	if got := client.fetchCount(); got != 1 {
+		t.Errorf("%d fetches, want 1", got)
+	}
 }

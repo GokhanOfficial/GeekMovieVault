@@ -3,8 +3,11 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,55 +17,32 @@ import (
 	"geekmovievault/internal/config"
 )
 
-// homeLegacyKeys is the pre-existing public contract of GET /api/media/home.
-// These nine names existed before the rewrite and must keep shipping, because the
-// frontend reads them by name; a rename is a breaking API change.
-var homeLegacyKeys = []string{
-	secLatestMovies,
-	secLatestSeries,
-	secLatestAnime,
-	secLatestEpisodes,
-	secCrimeMovies,
-	secMysteryMovies,
-	secActionMovies,
-	secKoreanSeries,
-	secAnimationMovies,
+// homeShelfItems returns the items of one shelves[] row, nil when the row is missing.
+func homeShelfItems(t *testing.T, body map[string]any, key string) []map[string]any {
+	t.Helper()
+	for _, shelf := range mediaItemsOf(t, body["shelves"]) {
+		if shelf["key"] == key {
+			return mediaItemsOf(t, shelf["items"])
+		}
+	}
+	return nil
 }
 
-// TestHomeAlwaysShipsEveryKeyAsAnArray is the frontend-crash guard.
-//
-// The client evaluates `data?.latest_movies?.length` and similar for each of the
-// nine rows. A key that is absent, or worse null, turns the whole home page into a
-// TypeError/blank screen. The handler guarantees all nine plus the additive
-// hero/top_rated/genres/shelves/meta keys, and none of them may be null.
-func TestHomeAlwaysShipsEveryKeyAsAnArray(t *testing.T) {
+// TestHomePayloadShape pins what the client reads: every list is an array and never
+// null, and each shelf is sent once. The nine sections used to be repeated as top-level
+// keys, which was nearly half of the response.
+func TestHomePayloadShape(t *testing.T) {
 	h, _ := newTestHandler(t)
 
 	rec := doGet(h.Home, "/api/media/home")
 	statusIs(t, rec, http.StatusOK)
 	body := decodeMap(t, rec)
 
-	for _, key := range homeLegacyKeys {
-		value, ok := body[key]
-		if !ok {
-			t.Errorf("legacy key %q is missing from the payload", key)
-			continue
-		}
-		if value == nil {
-			t.Errorf("legacy key %q is null; the frontend evaluates data?.%s?.length", key, key)
-			continue
-		}
-		if _, ok := value.([]any); !ok {
-			t.Errorf("legacy key %q is %T, want a JSON array", key, value)
-		}
+	want := []string{"addon_catalogs", "addon_shelves", "genres", "hero", "meta", "shelves"}
+	if got := slices.Sorted(maps.Keys(body)); !slices.Equal(got, want) {
+		t.Errorf("payload keys = %v, want %v", got, want)
 	}
-
-	for _, key := range []string{"hero", "top_rated", "genres", "shelves", "addon_shelves", "meta"} {
-		if _, ok := body[key]; !ok {
-			t.Errorf("additive key %q is missing", key)
-		}
-	}
-	for _, key := range []string{"genres", "shelves", "addon_shelves", "top_rated"} {
+	for _, key := range []string{"genres", "shelves", "addon_shelves", "addon_catalogs"} {
 		if _, ok := body[key].([]any); !ok {
 			t.Errorf("%s = %T, want a non-null JSON array", key, body[key])
 		}
@@ -111,20 +91,9 @@ func TestHomeSecondRequestCostsNoUpstreamCall(t *testing.T) {
 	}
 
 	// The payload must be identical, not merely cheap.
-	firstBody := decodeMap(t, first)
-	secondBody := decodeMap(t, second)
-	for _, key := range homeLegacyKeys {
-		a, _ := jsonLen(firstBody[key])
-		b, _ := jsonLen(secondBody[key])
-		if a != b {
-			t.Errorf("%s: %d items on the first request, %d on the cached one", key, a, b)
-		}
+	if a, b := decodeMap(t, first)["shelves"], decodeMap(t, second)["shelves"]; !reflect.DeepEqual(a, b) {
+		t.Error("the cached request answered different shelves")
 	}
-}
-
-func jsonLen(v any) (int, bool) {
-	arr, ok := v.([]any)
-	return len(arr), ok
 }
 
 // TestHomeFetchesItsNineSectionsInParallel is the latency fix.
@@ -186,12 +155,9 @@ func TestHomeRespectsItsWallClockBudget(t *testing.T) {
 	if len(failed) == 0 {
 		t.Fatal("failed_sections is empty; the client cannot tell the page is incomplete")
 	}
-	// The legacy keys must still be present as empty arrays, not omitted.
-	body := decodeMap(t, rec)
-	for _, key := range homeLegacyKeys {
-		if body[key] == nil {
-			t.Errorf("%q is null in a degraded response", key)
-		}
+	// Still an array, not null.
+	if _, ok := decodeMap(t, rec)["shelves"].([]any); !ok {
+		t.Error("shelves is not an array in a degraded response")
 	}
 }
 
@@ -244,9 +210,10 @@ func TestHomeReportsPartialFailuresInsteadOfFakingAnEmptyPage(t *testing.T) {
 	}
 
 	// The seven healthy sections must be populated, not empty.
+	sections := h.home(t.Context()).current()
 	populated := 0
-	for _, key := range homeLegacyKeys {
-		if n, _ := jsonLen(body[key]); n > 0 {
+	for _, items := range sections {
+		if len(items) > 0 {
 			populated++
 		}
 	}
@@ -254,7 +221,7 @@ func TestHomeReportsPartialFailuresInsteadOfFakingAnEmptyPage(t *testing.T) {
 		t.Errorf("%d of the 9 sections have items, want 7 (%v)", populated, failed)
 	}
 	for key := range failedKeys {
-		if n, _ := jsonLen(body[key]); n != 0 {
+		if n := len(sections[key]); n != 0 {
 			t.Errorf("failed section %q still has %d items", key, n)
 		}
 	}
@@ -287,7 +254,7 @@ func TestHomeCachesSectionsIndependently(t *testing.T) {
 	select {
 	case rec := <-done:
 		statusIs(t, rec, http.StatusOK)
-		if len(decodeMap(t, rec)[secLatestEpisodes].([]any)) == 0 {
+		if len(homeShelfItems(t, decodeMap(t, rec), "new_episodes")) == 0 {
 			t.Error("stale section missing")
 		}
 	case <-time.After(time.Second):
@@ -422,13 +389,7 @@ func TestHomeShipsEveryGenreShelfThatHasItems(t *testing.T) {
 		byKey[key] = s
 	}
 
-	for genre, section := range map[string]string{
-		"action":    secActionMovies,
-		"crime":     secCrimeMovies,
-		"mystery":   secMysteryMovies,
-		"animation": secAnimationMovies,
-		"korean":    secKoreanSeries,
-	} {
+	for _, genre := range []string{"action", "crime", "mystery", "animation", "korean"} {
 		shelf, ok := byKey[genre]
 		if !ok {
 			t.Errorf("the %q shelf is missing from shelves[] although its section has items", genre)
@@ -440,10 +401,6 @@ func TestHomeShipsEveryGenreShelfThatHasItems(t *testing.T) {
 		if shelf["genre_key"] != genre {
 			t.Errorf("%q shelf genre_key = %v, want %q: the UI pages it through /genre/{key}",
 				genre, shelf["genre_key"], genre)
-		}
-		// And the legacy key carries the same rows, so the two views cannot disagree.
-		if n, _ := jsonLen(decodeMap(t, rec)[section]); n == 0 {
-			t.Errorf("the %q legacy section is empty while the shelf has rows", section)
 		}
 	}
 }
@@ -470,14 +427,13 @@ func TestHomeMenuReflectsDisabledCategories(t *testing.T) {
 			t.Error("a disabled category is still offered in the home menu")
 		}
 	}
-	if n, _ := jsonLen(body[secActionMovies]); n == 0 {
-		t.Error("the action_movies legacy key is empty; it is a documented contract and is fetched regardless of the menu flag")
+	if len(homeShelfItems(t, body, "action")) == 0 {
+		t.Error("the action shelf is gone; the menu flag must only affect the menu")
 	}
 }
 
 // TestHomeDropsEmptyShelvesFromTheDynamicRowList keeps the UI clean: a row with no
-// items is dead weight, but the nine legacy keys still ship as [] so the contract
-// holds even when degraded.
+// items is dead weight.
 func TestHomeDropsEmptyShelvesFromTheDynamicRowList(t *testing.T) {
 	h, fake := newTestHandler(t)
 	fake.latestEpsFn = func(limit int) ([]catalog.MediaItem, error) {
@@ -497,9 +453,6 @@ func TestHomeDropsEmptyShelvesFromTheDynamicRowList(t *testing.T) {
 		if s["title"] == "" {
 			t.Errorf("shelf %v has no Turkish title", s["key"])
 		}
-	}
-	if _, ok := jsonLen(body[secLatestEpisodes]); !ok {
-		t.Error("the legacy latest_episodes key is not an array")
 	}
 }
 
@@ -546,7 +499,7 @@ func TestHomeDerivesHeroAndTopRatedWithoutExtraUpstreamCalls(t *testing.T) {
 		t.Errorf("section calls = %d, want exactly 9 (one per section)", sections)
 	}
 
-	top := mediaItemsOf(t, body["top_rated"])
+	top := homeShelfItems(t, body, "top_rated")
 	if len(top) < 2 {
 		t.Fatalf("top_rated has %d items, want the union of the sections", len(top))
 	}
@@ -713,10 +666,29 @@ func TestHomeBootWarmSharesColdLoad(t *testing.T) {
 	h, fake := newTestHandler(t)
 	h.Config = &config.Config{TMDBAPIKey: "test"}
 	h.WarmHome()
-	waitFor(t, func() bool { return len(h.home(t.Context()).current()) == len(homeLegacyKeys) })
+	waitFor(t, func() bool { return len(h.home(t.Context()).current()) == len(homeSectionDefs(h)) })
 	before := fake.totalCalls()
 	statusIs(t, doGet(h.Home, "/api/media/home"), http.StatusOK)
 	if before == 0 || fake.totalCalls() != before {
 		t.Fatal("boot cache was not reused")
+	}
+}
+
+// A request served from memory must not write: every home view used to upsert the same 24
+// rows, and SQLite has one writer.
+func TestHomeSeedsTheMediaCacheOnlyWhenSectionsRefresh(t *testing.T) {
+	h, spy := newSpyHandler(t, nil)
+	statusIs(t, doGet(h.Home, "/api/media/home"), http.StatusOK)
+	drainCacheWrites(t, h)
+	if spy.count("INSERT INTO media_cache") == 0 {
+		t.Fatal("the cold load did not seed the media cache")
+	}
+	spy.reset()
+	for range 3 {
+		statusIs(t, doGet(h.Home, "/api/media/home"), http.StatusOK)
+	}
+	drainCacheWrites(t, h)
+	if n := spy.count("INSERT INTO media_cache"); n != 0 {
+		t.Errorf("three cached requests wrote %d rows, want 0", n)
 	}
 }
