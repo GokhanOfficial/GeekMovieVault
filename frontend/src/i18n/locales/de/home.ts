@@ -8,17 +8,6 @@ export default {
     anime: 'Anime',
     korean: 'K-Dramen',
   },
-  legacyShelf: {
-    new_releases: 'Neueste Filme',
-    new_series: 'Neueste Serien',
-    anime: 'Neueste Anime',
-    new_episodes: 'Neue Folgen',
-    crime_movies: 'Krimis',
-    mystery_movies: 'Mystery-Filme',
-    action_movies: 'Actionfilme',
-    korean_series: 'K-Dramen',
-    animation_movies: 'Animationsfilme',
-  },
   rail: {
     previous: '{title}, vorherige Einträge',
     next: '{title}, nächste Einträge',

@@ -9,18 +9,6 @@ export default {
     anime: 'Animeler',
     korean: 'Kore dizileri',
   },
-  // Shelf headings used when the server sends no shelf list.
-  legacyShelf: {
-    new_releases: 'Son filmler',
-    new_series: 'Son diziler',
-    anime: 'Son animeler',
-    new_episodes: 'Yeni bölümler',
-    crime_movies: 'Suç filmleri',
-    mystery_movies: 'Gizem filmleri',
-    action_movies: 'Aksiyon filmleri',
-    korean_series: 'Kore dizileri',
-    animation_movies: 'Animasyon filmleri',
-  },
   // Screen-reader names of a shelf's scroll arrows; {title} is the shelf heading.
   rail: {
     previous: '{title}, önceki öğeler',

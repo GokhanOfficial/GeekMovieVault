@@ -1,24 +1,13 @@
 import { getGenre, searchMedia, toMediaType, type HomeData, type MediaItem, type Shelf } from '../../api/media'
-import { t, translateDynamic } from '../../i18n'
+import { translateDynamic } from '../../i18n'
 
 /**
- * Frozen empty array. `data?.latest_movies || []` allocates a *new* array on
+ * Frozen empty array. An inline `items || []` allocates a *new* array on
  * every render, so the effect that copies it into row state re-ran forever
  * (setItems → render → fresh [] → effect). One failed section therefore froze
  * the tab in a spinner. A single shared instance keeps the reference stable.
  */
 export const EMPTY: MediaItem[] = []
-
-type LegacyKey =
-  | 'new_releases'
-  | 'new_series'
-  | 'anime'
-  | 'new_episodes'
-  | 'crime_movies'
-  | 'mystery_movies'
-  | 'action_movies'
-  | 'korean_series'
-  | 'animation_movies'
 
 /** How a row is hung: poster prints, episode stills, wide features or a ranking. */
 export type RowLook = 'poster' | 'still' | 'feature' | 'ranked'
@@ -68,44 +57,6 @@ function shelfTitle(shelf: Shelf): string {
   )
 }
 
-/** Rows derived from the legacy nine keys, for a backend without /shelves. */
-function legacyShelves(data: HomeData): Shelf[] {
-  const specs: Array<[LegacyKey, string, Shelf['variant']]> = [
-    ['new_releases', 'movie', 'poster'],
-    ['new_series', 'serie', 'poster'],
-    ['anime', 'anime', 'poster'],
-    ['new_episodes', 'serie', 'wide'],
-    ['crime_movies', 'movie', 'poster'],
-    ['mystery_movies', 'movie', 'poster'],
-    ['action_movies', 'movie', 'poster'],
-    ['korean_series', 'serie', 'backdrop'],
-    ['animation_movies', 'movie', 'poster'],
-  ]
-  const source: Record<string, MediaItem[]> = {
-    new_releases: data.latest_movies ?? EMPTY,
-    new_series: data.latest_series ?? EMPTY,
-    anime: data.latest_anime ?? EMPTY,
-    new_episodes: data.latest_episodes ?? EMPTY,
-    crime_movies: data.crime_movies ?? EMPTY,
-    mystery_movies: data.mystery_movies ?? EMPTY,
-    action_movies: data.action_movies ?? EMPTY,
-    korean_series: data.korean_series ?? EMPTY,
-    animation_movies: data.animation_movies ?? EMPTY,
-  }
-  return specs
-    .map(([key, type, variant]) => ({
-      key,
-      title: t(`home.legacyShelf.${key}`),
-      // Home rows show no subtitle.
-      subtitle: '',
-      type,
-      variant,
-      items: source[key] ?? EMPTY,
-      genre_key: key.endsWith('_movies') || key === 'korean_series' ? key.replace('_movies', '').replace('_series', '') : undefined,
-    }))
-    .filter((shelf) => shelf.items.length > 0)
-}
-
 function baseLook(shelf: Shelf): RowLook {
   if (shelf.variant === 'top10') return 'ranked'
   if (isEpisodeShelf(shelf) || shelf.variant === 'wide') return 'still'
@@ -120,10 +71,8 @@ function baseLook(shelf: Shelf): RowLook {
  * every row a new prop identity on every cycle.
  */
 export function buildRows(data: HomeData): HomeRow[] {
-  const legacy = !data.shelves?.length
-  const shelves = legacy ? legacyShelves(data) : data.shelves!
   let posterRun = 0
-  return shelves
+  return (data.shelves ?? [])
     .filter((shelf) => (shelf.items ?? EMPTY).length > 0)
     .map((shelf) => {
       let look = baseLook(shelf)
@@ -136,7 +85,7 @@ export function buildRows(data: HomeData): HomeRow[] {
       }
       return {
         id: shelf.key,
-        title: legacy ? shelf.title : shelfTitle(shelf),
+        title: shelfTitle(shelf),
         initialItems: shelf.items ?? EMPTY,
         look,
         fetchMore: shelfLoader(shelf),
