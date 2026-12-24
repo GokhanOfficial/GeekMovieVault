@@ -7,6 +7,7 @@ import { tmdbSize } from '../../lib/image'
 import { addRecentSearch, clearRecentSearches, matchedOriginalTitle, readRecentSearches } from '../../lib/recentSearches'
 import { cn } from '../../lib/utils'
 import { useLanguage, useT } from '../../i18n'
+import { cancelUnfinishedImage } from '../../lib/cancelImage'
 
 const LIMIT = 7
 
@@ -187,7 +188,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
               items.map((item, index) => (
                 <li key={`${item.id}-${item.type}`} {...option(index, 'gap-4 p-2 pr-3')}>
                   {item.poster ? (
-                    <img src={tmdbSize(item.poster, 'w92')} alt="" className="h-14 w-[2.375rem] shrink-0 rounded-sm object-cover" />
+                    <img ref={cancelUnfinishedImage} src={tmdbSize(item.poster, 'w92')} alt="" className="h-14 w-[2.375rem] shrink-0 rounded-sm object-cover" />
                   ) : (
                     <span className="h-14 w-[2.375rem] shrink-0 rounded-sm bg-foreground/10" />
                   )}

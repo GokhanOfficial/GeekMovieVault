@@ -6,6 +6,7 @@ import { tmdbSize } from '../../lib/image'
 import { cn, formatRuntime } from '../../lib/utils'
 import { episodeCode, formatAirDate, isGenericEpisodeName, isUpcoming } from './detailCopy'
 import { useT } from '../../i18n'
+import CardImage from '../media/CardImage'
 
 interface EpisodeRowProps {
   episode: Episode
@@ -128,15 +129,13 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
         )}
       >
         {episode.still ? (
-          <img
+          <CardImage
             src={episode.still}
             srcSet={`${tmdbSize(episode.still, 'w300')} 300w, ${tmdbSize(episode.still, 'w780')} 780w`}
             sizes={stacked ? '18rem' : '11rem'}
             alt=""
             width={176}
             height={99}
-            loading="lazy"
-            decoding="async"
             className={cn('h-full w-full object-cover', (watched || upcoming) && 'brightness-50')}
           />
         ) : (

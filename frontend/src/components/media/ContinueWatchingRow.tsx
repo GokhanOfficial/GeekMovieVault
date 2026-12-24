@@ -9,6 +9,7 @@ import Rail, { RailItem, SLOT } from '../home/Rail'
 import { episodeLabel } from '../home/text'
 import { t as translate } from '../../i18n/core'
 import { useT } from '../../i18n/react'
+import CardImage from './CardImage'
 
 /** Builds the detail/player deep link for a Continue Watching entry. */
 export function progressHref(item: ProgressItem): string {
@@ -101,13 +102,11 @@ export function ContinueWatchingCard({ item, onRemove, removing = false, classNa
       >
         <div className="relative aspect-backdrop w-full overflow-hidden rounded-art bg-muted">
           {image ? (
-            <img
+            <CardImage
               src={tmdbSize(image, 'w780')}
               alt=""
               width={780}
               height={439}
-              loading="lazy"
-              decoding="async"
               className="h-full w-full object-cover transition-[filter] duration-200 group-hover:brightness-110"
             />
           ) : (

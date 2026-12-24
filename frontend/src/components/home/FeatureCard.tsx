@@ -5,6 +5,7 @@ import { useT } from '../../i18n'
 import { genreLabel } from '../../lib/genres'
 import { tmdbSize } from '../../lib/image'
 import CardMeta from './CardMeta'
+import CardImage from '../media/CardImage'
 
 /** A wide still with its title set like a lobby card. */
 export default function FeatureCard({ item }: { item: MediaItem }) {
@@ -15,13 +16,11 @@ export default function FeatureCard({ item }: { item: MediaItem }) {
     <Link to={mediaHref(item)} className="group block rounded-art">
       <span className="block aspect-backdrop overflow-hidden rounded-art bg-muted">
         {image && (
-          <img
+          <CardImage
             src={tmdbSize(image, 'w780')}
             alt=""
             width={780}
             height={439}
-            loading="lazy"
-            decoding="async"
             className="h-full w-full object-cover transition-[filter] duration-200 group-hover:brightness-110"
           />
         )}

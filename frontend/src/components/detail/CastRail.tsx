@@ -3,6 +3,7 @@ import { tmdbSize } from '../../lib/image'
 import { characterLabel } from './detailCopy'
 import Rail from './Rail'
 import { upper, useT } from '../../i18n'
+import CardImage from '../media/CardImage'
 
 function initials(name: string): string {
   return name
@@ -22,15 +23,13 @@ export default function CastRail({ cast }: { cast: CastMember[] }) {
         <li key={`${member.id}-${member.order}`} className="w-28 shrink-0 md:w-36">
           <div className="aspect-[4/5] overflow-hidden rounded-art bg-foreground/[0.07]">
             {member.profile ? (
-              <img
+              <CardImage
                 src={member.profile}
                 srcSet={`${tmdbSize(member.profile, 'w185')} 185w, ${tmdbSize(member.profile, 'h632')} 421w`}
                 sizes="9rem"
                 alt=""
                 width={144}
                 height={180}
-                loading="lazy"
-                decoding="async"
                 className="h-full w-full object-cover object-[50%_20%]"
               />
             ) : (

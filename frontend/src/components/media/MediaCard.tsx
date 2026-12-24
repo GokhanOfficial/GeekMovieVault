@@ -5,6 +5,7 @@ import { Star } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { MEDIA_TYPE_LABEL, type MediaItem, type MediaType } from '../../api/media'
 import { useT } from '../../i18n/react'
+import CardImage from './CardImage'
 
 export function mediaHref(item: Pick<MediaItem, 'id' | 'type'>): string {
   return `/media/${item.id}?type=${item.type}`
@@ -187,12 +188,10 @@ export default function MediaCard({
           )}
         >
           {image ? (
-            <img
+            <CardImage
               src={image}
               alt=""
               {...dimensions}
-              loading="lazy"
-              decoding="async"
               className="h-full w-full object-cover"
             />
           ) : (
