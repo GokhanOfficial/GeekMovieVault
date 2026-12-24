@@ -4,6 +4,7 @@ import type { AddonCard } from '../../api/media'
 import CardMeta from '../home/CardMeta'
 import { plainMeta, stripEmoji } from '../home/text'
 import { cn } from '../../lib/utils'
+import CardImage from './CardImage'
 
 interface AddonCardTileProps {
   card: AddonCard
@@ -38,13 +39,11 @@ export default function AddonCardTile({ card, sourceContext, className }: AddonC
     >
       <span className="block aspect-poster overflow-hidden rounded-art bg-muted">
         {card.poster ? (
-          <img
+          <CardImage
             src={tmdbSize(card.poster, 'w342')}
             alt=""
             width={400}
             height={600}
-            loading="lazy"
-            decoding="async"
             className="h-full w-full object-cover transition-[filter] duration-200 group-hover:brightness-110"
           />
         ) : (

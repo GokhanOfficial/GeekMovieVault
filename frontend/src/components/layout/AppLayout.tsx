@@ -1,4 +1,4 @@
-import { Fragment, Suspense, useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
@@ -149,14 +149,12 @@ export default function AppLayout() {
 
       <main id="main" className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
         <ErrorBoundary resetKey={location.pathname}>
-          <Suspense fallback={<div className="page py-12 text-muted-foreground" role="status">{t('common.loadingEllipsis')}</div>}>
-            {/* A page fetched in the old language is mounted again: a slow dictionary or
-                a rolled-back save can switch after the viewer has left the settings.
-                The settings page itself stays, so the picker keeps focus. */}
-            <Fragment key={location.pathname === '/settings' ? 'settings' : language}>
-              <Outlet />
-            </Fragment>
-          </Suspense>
+          {/* A page fetched in the old language is mounted again: a slow dictionary or
+              a rolled-back save can switch after the viewer has left the settings.
+              The settings page itself stays, so the picker keeps focus. */}
+          <Fragment key={location.pathname === '/settings' ? 'settings' : language}>
+            <Outlet />
+          </Fragment>
         </ErrorBoundary>
       </main>
 

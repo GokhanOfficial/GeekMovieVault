@@ -1,4 +1,5 @@
 import { tmdbSize } from '../../lib/image'
+import { cancelUnfinishedImage } from '../../lib/cancelImage'
 
 /**
  * The light a film throws on the room.
@@ -13,6 +14,7 @@ export default function Ambient({ src, strength = 0.5 }: { src?: string | null; 
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
       <img
+        ref={cancelUnfinishedImage}
         key={src}
         src={tmdbSize(src, 'w300')}
         alt=""

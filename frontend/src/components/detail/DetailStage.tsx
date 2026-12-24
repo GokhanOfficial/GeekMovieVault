@@ -8,6 +8,7 @@ import type { PrimaryAction } from './primaryAction'
 import Synopsis from './Synopsis'
 import TitleMeta from './TitleMeta'
 import { useT } from '../../i18n'
+import { cancelUnfinishedImage } from '../../lib/cancelImage'
 
 interface DetailStageProps {
   data: MediaDetail
@@ -33,6 +34,7 @@ export default function DetailStage({ data, type, action, onPlay, onBack, hint, 
           className="absolute inset-x-0 top-0 h-[56svh] overflow-hidden [mask-image:linear-gradient(to_bottom,black_52%,transparent)] md:h-full md:[mask-image:linear-gradient(to_bottom,black_42%,transparent_98%)]"
         >
           <img
+            ref={cancelUnfinishedImage}
             src={tmdbSize(data.backdrop, 'w1280')}
             srcSet={
               /image\.tmdb\.org/.test(data.backdrop)
@@ -54,6 +56,7 @@ export default function DetailStage({ data, type, action, onPlay, onBack, hint, 
       {/* No frame to project, but there is a print: hang it on the wall whole. */}
       {!data.backdrop && data.poster && (
         <img
+          ref={cancelUnfinishedImage}
           src={data.poster}
           alt=""
           width={352}

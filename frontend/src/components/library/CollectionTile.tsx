@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react'
 import type { UserList } from '../../api/tracking'
 import { tmdbSize } from '../../lib/image'
 import { useT, type Translate } from '../../i18n'
+import CardImage from '../media/CardImage'
 
 const SERVICE_NAMES: Record<Exclude<UserList['source'], 'local'>, string> = {
   trakt: 'Trakt',
@@ -51,13 +52,11 @@ export default function CollectionTile({
               className={`absolute aspect-poster overflow-hidden rounded-art bg-secondary shadow-[0_0_0_1px_hsl(var(--background)),0_8px_24px_-8px_rgb(0_0_0/0.6)] ${place}`}
             >
               {src && (
-                <img
+                <CardImage
                   src={tmdbSize(src, 'w342')}
                   alt=""
                   width={342}
                   height={513}
-                  loading="lazy"
-                  decoding="async"
                   className="h-full w-full object-cover"
                 />
               )}

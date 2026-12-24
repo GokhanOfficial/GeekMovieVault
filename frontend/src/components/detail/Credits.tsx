@@ -3,6 +3,7 @@ import { tmdbSize } from '../../lib/image'
 import { cn } from '../../lib/utils'
 import { creditLines, formatAirDate } from './detailCopy'
 import { useT } from '../../i18n'
+import CardImage from '../media/CardImage'
 
 /**
  * The künye, set the way the foot of a film poster sets it: small role words
@@ -35,15 +36,13 @@ export default function Credits({ data, type }: { data: MediaDetail; type: Media
         <div className="md:row-span-2">
           <div className="aspect-poster overflow-hidden rounded-art bg-muted">
             {data.poster ? (
-              <img
+              <CardImage
                 src={data.poster}
                 srcSet={/image\.tmdb\.org/.test(data.poster) ? `${tmdbSize(data.poster, 'w342')} 342w, ${tmdbSize(data.poster, 'w500')} 500w` : undefined}
                 sizes="(max-width: 767px) 7rem, 15rem"
                 alt={t('detail.credits.posterAlt', { title: data.title })}
                 width={240}
                 height={360}
-                loading="lazy"
-                decoding="async"
                 className="h-full w-full object-cover"
               />
             ) : (

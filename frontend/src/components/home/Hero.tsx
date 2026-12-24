@@ -8,6 +8,7 @@ import { tmdbSize } from '../../lib/image'
 import { cn, formatRuntime } from '../../lib/utils'
 import { mediaHref } from '../media/MediaCard'
 import Ambient from '../layout/Ambient'
+import { cancelUnfinishedImage } from '../../lib/cancelImage'
 
 /** Shared with the skeleton, so the page does not move when the data lands. */
 export const HERO_BOX = 'relative h-[84svh] min-h-[35rem] md:h-[84svh]'
@@ -67,6 +68,7 @@ export default function Hero({ picks }: { picks: HomeHero[] }) {
           (src) =>
             src && (
               <img
+                ref={cancelUnfinishedImage}
                 key={src}
                 src={src}
                 srcSet={srcSet(src)}
@@ -144,6 +146,7 @@ export default function Hero({ picks }: { picks: HomeHero[] }) {
                   >
                     <span className="block aspect-backdrop overflow-hidden rounded-[4px] bg-muted">
                       <img
+                        ref={cancelUnfinishedImage}
                         src={tmdbSize(pick.backdrop || pick.item.backdrop, 'w300')}
                         alt=""
                         width={300}

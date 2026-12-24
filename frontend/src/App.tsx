@@ -1,15 +1,17 @@
-import { Suspense } from 'react'
+import { useEffect } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
-import { AuthProvider } from './auth/AuthContext'
+import { AuthProvider, useAuth } from './auth/AuthContext'
 import { I18nProvider } from './i18n'
 import AppLayout from './components/layout/AppLayout'
 import ErrorBoundary from './components/layout/ErrorBoundary'
+import RouteLoading from './components/layout/RouteLoading'
 import { lazyRoute } from './lib/lazyRoute'
 import LoginPage from './pages/LoginPage'
 import HomePage from './pages/HomePage'
 import NotFoundPage from './pages/NotFoundPage'
 
-// Screens a viewer rarely opens stay out of the first download.
+// Out of the first download, so the sign-in and home pages do not wait for them;
+// RoutePreloader fetches them right after.
 const SearchPage = lazyRoute(() => import('./pages/SearchPage'))
 const BrowsePage = lazyRoute(() => import('./pages/BrowsePage'))
 const MediaDetailPage = lazyRoute(() => import('./pages/MediaDetailPage'))
@@ -18,15 +20,35 @@ const AddonPage = lazyRoute(() => import('./pages/AddonPage'))
 const SettingsPage = lazyRoute(() => import('./pages/SettingsPage'))
 const LivePage = lazyRoute(() => import('./pages/LivePage'))
 const AdminLayout = lazyRoute(() => import('./pages/admin/AdminLayout'))
-const AdminOverviewPage = lazyRoute(() => import('./pages/admin/AdminOverviewPage'))
-const AdminUsersPage = lazyRoute(() => import('./pages/admin/AccountsPage'))
-const ManifestsPage = lazyRoute(() => import('./pages/admin/ManifestsPage'))
+const AdminOverviewPage = lazyRoute(() => import('./pages/admin/AdminOverviewPage'), <RouteLoading nested />)
+const AdminUsersPage = lazyRoute(() => import('./pages/admin/AccountsPage'), <RouteLoading nested />)
+const ManifestsPage = lazyRoute(() => import('./pages/admin/ManifestsPage'), <RouteLoading nested />)
+
+const VIEWER_ROUTES = [MediaDetailPage, BrowsePage, SearchPage, LibraryPage, SettingsPage, AddonPage, LivePage]
+const ADMIN_ROUTES = [AdminLayout, AdminOverviewPage, AdminUsersPage, ManifestsPage]
+
+/** Asks for the pages' code before the shelves ask for their artwork, so a click never waits behind it. */
+function RoutePreloader() {
+  const { user } = useAuth()
+  const viewer = user !== null && !user.pending_approval
+  const admin = viewer && user.is_admin
+
+  useEffect(() => {
+    if (viewer) VIEWER_ROUTES.forEach((route) => void route.preload())
+  }, [viewer])
+  useEffect(() => {
+    if (admin) ADMIN_ROUTES.forEach((route) => void route.preload())
+  }, [admin])
+
+  return null
+}
 
 function App() {
   return (
     <ErrorBoundary>
       <I18nProvider>
         <AuthProvider>
+          <RoutePreloader />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route element={<AppLayout />}>
@@ -43,7 +65,7 @@ function App() {
                   This route resolves the card's signed token and continues to the
                   detail page; see pages/AddonPage.tsx. */}
               <Route path="/addon/:token" element={<AddonPage />} />
-              <Route path="/live/:token" element={<Suspense fallback={null}><LivePage /></Suspense>} />
+              <Route path="/live/:token" element={<LivePage />} />
               <Route path="/admin" element={<AdminLayout />}>
                 {/* No catch-all here: an unknown admin path is a not-found page, not
                     the overview under the wrong address. */}
