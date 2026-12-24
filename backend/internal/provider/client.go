@@ -309,6 +309,9 @@ type StreamRequest struct {
 	// DynamicOrder allows uncapped scans to share cache entries across
 	// score changes and exploration permutations of the same pool.
 	DynamicOrder bool `json:"-"`
+	// Fresh makes Resolve ask the source's provider again instead of answering from the
+	// listing cache, after the link it holds was refused upstream.
+	Fresh bool `json:"-"`
 	// TMDBID is the numeric TMDB id. It is sent as a decimal STRING on the wire
 	// because the bundles take the number and nothing else; the sidecar rejects a
 	// non-numeric id with 400.

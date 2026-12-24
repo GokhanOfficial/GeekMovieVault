@@ -383,8 +383,15 @@ func (h *Handler) CreateManifest(w http.ResponseWriter, r *http.Request) {
 	// Trigger an off-cadence pass so the newly added manifest (which starts with
 	// next_check_at = NULL, i.e. due immediately) is fetched and pushed to the
 	// sidecar right away rather than waiting up to 24 hours.
-	h.ManifestScheduler.Trigger()
+	h.manifestsChanged()
 	httputil.JSON(w, http.StatusOK, detail)
+}
+
+// manifestsChanged applies a panel edit: the sidecar gets the new registry in the
+// background, and sources already listed under the old one stop being playable.
+func (h *Handler) manifestsChanged() {
+	h.ready.clear()
+	h.ManifestScheduler.Trigger()
 }
 
 // manifestURLExists reports whether url is already a stored manifest.
@@ -481,6 +488,7 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 
 	if turnedAutoApproveOn && h.ManifestScheduler != nil {
 		pushCtx, pushCancel := context.WithTimeout(r.Context(), manifestPushTimeout)
+		h.ready.clear()
 		_, pushErr := h.ManifestScheduler.PushNow(pushCtx)
 		pushCancel()
 		if pushErr != nil {
@@ -495,7 +503,7 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 		// later. A label-only edit triggers too — the body carries no label, but a
 		// manifest-set change reaches the sidecar through the pass and nothing else, and
 		// one code path that always fires beats a special case that has to decide.
-		h.ManifestScheduler.Trigger()
+		h.manifestsChanged()
 	}
 
 	readCtx, readCancel := context.WithTimeout(context.WithoutCancel(r.Context()), manifestReadTimeout)
@@ -530,7 +538,7 @@ func (h *Handler) DeleteManifest(w http.ResponseWriter, r *http.Request) {
 	// The cascade removed the provider rows, so the sidecar's pool still names a
 	// manifest this database no longer has. Nothing else would tell it: the body is
 	// built from List, and the next scheduled pass is up to 24 hours away.
-	h.ManifestScheduler.Trigger()
+	h.manifestsChanged()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -595,6 +603,7 @@ func (h *Handler) SyncManifest(w http.ResponseWriter, r *http.Request) {
 
 		if approveHashes && syncErr == nil && h.ManifestScheduler != nil {
 			pushCtx, pushCancel := context.WithTimeout(context.WithoutCancel(r.Context()), manifestPushTimeout)
+			h.ready.clear()
 			_, pushErr := h.ManifestScheduler.PushNow(pushCtx)
 			pushCancel()
 			if pushErr != nil {
@@ -656,7 +665,7 @@ func (h *Handler) SyncManifest(w http.ResponseWriter, r *http.Request) {
 		// already seen the new one in the panel. Same doorbell as the other two writes:
 		// the pass builds the body once, and a sync is exactly the moment its content
 		// changed.
-		h.ManifestScheduler.Trigger()
+		h.manifestsChanged()
 	}
 	httputil.JSON(w, http.StatusOK, shared)
 }
@@ -691,6 +700,7 @@ func (h *Handler) ApproveManifestHashes(w http.ResponseWriter, r *http.Request) 
 	}
 	if h.ManifestScheduler != nil {
 		pushCtx, pushCancel := context.WithTimeout(r.Context(), manifestPushTimeout)
+		h.ready.clear()
 		_, pushErr := h.ManifestScheduler.PushNow(pushCtx)
 		pushCancel()
 		if pushErr != nil {
@@ -796,7 +806,7 @@ func (h *Handler) UpdateManifestProvider(w http.ResponseWriter, r *http.Request)
 		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Veritabanı hatası")
 		return
 	}
-	h.ManifestScheduler.Trigger()
+	h.manifestsChanged()
 	httputil.JSON(w, http.StatusOK, detail)
 }
 

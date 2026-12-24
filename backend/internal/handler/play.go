@@ -73,10 +73,18 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mediaID, candidate, ok := h.resolvePlayTarget(w, r, scope)
+	target, ok := h.resolvePlayTarget(w, r, scope)
 	if !ok {
 		return
 	}
+	mediaID, candidate := target.id, target.candidate
+	cw := &countingResponseWriter{ResponseWriter: w}
+	w = cw
+	defer func() {
+		if cw.status == http.StatusBadGateway {
+			h.ready.fail(target.title, target.sourceID, time.Now())
+		}
+	}()
 
 	download := r.URL.Query().Get("download") == "1"
 	filename := filenameFor(mediaID, candidate.URL)
@@ -104,22 +112,21 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 		if logID > 0 {
 			h.Streamer.RecordBytes(logID, 0)
 		}
-		h.RecordProviderStart(candidate.Provider, candidate.Display, download)
+		h.recordPlayStart(user.ID, target, download)
 		h.serveRewrittenPlaylist(w, r, candidate, filename, download)
 		return
 	}
 
 	// Non-HLS (MP4/MKV) requested as realtime remuxed HLS for in-browser playback.
 	if !download && r.URL.Query().Get("hls") == "1" {
-		h.RecordProviderStart(candidate.Provider, candidate.Display, false)
+		h.recordPlayStart(user.ID, target, false)
 		h.ServeRemuxHLS(w, r, candidate)
 		return
 	}
 
 	// MP4 and anything else: the byte path, unchanged. Range, the stall watchdog
 	// and the content-type substitution all come from the streamer.
-	h.RecordProviderStart(candidate.Provider, candidate.Display, download)
-	cw := &countingResponseWriter{ResponseWriter: w}
+	h.recordPlayStart(user.ID, target, download)
 	defer func() {
 		if n := cw.BytesWritten(); n > 0 {
 			h.RecordProviderTransfer(candidate.Provider, candidate.Display, n, download)
@@ -138,6 +145,14 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// playTarget is one resolved play request.
+type playTarget struct {
+	id        catalog.ID
+	title     titleKey
+	sourceID  string // as the client asked for it
+	candidate provider.Candidate
+}
+
 // resolvePlayTarget runs everything /play and /stream/direct must agree on: the
 // session, the query shape, the resolve, and the media policy check. It writes the
 // error response itself and returns ok=false.
@@ -150,41 +165,45 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 //
 // scope is the title a shared link was made for, nil for a signed-in user. Being here,
 // it is checked on every route that resolves a title.
-func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request, scope *auth.StreamScope) (catalog.ID, provider.Candidate, bool) {
+func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request, scope *auth.StreamScope) (playTarget, bool) {
 	if h.Providers == nil || h.Streamer == nil {
 		httputil.ErrorCode(w, http.StatusServiceUnavailable, httputil.CodePlaybackNotConfigured, "Oynatma servisi yapılandırılmamış")
-		return catalog.ID{}, provider.Candidate{}, false
+		return playTarget{}, false
 	}
 
 	sourceID := strings.TrimSpace(r.URL.Query().Get("src"))
 	if !validSourceID(sourceID) {
 		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSourceId, "Geçersiz kaynak kimliği")
-		return catalog.ID{}, provider.Candidate{}, false
+		return playTarget{}, false
 	}
 
 	// The source id alone cannot rebuild the StreamRequest: it says which
 	// candidate, not which title. The sidecar is stateless and provider URLs are
-	// re-signed per request, so playback re-resolves instead of replaying a cached
-	// URL — and re-resolving needs the media identity, which is why it travels here
-	// rather than being looked up from the id.
+	// re-signed per request, so once a candidate is no longer ready, playback has to
+	// resolve it again, and that needs the media identity.
 	mediaID, season, episode, ok := h.parsePlayIdentity(w, r)
 	if !ok {
-		return catalog.ID{}, provider.Candidate{}, false
+		return playTarget{}, false
 	}
 	if scope != nil && *scope != (auth.StreamScope{MediaID: mediaID.String(), Season: season, Episode: episode}) {
 		middleware.WriteLinkForbidden(w)
-		return catalog.ID{}, provider.Candidate{}, false
+		return playTarget{}, false
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), playResolveBudget)
 	defer cancel()
 
-	// Use the listing's pool without reserving exploration slots.
-	streamReq := h.streamRequestFor(ctx, mediaID.TMDBID, providerMediaType(mediaID.Type), season, episode, false)
-	candidate, found := h.findStreamCandidate(h.Providers.CacheKey(streamReq), sourceID)
+	title := playTitleKey(mediaID, season, episode)
+	epoch := h.ready.begin()
+	candidate, found, failed := h.ready.get(title, sourceID, time.Now())
 	var err error
 	if !found {
-		candidate, err = h.Providers.Resolve(ctx, streamReq, sourceID)
+		// Use the listing's pool without reserving exploration slots.
+		streamReq := h.streamRequestFor(ctx, title.tmdbID, title.mediaType, season, episode, false)
+		streamReq.Fresh = failed
+		if candidate, err = h.Providers.Resolve(ctx, streamReq, sourceID); err == nil {
+			h.ready.put(epoch, title, sourceID, candidate, time.Now().Add(resolvedSourceTTL))
+		}
 	}
 	if err != nil {
 		switch {
@@ -220,7 +239,7 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request, scop
 			slog.Warn("playback resolve failed", "id", mediaID.String(), "err", err)
 			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSourceResolutionFailed, "Kaynak çözümlenemedi")
 		}
-		return catalog.ID{}, provider.Candidate{}, false
+		return playTarget{}, false
 	}
 
 	// The URL came out of a third party's answer, so it goes through the same
@@ -230,10 +249,10 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request, scop
 		slog.Warn("resolved stream URL rejected by the media policy",
 			"id", mediaID.String(), "provider", candidate.Provider, "err", err)
 		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSourceUrlForbidden, "Kaynak adresi güvenlik politikasına uymuyor")
-		return catalog.ID{}, provider.Candidate{}, false
+		return playTarget{}, false
 	}
 
-	return mediaID, candidate, true
+	return playTarget{mediaID, title, sourceID, candidate}, true
 }
 
 // parsePlayIdentity reads which title, and which episode of it, a request names from
@@ -299,10 +318,11 @@ func (h *Handler) Direct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mediaID, candidate, ok := h.resolvePlayTarget(w, r, scope)
+	target, ok := h.resolvePlayTarget(w, r, scope)
 	if !ok {
 		return
 	}
+	mediaID, candidate := target.id, target.candidate
 
 	// One row per (user, media, type) per 12 h, via the same helper /play uses so
 	// the panel's counts stay one vocabulary. The obvious test — two presses, two

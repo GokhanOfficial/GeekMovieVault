@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +58,7 @@ func detailFor(tmdbID int, mediaType string) catalog.ID {
 // raw upstream link to the browser both bypasses our access logs (the provider
 // sees the viewer's IP instead of ours) and leaks the upstream host's catalogue
 // structure. The payload is typed now, so the link-carrying fields that used to be
-// here are gone entirely — videos and downloads are always empty arrays — and the
-// scrub is the defence for the day a field is added back.
+// here are gone entirely, and videos and downloads are always empty arrays.
 func TestMediaDetailNeverShipsUpstreamLinks(t *testing.T) {
 	h, _ := newTestHandler(t)
 	id := detailFor(1, "movie")
@@ -99,66 +100,47 @@ func TestMediaDetailNeverShipsUpstreamLinks(t *testing.T) {
 	}
 }
 
-// TestScrubDetailPayloadDropsLinkShapedKeys is the same guard at the layer that
-// actually enforces it, against a hostile payload rather than a typed one.
-//
-// The typed response cannot carry a link today, which is exactly why this has to be
-// tested directly: the scrub is what stops a field added to catalog.Detail (or to
-// Person, or to Episode) in a later change from shipping one. It is two layers —
-// a top-level allow-list and a recursive deny-list — and both are exercised.
-func TestScrubDetailPayloadDropsLinkShapedKeys(t *testing.T) {
-	hostile := map[string]any{
-		"id":    "tmdb:movie:1",
-		"title": "Başlık",
-		// Not on the allow-list: dropped even though it names nothing URL-shaped.
-		"internal_notes": "sunucuya özel",
-		"upstream_debug": map[string]any{"trace": "x"},
-		"seasons": []any{
-			map[string]any{
-				"season_number": 1,
-				"episodes": []any{
-					map[string]any{
-						"episode_number": 1,
-						"name":           "Pilot",
-						// Denied at any depth, in every spelling the normaliser knows.
-						"link":      "https://cdn.example/e1.mkv",
-						"embed_url": "https://cdn.example/embed",
-						"EmbedURL":  "https://cdn.example/embed2",
-						"stream":    "https://cdn.example/s.m3u8",
-						"headers":   map[string]any{"Referer": "https://cdn.example/"},
-					},
-				},
-			},
-		},
-		"cast": []any{map[string]any{
-			"name":     "Oyuncu",
-			"homepage": "https://imdb.example/person",
-		}},
-		// A genre chip's key is NOT link-shaped and must survive: dropping it left
-		// the chip without the value any filter acts on.
-		"genres": []any{map[string]any{"key": "action", "label_tr": "Aksiyon"}},
-	}
+// TestMediaDetailFieldsAreReviewed keeps a field added to catalog.Detail, Person or
+// Episode from shipping a provider link by accident: every JSON key of the response type
+// must be on this list. The payload used to be marshalled three times per request to
+// check the same thing at run time.
+func TestMediaDetailFieldsAreReviewed(t *testing.T) {
+	reviewed := strings.Fields(`
+		id title type year poster backdrop overview vote_average release_date original_title
+		genre_ids genres runtime tagline status seasons cast crew videos downloads is_favorite
+		episode_name episode_number season_number
+		seasons.season_number seasons.name seasons.episodes
+		seasons.episodes.episode_number seasons.episodes.name seasons.episodes.overview
+		seasons.episodes.still seasons.episodes.air_date seasons.episodes.runtime
+		cast.id cast.name cast.character cast.job cast.department cast.profile cast.order
+		crew.id crew.name crew.character crew.job crew.department crew.profile crew.order
+		genres.key genres.label_tr`)
 
-	scrubbed := scrubDetailPayload(hostile)
-	encoded, err := json.Marshal(scrubbed)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	out := string(encoded)
-
-	for _, forbidden := range []string{
-		"cdn.example", "imdb.example", `"link"`, "embed_url", "EmbedURL",
-		"internal_notes", "upstream_debug", "headers", `"stream"`, "homepage",
-	} {
-		if strings.Contains(out, forbidden) {
-			t.Errorf("the scrubbed payload still contains %q:\n%s", forbidden, out)
+	var walk func(prefix string, typ reflect.Type)
+	walk = func(prefix string, typ reflect.Type) {
+		for typ.Kind() == reflect.Slice || typ.Kind() == reflect.Pointer {
+			typ = typ.Elem()
+		}
+		switch typ.Kind() {
+		case reflect.Map, reflect.Interface:
+			t.Errorf("%s is a %s: its keys cannot be reviewed", prefix, typ)
+		case reflect.Struct:
+			for i := range typ.NumField() {
+				field := typ.Field(i)
+				name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+				switch {
+				case field.Anonymous && name == "":
+					walk(prefix, field.Type)
+				case name == "-" || !field.IsExported():
+				case !slices.Contains(reviewed, prefix+name):
+					t.Errorf("%s%s is new in the detail response; add it here if it carries no provider link", prefix, name)
+				default:
+					walk(prefix+name+".", field.Type)
+				}
+			}
 		}
 	}
-	for _, kept := range []string{"Pilot", "Oyuncu", "Aksiyon", `"key":"action"`} {
-		if !strings.Contains(out, kept) {
-			t.Errorf("the scrub dropped %q, which the page renders:\n%s", kept, out)
-		}
-	}
+	walk("", reflect.TypeFor[MediaDetailOut]())
 }
 
 // TestMediaDetailSeasonsIsNeverNull is the frontend TypeError guard on the detail
@@ -379,35 +361,6 @@ func TestMediaDetailLogsAPageVisitForAuthenticatedUsersOnly(t *testing.T) {
 	}
 	if anonymous != 0 {
 		t.Errorf("an anonymous detail view was logged %d times", anonymous)
-	}
-}
-
-// TestNonNegativeIndexClampsUnusableInput covers the parse at the request
-// boundary, where the error used to be thrown away.
-//
-// The value is no longer used by any route, but the helper stays because the
-// filename helpers and any future index-shaped query share it: "?video_idx=-1"
-// once reached a slice with a negative index and panicked inside the request.
-func TestNonNegativeIndexClampsUnusableInput(t *testing.T) {
-	cases := map[string]int{
-		"":     0, // absent
-		"0":    0,
-		"3":    3,
-		"-1":   0, // the panic trigger
-		"-999": 0,
-		"abc":  0, // Atoi's error used to be discarded
-		"1.5":  0, // not an integer
-		"1e3":  0, // not an integer
-		"0x10": 0, // Atoi is base 10, not Go literal syntax
-		" 2":   0, // Atoi does not trim; also unreachable in
-		// practice, since query values arrive already URL-decoded
-		"+3":                   3, // an explicit sign is a valid index
-		"99999999999999999999": 0, // overflows int64
-	}
-	for raw, want := range cases {
-		if got := nonNegativeIndex(raw); got != want {
-			t.Errorf("nonNegativeIndex(%q) = %d, want %d", raw, got, want)
-		}
 	}
 }
 

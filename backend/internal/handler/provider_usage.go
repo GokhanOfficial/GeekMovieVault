@@ -441,7 +441,15 @@ func (h *Handler) ListTopProviderUsage(ctx context.Context, limit int) []Provide
 // byte while preserving http.Flusher, io.ReaderFrom, and Unwrap.
 type countingResponseWriter struct {
 	http.ResponseWriter
-	n int64
+	n      int64
+	status int // 0 until WriteHeader is called
+}
+
+func (w *countingResponseWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *countingResponseWriter) Write(p []byte) (int, error) {

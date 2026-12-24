@@ -83,13 +83,6 @@ func NewSubtitleClient(cfg *config.Config, opts ...Option) *SubtitleClient {
 	return sc
 }
 
-// FetchAll queries every given manifest concurrently for subtitles matching q,
-// deduplicates by upstream URL, skips broken/404/non-JSON addons gracefully,
-// and orders Turkish first, then English, then other languages.
-func (c *SubtitleClient) FetchAll(ctx context.Context, entries []Entry, q SubtitleQuery) []SubtitleTrack {
-	return c.FetchProgress(ctx, entries, q, 0, nil)
-}
-
 // FetchProgress publishes at most one nonempty partial list after soft.
 // The return value always includes all finished addons in stable order.
 func (c *SubtitleClient) FetchProgress(ctx context.Context, entries []Entry, q SubtitleQuery, soft time.Duration, publish func([]SubtitleTrack)) []SubtitleTrack {

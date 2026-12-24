@@ -8,17 +8,6 @@ export default {
     anime: 'Animes',
     korean: 'Séries coreanas',
   },
-  legacyShelf: {
-    new_releases: 'Últimos filmes',
-    new_series: 'Últimas séries',
-    anime: 'Últimos animes',
-    new_episodes: 'Novos episódios',
-    crime_movies: 'Filmes de crime',
-    mystery_movies: 'Filmes de mistério',
-    action_movies: 'Filmes de ação',
-    korean_series: 'Séries coreanas',
-    animation_movies: 'Filmes de animação',
-  },
   rail: {
     previous: '{title}, itens anteriores',
     next: '{title}, próximos itens',

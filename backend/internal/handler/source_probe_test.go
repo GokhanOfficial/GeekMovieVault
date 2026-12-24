@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,14 +18,11 @@ import (
 
 func testProbe(t *testing.T, h *Handler, stream bool, candidates ...provider.Candidate) *httptest.ResponseRecorder {
 	t.Helper()
-	run := &streamRun{}
 	var ids []string
 	for _, c := range candidates {
-		run.recordCandidate(c)
+		h.ready.put(h.ready.begin(), titleKey{tmdbID: 603, mediaType: "movie"}, provider.SourceID(c), c, time.Now().Add(time.Minute))
 		ids = append(ids, provider.SourceID(c))
 	}
-	key := h.Providers.CacheKey(h.streamRequestFor(context.Background(), 603, "movie", 0, 0, false))
-	h.streamRuns = map[string]*streamRun{key: run}
 	body, _ := json.Marshal(probeRequest{Media: "tmdb:movie:603", Type: "movie", IDs: ids})
 	return doRequest(h.ProbeSources, "POST", "/api/media/sources/probe", string(body), withUser(&models.User{ID: 1}), func(r *http.Request) {
 		if stream {

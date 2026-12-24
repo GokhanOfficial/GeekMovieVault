@@ -22,7 +22,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -60,16 +59,6 @@ type CatalogTypeError struct{ Type string }
 
 func (e CatalogTypeError) Error() string {
 	return fmt.Sprintf("catalogs: type %q has no Stremio catalogue type", e.Type)
-}
-
-// IsAnimeCatalog reports whether an error is the anime refusal.
-//
-// The home builder reports these in failed_sections as a visible gap; it does not
-// treat them as a fetch failure, because nothing went wrong upstream — this project
-// simply has no way to ask.
-func IsAnimeCatalog(err error) bool {
-	var e CatalogTypeError
-	return errors.As(err, &e) && e.Type == "anime"
 }
 
 // CatalogQuery is what the shelf builder asks for.
@@ -413,22 +402,6 @@ func ratingOf(raw string) float64 {
 		return 0
 	}
 	return value
-}
-
-// SortCards orders a shelf the way a viewer reads it.
-//
-// Measured ratings first, highest first; an unmeasured card sorts last. Ties keep
-// their catalogue order, because that is the addon's ranking and it is better
-// information than anything this function could invent — which is why the sort is
-// stable rather than merely deterministic.
-func SortCards(cards []CatalogCard) {
-	sort.SliceStable(cards, func(i, j int) bool {
-		a, b := cards[i], cards[j]
-		if (a.Rating == 0) != (b.Rating == 0) {
-			return b.Rating == 0
-		}
-		return a.Rating > b.Rating
-	})
 }
 
 // CatalogURL builds the URL of one standard Stremio catalogue.

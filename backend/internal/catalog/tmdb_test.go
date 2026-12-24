@@ -1196,9 +1196,6 @@ func TestNotFoundIsNotRetriedAndClassifies(t *testing.T) {
 	if !IsNotFound(err) {
 		t.Errorf("IsNotFound(%v) = false", err)
 	}
-	if IsRateLimited(err) {
-		t.Error("IsRateLimited is true for a 404")
-	}
 	if n := fake.countRequests(); n != 1 {
 		t.Errorf("404 requested %d times, want one attempt", n)
 	}
@@ -1297,8 +1294,9 @@ func TestExhaustedRateLimitIsClassified(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if !IsRateLimited(err) {
-		t.Errorf("IsRateLimited(%v) = false after %d 429s", err, maxAttempts)
+	var status *StatusError
+	if !errors.As(err, &status) || status.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("err = %v after %d 429s, want the 429", err, maxAttempts)
 	}
 	if n := fake.countRequests(); n != maxAttempts {
 		t.Errorf("made %d requests, want %d", n, maxAttempts)

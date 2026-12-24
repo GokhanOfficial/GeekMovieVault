@@ -25,7 +25,7 @@ and PR description MUST follow these non-negotiable rules:
 
 - `backend/` — Go 1.26 (`chi/v5`, `sqlx`, CGO SQLite, `ffmpeg`) API, Kratos session check, signed HLS proxy, pure-remux (`cmd/`, `internal/`).
 - `sidecar/` — Isolated Node 24 (`cheerio`) internal extension runner `:8090` (`src/`, `CONTRACT.md`, offline `*-check.mjs`).
-- `frontend/` — React 18 + Vite + TS + Tailwind + ArtPlayer + lazy `hls.js`, behind Nginx (`nginx*.conf`).
+- `frontend/` — React 19 + Vite + TS + Tailwind + ArtPlayer + lazy `hls.js`, behind Nginx (`nginx*.conf`).
 - `kratos/` — Configuration of the bundled `oryd/kratos:v1.3.1` (compose profile `standalone`; `start.sh` derives addresses and secrets).
 - `docs/` — Architecture, authentication, deployment, addon contract, and local development guides.
 - `scripts/` & `.github/workflows/` — `go.sh`, `check-reproducible.sh`, `rotate-jwt-secret.sh`; `ci.yml`, `image.yml`.
@@ -87,7 +87,7 @@ and PR description MUST follow these non-negotiable rules:
 ## Database & CI
 
 - **SQLite**: WAL, `_foreign_keys=ON`, 6-conn pool (`geekmovie.db` default, overridable via `DATABASE_URL`), embedded
-  migrations `001`–`027` auto-run on boot (`legacy:` IDs are intentional), after a `VACUUM INTO` copy to
+  migrations `001`–`028` auto-run on boot (`legacy:` IDs are intentional), after a `VACUUM INTO` copy to
   `snapshots/` beside the database (newest three kept).
 - **CI gates** (`ci.yml`, SHA-pinned actions, `persist-credentials: false`, `ubuntu-latest`): Go 1.26 `CGO_ENABLED=1`
   (`gofmt -l`, `go vet`, `go build`, `go test -race -coverpkg=./...` >=75%, `golangci-lint`); Sidecar Node 24 offline

@@ -50,7 +50,7 @@ import { useIntersectionObserver } from '../hooks/useIntersectionObserver'
  * type — it was a union of two upstream listings the old panel had no category
  * for — and on TMDB it is a language filter (`with_original_language=ko`). The
  * backend now answers 400 for `?type=korean`, and the home page's
- * `korean_series` shelf, which is a curated row rather than a browse category,
+ * `korean` shelf, which is a curated row rather than a browse category,
  * still exists and still renders it.
  */
 const TYPE_TABS = ['movie', 'serie', 'anime'] as const satisfies readonly MediaType[]

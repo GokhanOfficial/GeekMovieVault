@@ -37,6 +37,9 @@ type schedulerHarness struct {
 	// block, when set, holds every manifest fetch until it is closed. It is how a test
 	// keeps a pass in flight.
 	block chan struct{}
+
+	health     atomic.Value // what the fixture sidecar answers on /healthz
+	allowLists atomic.Int32 // POST /registry/allow-hosts received
 }
 
 func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
@@ -63,6 +66,9 @@ func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
 			// An answer shaped like the sidecar's, reporting every provider in the body
 			// as loaded with a digest. A test that wants a failure edits it.
 			answer := registrySyncAnswer{}
+			if health, ok := h.health.Load().(string); ok {
+				_ = json.Unmarshal([]byte(health), &answer)
+			}
 			for _, m := range body.Manifests {
 				for _, p := range m.Providers {
 					answer.Loaded = append(answer.Loaded, loadedProvider{
@@ -75,6 +81,15 @@ func newSchedulerHarness(t *testing.T, now time.Time) *schedulerHarness {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(answer)
+			return
+		}
+
+		switch r.URL.Path {
+		case "/healthz":
+			fmt.Fprint(w, h.health.Load())
+			return
+		case "/registry/allow-hosts":
+			h.allowLists.Add(1)
 			return
 		}
 
@@ -629,4 +644,45 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("condition not met within 5 s")
+}
+
+// A restarted sidecar has its bundles and lacks only the host allow-list. A push would
+// download everything again, and during an outage replace the pool with less.
+func TestARestartedSidecarGetsOnlyTheAllowList(t *testing.T) {
+	h := newSchedulerHarness(t, time.Now())
+	var afterPush int
+	h.sched.AfterPush = func() { afterPush++ }
+	check := func(what string, pushes, lists int) {
+		t.Helper()
+		h.sched.checkSidecar(t.Context())
+		if gotPushes, gotLists := h.pushCount(), int(h.allowLists.Load()); gotPushes != pushes || gotLists != lists {
+			t.Fatalf("%s: %d pushes and %d allow-lists so far, want %d and %d", what, gotPushes, gotLists, pushes, lists)
+		}
+	}
+
+	h.health.Store(`{"boot_id":"first","generation":1}`)
+	h.sched.pass(t.Context())
+	check("still running", 1, 0)
+	h.health.Store(`{"boot_id":"second","generation":1}`)
+	check("restarted", 1, 1)
+	check("known by now", 1, 1)
+	h.health.Store(`{"boot_id":"third","generation":null}`)
+	check("restarted without a snapshot", 2, 1)
+
+	h.sched.pushMissed = true // an edit was made while it was down
+	h.health.Store(`{"boot_id":"third","generation":1}`)
+	check("missed a push", 3, 1)
+	h.health.Store(`{"ok":true}`)
+	check("older than boot_id", 3, 1)
+	h.srv.Close()
+	check("not running", 3, 1)
+	if afterPush != 3 {
+		t.Errorf("AfterPush ran %d times, want once per push", afterPush)
+	}
+
+	h.sched.pushRetryOverride = time.Millisecond
+	if _, err := h.sched.PushNow(t.Context()); err == nil || !h.sched.pushMissed {
+		t.Errorf("err=%v pushMissed=%v after a push into a closed port", err, h.sched.pushMissed)
+	}
+
 }

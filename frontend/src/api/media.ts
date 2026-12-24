@@ -94,7 +94,7 @@ export interface MediaItem {
   genre_ids: number[]
   genres: GenreRef[]
   runtime: number
-  /** Only present on the latest_episodes shelf. */
+  /** Only present on the new_episodes shelf. */
   episode_name?: string
   episode_number?: number
   season_number?: number
@@ -303,24 +303,13 @@ export interface AddonCatalogOut {
 }
 
 export interface HomeData {
-  latest_movies: MediaItem[]
-  latest_series: MediaItem[]
-  latest_anime: MediaItem[]
-  latest_episodes: MediaItem[]
-  crime_movies: MediaItem[]
-  mystery_movies: MediaItem[]
-  action_movies: MediaItem[]
-  korean_series: MediaItem[]
-  animation_movies: MediaItem[]
   hero: HomeHero | null
-  top_rated: MediaItem[]
   genres: Genre[]
   shelves: Shelf[]
   /**
-   * Addon shelves. Separate from `shelves[]` on purpose: the existing backend
-   * emits the nine legacy keys and `shelves`, and folding addon rows into that
-   * array would change which branch an older client takes. Absent from a build
-   * that ships no addon support — always an array when present, never null.
+   * Addon shelves. Separate from `shelves[]` on purpose: their cards link to the
+   * addon resolver, not to a title page. Absent from a build that ships no addon
+   * support — always an array when present, never null.
    */
   addon_shelves?: AddonShelf[]
   /** All enabled addon catalogues in declaration order for genre/theme browsing. */
@@ -348,7 +337,7 @@ export function toBrowseSort(value?: string | null): BrowseSort {
  * There is no `korean` browse category any more. It used to be a fourth value
  * on the browse endpoint, assembled from two upstream listings; on TMDB it is a
  * language filter (`with_original_language=ko`), not a category. The home page's
- * `korean_series` shelf still exists and is still served — that is a curated
+ * `korean` shelf still exists and is still served — that is a curated
  * row, not the browse type.
  */
 export interface BrowseParams {

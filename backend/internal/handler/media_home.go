@@ -57,8 +57,8 @@ type HeroOut struct {
 	Badge    string            `json:"badge,omitempty"`
 }
 
-// Home section keys. These nine names are the pre-existing public contract of
-// GET /api/media/home and must not be renamed or removed.
+// Home section keys: the cache keys of the nine TMDB lists the shelves are built from,
+// and the names failed_sections reports.
 const (
 	secLatestMovies    = "latest_movies"
 	secLatestSeries    = "latest_series"
@@ -284,7 +284,11 @@ func (h *Handler) loadHome(ctx context.Context, defs []homeSectionDef) homeRefre
 		}
 		lookup, cancel := context.WithTimeout(catalog.WithLanguage(base, catalog.LanguageOf(ctx)), homeBudget)
 		defer cancel()
-		return hc.refresh(lookup, version, pending), nil
+		stats := hc.refresh(lookup, version, pending)
+		// Keep the new releases' names and artwork, so that lists and favourites can
+		// show them without TMDB. Only here: a request served from memory writes nothing.
+		h.cacheMedia(lookup, pickSeedItems(hc.current(), pending, 12)...)
+		return stats, nil
 	})
 	if warm {
 		return previous
@@ -407,11 +411,6 @@ func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
 	// Sections that were not refreshed keep their previous (possibly stale)
 	// contents; a section that never succeeded stays empty.
 	sections := hc.current()
-	for _, def := range defs {
-		if _, ok := sections[def.key]; !ok {
-			sections[def.key] = []catalog.MediaItem{}
-		}
-	}
 
 	heroCtx, heroCalls := catalog.CountUpstream(ctx)
 	payload := h.buildHomePayload(heroCtx, sections)
@@ -466,30 +465,11 @@ func (h *Handler) Home(w http.ResponseWriter, r *http.Request) {
 
 // buildHomePayload assembles the response body from the cached sections.
 func (h *Handler) buildHomePayload(ctx context.Context, sections map[string][]catalog.MediaItem) map[string]any {
-	payload := map[string]any{
-		// --- legacy contract: nine keys, unchanged names ---
-		secLatestMovies:    orEmpty(sections[secLatestMovies]),
-		secLatestSeries:    orEmpty(sections[secLatestSeries]),
-		secLatestAnime:     orEmpty(sections[secLatestAnime]),
-		secLatestEpisodes:  orEmpty(sections[secLatestEpisodes]),
-		secCrimeMovies:     orEmpty(sections[secCrimeMovies]),
-		secMysteryMovies:   orEmpty(sections[secMysteryMovies]),
-		secActionMovies:    orEmpty(sections[secActionMovies]),
-		secKoreanSeries:    orEmpty(sections[secKoreanSeries]),
-		secAnimationMovies: orEmpty(sections[secAnimationMovies]),
+	return map[string]any{
+		"hero":    h.deriveHero(ctx, sections),
+		"genres":  h.visibleGenres(ctx),
+		"shelves": h.buildShelves(ctx, sections, h.deriveTopRated(sections)),
 	}
-
-	topRated := h.deriveTopRated(sections)
-	payload["top_rated"] = topRated
-	payload["hero"] = h.deriveHero(ctx, sections)
-	payload["genres"] = h.visibleGenres(ctx)
-	payload["shelves"] = h.buildShelves(ctx, sections, topRated)
-
-	// Warm the persistent metadata cache for the hero + top rated items so a
-	// later /similar or favourites view can render without upstream.
-	h.cacheMedia(ctx, pickSeedItems(sections, 12)...)
-
-	return payload
 }
 
 func orEmpty(items []catalog.MediaItem) []catalog.MediaItem {
@@ -696,8 +676,7 @@ func (h *Handler) buildShelves(ctx context.Context, sections map[string][]catalo
 		genreShelf("animation", secAnimationMovies, "poster", "Animasyon filmleri", "movie"),
 	}
 
-	// A row with no items is dead weight in the UI; drop it. The legacy keys
-	// above always ship (as []) so the contract holds even when degraded.
+	// A row with no items is dead weight in the UI; drop it.
 	out := shelves[:0]
 	for _, s := range shelves {
 		if len(s.Items) == 0 {
@@ -708,11 +687,14 @@ func (h *Handler) buildShelves(ctx context.Context, sections map[string][]catalo
 	return out
 }
 
-// pickSeedItems returns a handful of items to persist into the media cache.
-func pickSeedItems(sections map[string][]catalog.MediaItem, perSection int) []catalog.MediaItem {
+// pickSeedItems returns the first new films and series of the sections just refreshed.
+func pickSeedItems(sections map[string][]catalog.MediaItem, refreshed []homeSectionDef, perSection int) []catalog.MediaItem {
 	out := make([]catalog.MediaItem, 0, perSection*2)
-	for _, key := range []string{secLatestMovies, secLatestSeries} {
-		items := sections[key]
+	for _, def := range refreshed {
+		if def.key != secLatestMovies && def.key != secLatestSeries {
+			continue
+		}
+		items := sections[def.key]
 		if len(items) > perSection {
 			items = items[:perSection]
 		}

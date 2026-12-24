@@ -41,7 +41,7 @@ flowchart LR
 
 | Servis | Teknoloji | Görev | Güvenlik Sınırı |
 |---|---|---|---|
-| `frontend` | React 18, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA sunumu, CSP ve güvenlik başlıkları, tamponsuz NDJSON/akış proxy'si | Host koruması, sıkı CSP, `X-Forwarded-For` sıfırlama |
+| `frontend` | React 19, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA sunumu, CSP ve güvenlik başlıkları, tamponsuz NDJSON/akış proxy'si | Host koruması, sıkı CSP, `X-Forwarded-For` sıfırlama |
 | `app` | Go 1.26, `chi/v5`, SQLite WAL, `ffmpeg` | Kratos ile oturum doğrulama, TMDB kataloğu, kütüphane, watch-sync, imzalı HLS & pure-remux | `uid 10001`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges` |
 | `provider` | Node 24 Alpine, `cheerio` | Operatörün eklediği Stremio HTTP eklentileri ve JS paketleri için izole çalışma ortamı | `uid 10002`, sadece iç ağ, DB/sır erişimi yok, 3 katmanlı SSRF koruması, Node Permission Model (alt süreç, worker ve native eklenti yok) |
 | `kratos` (isteğe bağlı) | `oryd/kratos:v1.3.1`, SQLite | Hazır gelen kimlik sunucusu, `standalone` profili; merkezi Kratos varsa gerekmez | Dışarıya port açmaz, yönetim API'si yalnız konteynerin loopback'inde, `read_only: true` |

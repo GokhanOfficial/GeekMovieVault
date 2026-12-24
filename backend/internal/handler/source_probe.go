@@ -103,7 +103,6 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	req := h.streamRequestFor(ctx, id.TMDBID, providerMediaType(id.Type), q.Season, q.Episode, false)
-	key := h.Providers.CacheKey(req)
 	cached, _ := h.Providers.CachedSources(req)
 	listed := make(map[string]bool, len(cached.Sources))
 	for _, src := range cached.Sources {
@@ -126,7 +125,7 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 			}
 			probeCtx, stop := context.WithTimeout(ctx, probeTimeout)
 			defer stop()
-			candidate, found := h.findStreamCandidate(key, sid)
+			candidate, found, _ := h.ready.get(titleKeyOf(req), sid, time.Now())
 			if !found {
 				if !listed[sid] {
 					return

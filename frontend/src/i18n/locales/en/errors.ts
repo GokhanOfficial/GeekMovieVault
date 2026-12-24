@@ -185,7 +185,6 @@ export default {
   source_timeout: 'This source didn’t respond in time. Try again or pick another one.',
   source_url_forbidden: 'This source URL was blocked by security rules.',
   sources_unavailable: 'Sources aren’t available right now. Try again.',
-  stream_endpoint_retired: 'This stream address is no longer used.',
   stream_file_not_found: 'Stream file not found. Start playback again.',
   subtitle_download_failed: 'Couldn’t download the subtitle. Try another one.',
   subtitle_link_expired: 'This subtitle link has expired. Refresh the page and try again.',

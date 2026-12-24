@@ -10,6 +10,7 @@ import { PRIMARY_NAV, isActivePath } from '../../lib/nav'
 import AccountMenu from './AccountMenu'
 import BottomNav from './BottomNav'
 import Brand from './Brand'
+import ErrorBoundary from './ErrorBoundary'
 import SearchPalette from './SearchPalette'
 import { useLanguage, useT } from '../../i18n'
 
@@ -147,14 +148,16 @@ export default function AppLayout() {
       </header>
 
       <main id="main" className="flex min-h-dvh flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
-        <Suspense fallback={<div className="page py-12 text-muted-foreground" role="status">{t('common.loadingEllipsis')}</div>}>
-          {/* A page fetched in the old language is mounted again: a slow dictionary or
-              a rolled-back save can switch after the viewer has left the settings.
-              The settings page itself stays, so the picker keeps focus. */}
-          <Fragment key={location.pathname === '/settings' ? 'settings' : language}>
-            <Outlet />
-          </Fragment>
-        </Suspense>
+        <ErrorBoundary resetKey={location.pathname}>
+          <Suspense fallback={<div className="page py-12 text-muted-foreground" role="status">{t('common.loadingEllipsis')}</div>}>
+            {/* A page fetched in the old language is mounted again: a slow dictionary or
+                a rolled-back save can switch after the viewer has left the settings.
+                The settings page itself stays, so the picker keeps focus. */}
+            <Fragment key={location.pathname === '/settings' ? 'settings' : language}>
+              <Outlet />
+            </Fragment>
+          </Suspense>
+        </ErrorBoundary>
       </main>
 
       <SessionNoticeBar />

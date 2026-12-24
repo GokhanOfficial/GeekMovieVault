@@ -74,20 +74,6 @@ func TestProviderSetEnabledAndBulkToggle(t *testing.T) {
 	if err := store.SetProviderEnabled(ctx, "3", "missing", false); !errors.Is(err, ErrProviderNotFound) {
 		t.Errorf("SetProviderEnabled(missing) = %v, want ErrProviderNotFound", err)
 	}
-
-	// Bulk toggle flips all providers of the manifest.
-	if err := store.SetManifestProvidersEnabled(ctx, "3", false); err != nil {
-		t.Fatalf("SetManifestProvidersEnabled(false): %v", err)
-	}
-	rows, err = store.ListProviders(ctx, "3")
-	if err != nil {
-		t.Fatalf("ListProviders: %v", err)
-	}
-	for _, r := range rows {
-		if !r.Disabled {
-			t.Errorf("provider %s remained enabled after SetManifestProvidersEnabled(false)", r.ProviderID)
-		}
-	}
 }
 
 func TestProviderTogglePreservedAcrossSync(t *testing.T) {

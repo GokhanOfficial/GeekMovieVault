@@ -114,12 +114,11 @@ type streamRun struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu         sync.Mutex
-	events     []*streamEventOut
-	candidates map[string]provider.Candidate
-	subs       map[int]chan *streamEventOut
-	nextSub    int
-	done       bool
+	mu      sync.Mutex
+	events  []*streamEventOut
+	subs    map[int]chan *streamEventOut
+	nextSub int
+	done    bool
 	// finishedAt is when finish ran; joinable reads it under the same lock.
 	finishedAt time.Time
 	// cached reports that this run's answer reached the provider cache, so a
@@ -364,11 +363,10 @@ func (h *Handler) newStreamRun(key string, req provider.StreamRequest, parent co
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), h.streamBudget())
 
 	run := &streamRun{
-		key:        key,
-		ctx:        runCtx,
-		cancel:     cancel,
-		candidates: make(map[string]provider.Candidate),
-		subs:       make(map[int]chan *streamEventOut),
+		key:    key,
+		ctx:    runCtx,
+		cancel: cancel,
+		subs:   make(map[int]chan *streamEventOut),
 	}
 
 	// A live cache entry answers this whole request from one replayed `done`. It is
@@ -398,6 +396,7 @@ func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
 	defer run.cancel()
 
 	started := time.Now()
+	epoch := h.ready.begin()
 	succeeded := false
 	// final is the terminal event, held back until the answer is stored: a viewer who
 	// has read `done` may come straight back, and must find the cache already warm.
@@ -422,7 +421,8 @@ func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
 			emittedProviders[event.Provider] = struct{}{}
 
 			if event.Candidate != nil {
-				run.recordCandidate(*event.Candidate)
+				// Playable at once, while the others are still being asked.
+				h.ready.put(epoch, titleKeyOf(req), provider.SourceID(*event.Candidate), *event.Candidate, time.Now().Add(listedSourceTTL))
 			}
 		}
 		if event.T == "done" {
@@ -497,55 +497,6 @@ func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
 		}
 		statCancel()
 	}
-}
-
-// recordCandidate keeps a server-side copy of each streamed candidate on the
-// run so clicking Play while the stream is still running (or after a budget
-// cut-off) resolves immediately without triggering a redundant /streams fan-out.
-func (run *streamRun) recordCandidate(c provider.Candidate) {
-	id := provider.SourceID(c)
-	cloned := c
-	if len(c.Headers) > 0 {
-		cloned.Headers = make(map[string]string, len(c.Headers))
-		for k, v := range c.Headers {
-			cloned.Headers[k] = v
-		}
-	}
-	run.mu.Lock()
-	if run.candidates == nil {
-		run.candidates = make(map[string]provider.Candidate)
-	}
-	run.candidates[id] = cloned
-	run.mu.Unlock()
-}
-
-// findStreamCandidate looks up a candidate emitted by an active or recently
-// finished streamRun for the same request key.
-func (h *Handler) findStreamCandidate(key, sourceID string) (provider.Candidate, bool) {
-	h.streamRunsMu.Lock()
-	run := h.streamRuns[key]
-	h.streamRunsMu.Unlock()
-	if run == nil {
-		return provider.Candidate{}, false
-	}
-	run.mu.Lock()
-	defer run.mu.Unlock()
-	// Live runs are always fresh; finished runs stay valid for playback up to 15m.
-	if run.done && time.Since(run.finishedAt) > 15*time.Minute {
-		return provider.Candidate{}, false
-	}
-	c, ok := run.candidates[sourceID]
-	if !ok {
-		return provider.Candidate{}, false
-	}
-	cloned := c
-	if len(c.Headers) > 0 {
-		cloned.Headers = make(map[string]string, len(c.Headers))
-		for k, v := range c.Headers {
-			cloned.Headers[k] = v
-		}
-	}
-	return cloned, true
 }
 
 // streamEventFor converts a provider event into the outbound shape.

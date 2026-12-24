@@ -8,17 +8,6 @@ export default {
     anime: 'Аниме',
     korean: 'Дорамы',
   },
-  legacyShelf: {
-    new_releases: 'Свежие фильмы',
-    new_series: 'Свежие сериалы',
-    anime: 'Свежее аниме',
-    new_episodes: 'Новые серии',
-    crime_movies: 'Криминал',
-    mystery_movies: 'Детективы',
-    action_movies: 'Боевики',
-    korean_series: 'Дорамы',
-    animation_movies: 'Мультфильмы',
-  },
   rail: {
     previous: '{title} — предыдущие',
     next: '{title} — следующие',

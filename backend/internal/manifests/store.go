@@ -648,6 +648,20 @@ func (s *Store) RecordParse(ctx context.Context, manifestID string, m Manifest) 
 	return nil
 }
 
+// DisabledProviderKeys returns the "<manifest>-<provider>" keys the operator switched off.
+func (s *Store) DisabledProviderKeys(ctx context.Context) (map[string]bool, error) {
+	var keys []string
+	if err := s.DB.SelectContext(ctx, &keys,
+		`SELECT manifest_id || '-' || provider_id FROM manifest_providers WHERE enabled = 0`); err != nil {
+		return nil, fmt.Errorf("manifests: disabled providers: %w", err)
+	}
+	disabled := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		disabled[key] = true
+	}
+	return disabled, nil
+}
+
 // ErrProviderNotFound is returned by SetProviderEnabled when the manifest does
 // not declare a provider with the given id.
 var ErrProviderNotFound = errors.New("provider not found")
@@ -670,20 +684,6 @@ func (s *Store) SetProviderEnabled(ctx context.Context, manifestID, providerID s
 	}
 	if affected, err := res.RowsAffected(); err == nil && affected == 0 {
 		return fmt.Errorf("manifests: set provider %s enabled for %s: %w", providerID, manifestID, ErrProviderNotFound)
-	}
-	return nil
-}
-
-// SetManifestProvidersEnabled enables or disables all provider rows belonging
-// to one manifest.
-func (s *Store) SetManifestProvidersEnabled(ctx context.Context, manifestID string, enabled bool) error {
-	n, ok := parseID(manifestID)
-	if !ok {
-		return fmt.Errorf("manifests: set providers enabled for %q: not a manifest id", manifestID)
-	}
-	if _, err := s.DB.ExecContext(ctx,
-		`UPDATE manifest_providers SET enabled = ? WHERE manifest_id = ?`, enabled, n); err != nil {
-		return fmt.Errorf("manifests: set providers enabled for %s: %w", manifestID, err)
 	}
 	return nil
 }

@@ -16,9 +16,12 @@
 
 import http from 'node:http'
 import { randomUUID } from 'node:crypto'
+import { realpath } from 'node:fs/promises'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { fetchAddonStreams } from './adapters.js'
+import { forgetBundles } from './bundle-loader.js'
 import { fanOutStreams } from './fanout.js'
 import { fanOutStreaming } from './fanout-stream.js'
 import { assertProcessIsolation } from './isolation.js'
@@ -69,6 +72,10 @@ const STREAM_FANOUT_CONCURRENCY = readInt(process.env.STREAM_FANOUT_CONCURRENCY,
 // client would then see a truncated stream. 15 s is comfortably under nginx's
 // 180 s read timeout and under most home routers' idle timeouts.
 const HEARTBEAT_MS = 15 * 1000
+
+// How long an addon whose /stream route answered 403/404/410 is left alone. Some of
+// those are a passing block or a proxy hiccup, so it is a pause and not a verdict.
+const DEAD_ADAPTER_PAUSE_MS = 10 * 60 * 1000
 
 // MAX_BODY_BYTES caps every request body. 64 KiB is well above the largest
 // legitimate sync/query payload; past that, reading it into memory risks OOM.
@@ -242,12 +249,7 @@ function syncRequest(body) {
     throw new HttpError(400, 'bad_request', '"source" must be "panel"')
   }
   const source = 'panel'
-  const allowHosts = new Set(
-    (Array.isArray(body.allow_hosts) ? body.allow_hosts : [])
-      .filter((h) => typeof h === 'string')
-      .map((h) => h.trim().toLowerCase())
-      .filter(Boolean)
-  )
+  const allowHosts = hostSet(body.allow_hosts)
 
   if (!Array.isArray(body.manifests)) {
     throw new HttpError(400, 'bad_request', '"manifests" must be an array')
@@ -257,7 +259,16 @@ function syncRequest(body) {
   return { source, allowHosts, manifests, enabledCount }
 }
 
-export function createApp({ registry, log = console, configPath, rootDir = REGISTRY_DIR }) {
+function hostSet(list) {
+  return new Set(
+    (Array.isArray(list) ? list : [])
+      .filter((h) => typeof h === 'string')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean)
+  )
+}
+
+export function createApp({ registry, log = console, configPath, rootDir = REGISTRY_DIR, now = Date.now }) {
   // The live registry, behind one binding. A sync never mutates this — it builds
   // a whole new Registry beside it and changes the pointer only if the build
   // produced something usable.
@@ -275,10 +286,17 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
   let syncing = null
   let lastSyncAt = registry.lastSyncAt ?? null
 
-  // Addons whose /stream route a sync told us does not exist. Cleared by every
-  // sync, because the operator may have fixed the manifest: a permanent memo
-  // across syncs would make the fix invisible until a restart.
-  const deadAdapters = new Set()
+  // Names this process. A restart serves the snapshot but has lost the host
+  // allow-list, which is not kept on disk: bundles can write there, and one could
+  // grant itself a LAN host. The API compares this id and sends the list again.
+  const bootId = randomUUID()
+
+  // Addons whose /stream route answered 403/404/410: id -> when to ask again.
+  // Cleared by every sync, because the operator may have fixed the manifest.
+  const deadAdapters = new Map()
+  // Addons that have answered since the last sync. Their 404 is about one title,
+  // not about the route.
+  const answeredAdapters = new Set()
   // Providers already reported as "not asked", so the log says it once rather
   // than once per title.
   const notAskedLogged = new Set()
@@ -303,6 +321,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
       syncing: syncing !== null,
       last_sync_at: lastSyncAt,
       generation: registry.generation,
+      boot_id: bootId,
     })
   }
 
@@ -328,6 +347,14 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
    *
    * Answer shapes and the reasoning behind the swap rule are on syncRequest below.
    */
+  // Restores the allow-list after a restart. A whole sync would do it too, but it
+  // downloads every bundle again and would replace a complete snapshot with whatever
+  // a flaky bundle host still serves.
+  async function handleAllowHosts(req, res) {
+    activeAllowHosts = hostSet((await readJSONBody(req)).allow_hosts)
+    sendJSON(res, 200, { boot_id: bootId })
+  }
+
   async function handleSync(req, res) {
     if (syncing) {
       // Deliberately awaited, not rejected: the caller wants a registry to be
@@ -378,6 +405,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
       // A new registry means new manifests, so an addon disabled as dead may now
       // answer. Same for the log-once memo.
       deadAdapters.clear()
+      answeredAdapters.clear()
       notAskedLogged.clear()
       activeAllowHosts = request.allowHosts
       try {
@@ -398,7 +426,15 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
       log.warn(`registry: build gen-${build.generation} loaded nothing usable; keeping the live registry`)
     }
 
+    try {
+      const root = await realpath(rootDir)
+      forgetBundles(root, join(root, `gen-${current.generation}`))
+    } catch (e) {
+      log.warn(`registry: could not release old bundles: ${e && e.message}`)
+    }
+
     return {
+      boot_id: bootId,
       swap: swap ? 'ok' : 'kept',
       generation: build.generation,
       loaded: build.loaded,
@@ -491,35 +527,6 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
     sendJSON(res, 200, { streams: normaliseStreams(raw, providerId, provider.name ?? '') })
   }
 
-  async function handleMeta(req, res) {
-    // `handleCatalog` above already snapshots before awaiting; this one reads
-    // `current` once here and never again, which is the same thing. Kept as a
-    // local rather than an inline read for the reason given there.
-    const registry = current
-    const body = await readJSONBody(req)
-    const providerId = requireString(body, 'provider')
-    const provider = registry.get(providerId)
-    if (!provider || !provider.loaded || !provider.has.includes('getMeta')) {
-      throw new HttpError(404, 'provider_unavailable', `provider ${providerId} cannot resolve a meta`)
-    }
-    const id = requireString(body, 'id')
-
-    let result
-    try {
-      result = await callWithTimeout(() => provider.module.getMeta(id), `${providerId} getMeta`)
-    } catch (e) {
-      if (e && e.code === 'timeout') throw new HttpError(504, 'timeout', `${providerId} did not answer in time`)
-      log.warn(`meta ${providerId} failed: ${describeFailure(e)}`)
-      throw new HttpError(502, 'provider_error', WIRE_PROVIDER_ERROR)
-    }
-
-    // Bundles answer `{meta: {...}}`, `{meta: null}`, or (rarely) the meta object
-    // itself. All three are normalised to `{meta: …|null}` so the Go client has
-    // one shape to decode.
-    const meta = result && typeof result === 'object' && !Array.isArray(result) && 'meta' in result ? result.meta : result
-    sendJSON(res, 200, { meta: meta ? sanitise(meta) : null })
-  }
-
   /**
    * handleStreamsStream is the NDJSON variant of /streams.
    *
@@ -566,7 +573,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
   function makeStreamProviderCaller({ rawId, type, bundleType, season, episode, imdb, allowHosts }) {
     return async (provider) => {
       if (provider.adapter === 'addon') {
-        if (deadAdapters.has(provider.id)) return []
+        if (now() < (deadAdapters.get(provider.id) ?? 0)) return []
         const answer = await fetchAddonStreams({
           baseURL: provider.baseURL,
           mediaType: type,
@@ -584,11 +591,14 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
           return []
         }
         if (answer.dead) {
-          deadAdapters.add(provider.id)
-          log.info(`addon ${provider.id} does not serve /stream; disabling it until the next sync`)
+          if (!answeredAdapters.has(provider.id)) {
+            deadAdapters.set(provider.id, now() + DEAD_ADAPTER_PAUSE_MS)
+            log.info(`addon ${provider.id} does not serve /stream; not asking again for ${DEAD_ADAPTER_PAUSE_MS / 60000} minutes`)
+          }
           return []
         }
         if (answer.error) throw new Error(answer.error)
+        answeredAdapters.add(provider.id)
         return answer.raws
       }
       return provider.module.getStreams(rawId, bundleType, season, episode)
@@ -782,8 +792,8 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
       if (path === '/providers' && req.method === 'GET') return handleProviders(res)
       if (path === '/registry' && req.method === 'GET') return handleRegistry(res)
       if (path === '/registry/sync' && req.method === 'POST') return await handleSync(req, res)
+      if (path === '/registry/allow-hosts' && req.method === 'POST') return await handleAllowHosts(req, res)
       if (path === '/catalog' && req.method === 'POST') return await handleCatalog(req, res)
-      if (path === '/meta' && req.method === 'POST') return await handleMeta(req, res)
       if (path === '/live/streams' && req.method === 'POST') return await handleLiveStreams(req, res)
       if (path === '/streams' && req.method === 'POST') return await handleStreams(req, res)
       if (path === '/streams/stream' && req.method === 'POST') return await handleStreamsStream(req, res)
@@ -791,7 +801,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
       // A known path with the wrong method is worth distinguishing from a typo:
       // it tells a caller their URL is right and their verb is not.
       const knownGet = new Set(['/healthz', '/providers', '/registry'])
-      const knownPost = new Set(['/catalog', '/meta', '/live/streams', '/streams', '/streams/stream', '/registry/sync'])
+      const knownPost = new Set(['/catalog', '/live/streams', '/streams', '/streams/stream', '/registry/sync', '/registry/allow-hosts'])
       if (knownGet.has(path) || knownPost.has(path)) {
         res.setHeader('Allow', knownGet.has(path) ? 'GET' : 'POST')
         return sendError(res, 405, 'method_not_allowed')

@@ -252,17 +252,7 @@ export function makeHomeMeta(overrides: Partial<HomeMeta> = {}): HomeMeta {
 
 export function makeHomeData(overrides: Partial<HomeData> = {}): HomeData {
   return {
-    latest_movies: [],
-    latest_series: [],
-    latest_anime: [],
-    latest_episodes: [],
-    crime_movies: [],
-    mystery_movies: [],
-    action_movies: [],
-    korean_series: [],
-    animation_movies: [],
     hero: null,
-    top_rated: [],
     genres: [],
     shelves: [],
     meta: makeHomeMeta(),

@@ -191,7 +191,6 @@ export default {
   source_timeout: 'La fuente no respondió a tiempo. Inténtalo de nuevo o elige otra.',
   source_url_forbidden: 'No se pudo abrir la dirección de esta fuente por motivos de seguridad.',
   sources_unavailable: 'Las fuentes no están disponibles ahora mismo. Inténtalo de nuevo.',
-  stream_endpoint_retired: 'Esta dirección de emisión ya no está en uso.',
   stream_file_not_found: 'No se encontró el archivo de video. Reinicia la reproducción.',
   subtitle_download_failed: 'No se pudieron descargar los subtítulos. Prueba elegir otros.',
   subtitle_link_expired: 'El enlace de subtítulos caducó. Recarga la página e inténtalo de nuevo.',

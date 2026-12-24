@@ -147,7 +147,6 @@ const (
 	CodeSourceTimeout                 = "source_timeout"
 	CodeSourceUrlForbidden            = "source_url_forbidden"
 	CodeSourcesUnavailable            = "sources_unavailable"
-	CodeStreamEndpointRetired         = "stream_endpoint_retired"
 	CodeStreamFileNotFound            = "stream_file_not_found"
 	CodeSubtitleDownloadFailed        = "subtitle_download_failed"
 	CodeSubtitleLinkExpired           = "subtitle_link_expired"

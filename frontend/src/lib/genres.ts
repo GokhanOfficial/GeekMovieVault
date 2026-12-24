@@ -18,7 +18,7 @@ import { upper } from '../i18n/format'
  *
  * `kore` was removed here because migration 006 deleted the genre that carried
  * it: "Korean" is a language filter in TMDB (`with_original_language=ko`), not a
- * genre, and the home page's korean_series shelf expresses it directly. Keeping
+ * genre, and the home page's `korean` shelf expresses it directly. Keeping
  * the entry would have left a group heading for a category the backend can no
  * longer return.
  */

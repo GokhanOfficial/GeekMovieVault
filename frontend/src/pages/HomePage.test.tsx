@@ -137,7 +137,7 @@ describe('HomePage hero', () => {
 
 describe('HomePage render stability', () => {
   it('TestHomePageSettlesWhenASectionComesBackEmpty', async () => {
-    // The regression: rows were fed `data?.latest_movies || []`, which allocates
+    // The regression: rows were fed `items || []`, which allocates
     // a *new* array on every render; the effect that copied it into row state
     // then re-ran forever (setState → render → fresh [] → effect) and a single
     // failed upstream section pinned the page in a spinner. With a frozen EMPTY
@@ -169,25 +169,6 @@ describe('HomePage render stability', () => {
 
     expect(await screen.findByRole('link', { name: 'Keşfet' })).toBeInTheDocument()
     expect(renderCount.mediaCard).toBe(0)
-  })
-
-  it('TestHomePageRendersALegacyBackendThatHasNoShelves', async () => {
-    // An older backend answers the nine fixed keys and no /shelves; the page
-    // must still build rows out of them.
-    replyWith(
-      'get',
-      '/media/home',
-      makeHomeData({
-        shelves: [],
-        latest_movies: [makeMediaItem({ id: 'tmdb:movie:21', title: 'Eski Film' })],
-        latest_series: [],
-      }),
-    )
-
-    renderWithRouter(<HomePage />, '/home')
-
-    expect(await screen.findByRole('heading', { name: 'Son filmler' })).toBeInTheDocument()
-    expect(screen.getByText('Eski Film')).toBeInTheDocument()
   })
 
   it('TestHomePageShowsTheDegradedNoticeWhenASectionFailed', async () => {
@@ -345,8 +326,8 @@ describe('HomePage addon shelves', () => {
    * Both halves are the point. An addon card's id is the addon's (`tt14173636`), not
    * a media id, so a `/media/{id}` href would render a detail page that 404s — the
    * tile-that-goes-nowhere failure this whole route exists to prevent. And folding
-   * these rows into `shelves[]` would change which branch an existing client takes,
-   * which is why the backend adds a key instead of appending to the array.
+   * these rows into `shelves[]` would give them detail-page links, which is why the
+   * backend adds a key instead of appending to the array.
    */
   it('TestHomePageRendersAddonShelvesUnderTheExistingRows', async () => {
     replyWith(
@@ -376,8 +357,8 @@ describe('HomePage addon shelves', () => {
   })
 
   it('TestHomePageIgnoresAnAbsentAddonShelfArray', async () => {
-    // A build without addon support sends no key at all. That must render the nine
-    // legacy rows and nothing else — not a crash, and not an empty section.
+    // A build without addon support sends no key at all. That must render the
+    // shelves and nothing else — not a crash, and not an empty section.
     replyWith('get', '/media/home', homeWith())
 
     renderWithRouter(<HomePage />, '/home')

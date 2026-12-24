@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"geekmovievault/internal/catalog"
-	"geekmovievault/internal/models"
 )
 
 // mediaID renders the canonical id for a fixture row, so no test spells the
@@ -363,31 +362,6 @@ func TestFavoritesSorting(t *testing.T) {
 
 	rec = doGet(h.ListFavorites, "/api/favorites?type=<script>", withUser(&user))
 	statusIs(t, rec, http.StatusBadRequest)
-}
-
-// TestFavoritesLegacyArrayShape keeps the old clients working. The enriched object
-// is the default because that is what removes the N+1, but an old client that
-// still expects a bare JSON array must be able to ask for it explicitly instead of
-// being broken by the deploy.
-func TestFavoritesLegacyArrayShape(t *testing.T) {
-	h, _ := newTestHandler(t)
-	user := newUser(t, h.DB, "alice", false)
-	seedFavorites(t, h, user.ID, 2)
-
-	rec := doGet(h.ListFavorites, "/api/favorites?legacy=1", withUser(&user))
-	statusIs(t, rec, http.StatusOK)
-
-	var rows []models.Favorite
-	decode(t, rec, &rows)
-	if len(rows) != 2 {
-		t.Fatalf("legacy list has %d rows, want 2", len(rows))
-	}
-	if !strings.Contains(rec.Body.String(), `"media_id"`) {
-		t.Error("the legacy shape lost its fields")
-	}
-	if strings.Contains(rec.Body.String(), `"resolved"`) {
-		t.Error("the legacy shape must not carry the enrichment fields")
-	}
 }
 
 // TestFavoritesRequireAuthentication keeps the endpoint closed: it exposes another

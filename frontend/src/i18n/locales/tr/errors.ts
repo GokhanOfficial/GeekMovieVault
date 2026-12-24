@@ -197,7 +197,6 @@ export default {
   source_timeout: 'Kaynak zamanında yanıt vermedi. Tekrar dene ya da başka bir kaynak seç.',
   source_url_forbidden: 'Bu kaynağın adresi güvenlik kurallarına uymadığı için açılamadı.',
   sources_unavailable: 'Kaynaklar şu anda alınamıyor. Tekrar dene.',
-  stream_endpoint_retired: 'Bu yayın adresi artık kullanılmıyor.',
   stream_file_not_found: 'Yayın dosyası bulunamadı. Oynatmayı yeniden başlat.',
   subtitle_download_failed: 'Altyazı indirilemedi. Başka bir altyazı seçmeyi dene.',
   subtitle_link_expired: 'Altyazı bağlantısının süresi doldu. Sayfayı yenileyip tekrar dene.',

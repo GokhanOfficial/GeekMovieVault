@@ -132,7 +132,7 @@ func TestSRTToWebVTTHandlesUTF8BOMAndTurkishCP1254(t *testing.T) {
 	}
 }
 
-func TestSubtitleClientFetchAllSortsTurkishFirstAndSkipsDeadAddons(t *testing.T) {
+func TestSubtitleClientSortsTurkishFirstAndSkipsDeadAddons(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/subpool/subtitles/movie/tt0133093.json":
@@ -161,10 +161,10 @@ func TestSubtitleClientFetchAllSortsTurkishFirstAndSkipsDeadAddons(t *testing.T)
 		{ID: "3", URL: srv.URL + "/disabled/manifest.json", Label: "Disabled", Enabled: false, HasSubtitles: true},
 	}
 
-	tracks := client.FetchAll(context.Background(), entries, SubtitleQuery{
+	tracks := client.FetchProgress(context.Background(), entries, SubtitleQuery{
 		MediaType: "movie",
 		IMDbID:    "tt0133093",
-	})
+	}, 0, nil)
 	if len(tracks) != 2 {
 		t.Fatalf("got %d tracks, want 2 (deduplicated): %+v", len(tracks), tracks)
 	}
@@ -211,9 +211,9 @@ func TestSubtitleClientFiltersQuotaLimitedTracksAndKeepsFreeOnes(t *testing.T) {
 
 	cfg := &config.Config{ManifestHosts: "127.0.0.1"}
 	client := NewSubtitleClient(cfg)
-	tracks := client.FetchAll(context.Background(), []Entry{
+	tracks := client.FetchProgress(context.Background(), []Entry{
 		{ID: "1", URL: srv.URL + "/manifest.json", Label: "SubPool", Enabled: true, HasSubtitles: true},
-	}, SubtitleQuery{MediaType: "movie", IMDbID: "tt9362722"})
+	}, SubtitleQuery{MediaType: "movie", IMDbID: "tt9362722"}, 0, nil)
 
 	if len(tracks) != 2 {
 		t.Fatalf("got %d tracks, want 2 free tracks only: %+v", len(tracks), tracks)

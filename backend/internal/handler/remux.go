@@ -152,10 +152,11 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mediaID, candidate, ok := h.resolvePlayTarget(w, r, scope)
+	target, ok := h.resolvePlayTarget(w, r, scope)
 	if !ok {
 		return
 	}
+	mediaID, candidate := target.id, target.candidate
 
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 	if format == "" {
@@ -168,7 +169,7 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 
 	logID := h.createOrFetchDownloadLog(user.ID, mediaID.String(), string(mediaID.Type))
 	baseName := filenameFor(mediaID, candidate.URL)
-	h.RecordProviderStart(candidate.Provider, candidate.Display, true)
+	h.recordPlayStart(user.ID, target, true)
 
 	// Direct MP4/MKV sources stream straight through without spawning ffmpeg.
 	if candidate.Format != provider.FormatHLS && !isPlaylistURL(candidate.URL) {

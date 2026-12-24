@@ -563,3 +563,34 @@ func TestBeginReservesWriterBeforeReading(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Migration 028 dropped the indexes that repeated these; the lookups must still search an
+// index and not scan the table.
+func TestLookupsStillUseAnIndex(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "plan.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"SELECT * FROM users WHERE username = 'a'",
+		"SELECT * FROM watch_progress WHERE user_id = 1 AND media_id = 'a' ORDER BY updated_at DESC, season DESC, episode DESC",
+		"DELETE FROM watch_progress WHERE user_id = 1 AND media_id = 'a'",
+		"SELECT * FROM media_cache WHERE media_id = 'a' AND media_type = 'movie' AND language = 'tr'",
+		"SELECT * FROM media_cache WHERE media_id IN ('a', 'b') AND language = 'tr'",
+	} {
+		var plan []struct {
+			ID, Parent, Notused int
+			Detail              string
+		}
+		if err := db.Select(&plan, "EXPLAIN QUERY PLAN "+query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		if len(plan) == 0 || !strings.HasPrefix(plan[0].Detail, "SEARCH") {
+			t.Errorf("%s\nplan: %+v, want an index search", query, plan)
+		}
+	}
+}

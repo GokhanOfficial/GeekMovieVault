@@ -41,7 +41,7 @@ flowchart LR
 
 | Service | Tech Stack | Role | Security Posture |
 |---|---|---|---|
-| `frontend` | React 18, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA delivery, CSP & security headers, unbuffered NDJSON/stream proxy | Non-privileged host guard, strict CSP, overwrites `X-Forwarded-For` |
+| `frontend` | React 19, TypeScript, Vite, Tailwind, ArtPlayer, Nginx | SPA delivery, CSP & security headers, unbuffered NDJSON/stream proxy | Non-privileged host guard, strict CSP, overwrites `X-Forwarded-For` |
 | `app` | Go 1.26, `chi/v5`, SQLite WAL, `ffmpeg` | Session check against Kratos, TMDB catalogue, user library, watch-sync, signed HLS & pure-remux proxy | `uid 10001`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges` |
 | `provider` | Node 24 Alpine, `cheerio` | Isolated runtime for operator-added Stremio HTTP addons & extension bundles | `uid 10002`, internal network only, no DB/secrets access, 3-layer SSRF guard, Node Permission Model (no child processes, workers or native add-ons) |
 | `kratos` (optional) | `oryd/kratos:v1.3.1`, SQLite | Bundled identity server, profile `standalone`; not needed with a central Kratos | No published port, admin API on container loopback only, `read_only: true` |

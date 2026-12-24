@@ -40,6 +40,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -91,6 +92,10 @@ const (
 	pushRetryBudget   = 90 * time.Second
 	pushRetryInterval = 3 * time.Second
 
+	// sidecarCheckInterval is how soon a restarted sidecar is noticed; see checkSidecar.
+	sidecarCheckInterval = time.Minute
+	sidecarCheckTimeout  = 5 * time.Second
+
 	// maxPushResponseBytes caps the push's answer. The answer carries one entry per
 	// provider in the pool — 81 today — and each is a few hundred bytes; 4 MiB is
 	// twenty times the largest answer the contract permits and exists so a service
@@ -140,6 +145,15 @@ type Scheduler struct {
 	// passMu serializes pass() and PushNow() so a synchronous operator push and a
 	// background scheduler pass never overlap on the sidecar or RecordLoads.
 	passMu sync.Mutex
+
+	// sidecarBoot is the boot_id of the sidecar process that is up to date, and
+	// pushMissed is true after a push that found it down. Guarded by passMu.
+	sidecarBoot string
+	pushMissed  bool
+
+	// AfterPush, when set before Run, is called after each push the sidecar answered:
+	// from then on it no longer asks the providers the panel removed.
+	AfterPush func()
 }
 
 // SchedulerOption configures a Scheduler. The set is deliberately tiny: a clock,
@@ -291,6 +305,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 	s.pass(ctx)
 	ticker := time.NewTicker(schedulerInterval)
 	defer ticker.Stop()
+	sidecar := time.NewTicker(sidecarCheckInterval)
+	defer sidecar.Stop()
 
 	for {
 		select {
@@ -302,8 +318,77 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.pass(ctx)
 		case <-s.trigger:
 			s.pass(ctx)
+		case <-sidecar.C:
+			s.checkSidecar(ctx)
 		}
 	}
+}
+
+// checkSidecar brings a sidecar up to date that restarted or missed a push. An
+// unreachable one is left for the next tick.
+//
+// A restarted sidecar has its bundles from the snapshot and lacks only the host
+// allow-list. It gets just that: a push downloads every bundle again, and would replace
+// a complete pool with what a failing bundle host still serves.
+func (s *Scheduler) checkSidecar(ctx context.Context) {
+	var health struct {
+		BootID     string `json:"boot_id"`
+		Generation *int   `json:"generation"`
+	}
+	if err := s.sidecarJSON(ctx, http.MethodGet, "/healthz", nil, &health); err != nil || health.BootID == "" {
+		return // not running, or older than boot_id
+	}
+	s.passMu.Lock()
+	known, missed := s.sidecarBoot, s.pushMissed
+	s.passMu.Unlock()
+
+	var err error
+	switch {
+	case missed || health.Generation == nil && health.BootID != known:
+		_, err = s.PushNow(ctx)
+	case health.BootID != known:
+		body := map[string][]string{"allow_hosts": s.cfg.ManifestHostAllowlist()}
+		if err = s.sidecarJSON(ctx, http.MethodPost, "/registry/allow-hosts", body, nil); err == nil {
+			s.passMu.Lock()
+			s.sidecarBoot = health.BootID
+			s.passMu.Unlock()
+		}
+	default:
+		return
+	}
+	if err != nil {
+		slog.Warn("manifest scheduler: could not update the restarted sidecar", "err", err)
+		return
+	}
+	slog.Info("manifest scheduler: the sidecar is up to date again", "full_push", missed || health.Generation == nil)
+}
+
+// sidecarJSON makes one small request to the sidecar.
+func (s *Scheduler) sidecarJSON(ctx context.Context, method, path string, body, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, sidecarCheckTimeout)
+	defer cancel()
+	var payload bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&payload).Encode(body); err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, s.baseURL+path, &payload)
+	if err != nil {
+		return err
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("sidecar answered %d to %s", resp.StatusCode, path)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, maxPushResponseBytes)).Decode(out)
 }
 
 // passStats is what one pass did, for the log line and for tests.
@@ -502,6 +587,7 @@ type registryCatalog struct {
 // RecordLoads has nothing to write and the panel keeps showing the previous
 // measurement — which is also true.
 type registrySyncAnswer struct {
+	BootID string           `json:"boot_id"`
 	Loaded []loadedProvider `json:"loaded"`
 	Failed []failedProvider `json:"failed"`
 }
@@ -680,6 +766,9 @@ func (s *Scheduler) push(ctx context.Context) ([]ProviderLoad, error) {
 	for attempt := 0; ; attempt++ {
 		resp, err := s.client.Do(req)
 		if err != nil {
+			// Not after a timeout: that push was too slow, and repeating it every minute
+			// would keep the sidecar rebuilding.
+			s.pushMissed = !os.IsTimeout(err) && !errors.Is(err, context.Canceled)
 			// Only a failure to reach the sidecar is retried; see this function's comment.
 			if !isDialFailure(err) {
 				return nil, fmt.Errorf("manifests: registry push: %w", err)
@@ -727,6 +816,10 @@ func (s *Scheduler) push(ctx context.Context) ([]ProviderLoad, error) {
 		var answer registrySyncAnswer
 		if err := json.Unmarshal(raw, &answer); err != nil {
 			return nil, fmt.Errorf("manifests: registry push: decode answer: %w", err)
+		}
+		s.sidecarBoot, s.pushMissed = answer.BootID, false
+		if s.AfterPush != nil {
+			s.AfterPush()
 		}
 		return answer.loads(), nil
 	}

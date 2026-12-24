@@ -73,11 +73,6 @@ func (h *Handler) ListFavorites(w http.ResponseWriter, r *http.Request) {
 	// Backward compatibility escape hatch: an old client that still expects a
 	// bare JSON array can ask for it explicitly. The default is the enriched
 	// object, which is what removes the N+1.
-	if r.URL.Query().Get("legacy") == "1" {
-		h.listFavoritesLegacy(w, user)
-		return
-	}
-
 	sortKey := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("sort")))
 	if sortKey == "" {
 		sortKey = "created_at"
@@ -144,21 +139,6 @@ func (h *Handler) ListFavorites(w http.ResponseWriter, r *http.Request) {
 		Unresolve: unresolved,
 		Degraded:  unresolved > 0,
 	})
-}
-
-// listFavoritesLegacy serves the pre-enrichment array shape.
-func (h *Handler) listFavoritesLegacy(w http.ResponseWriter, user *models.User) {
-	var favorites []models.Favorite
-	if err := h.DB.Select(&favorites,
-		"SELECT id, user_id, media_id, media_type, created_at FROM favorites WHERE user_id = ? ORDER BY created_at DESC",
-		user.ID); err != nil {
-		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeDatabaseError, "Database error")
-		return
-	}
-	if favorites == nil {
-		favorites = []models.Favorite{}
-	}
-	httputil.JSON(w, http.StatusOK, favorites)
 }
 
 // enrichFavorites resolves display metadata for each favourite in parallel.

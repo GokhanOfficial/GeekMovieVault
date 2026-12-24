@@ -251,9 +251,6 @@ func New(h *handler.Handler, cfg *config.Config) chi.Router {
 			// ?token=, so a shareable playback link cannot be replayed against
 			// the rest of the API.
 			sr.Use(h.Auth.StreamOptional)
-			sr.With(streamLimit.Middleware(byUser)).Get("/proxy", h.StreamProxy)
-			sr.With(streamLimit.Middleware(byUser)).Get("/proxy/{filename}", h.StreamProxy)
-
 			// The playback entry point. It takes ?token= like /proxy does (a
 			// <video> element cannot send an Authorization header), and the
 			// handler itself refuses an anonymous caller.

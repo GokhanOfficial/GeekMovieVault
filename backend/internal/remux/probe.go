@@ -9,12 +9,6 @@ import (
 	"strings"
 )
 
-// Probe inspects inputURL using ffprobe to find the best video stream, all
-// audio streams, and all subtitle streams.
-func Probe(ctx context.Context, inputURL string, headers map[string]string) (ProbeResult, error) {
-	return ProbeWithBinary(ctx, "ffprobe", inputURL, headers)
-}
-
 // ProbeWithBinary runs ffprobe at binaryPath against inputURL.
 // If the standard probe fails (for example, an HLS master playlist whose
 // segments use disguised extensions such as .jpg or .gif), it retries once
