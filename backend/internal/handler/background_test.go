@@ -449,11 +449,10 @@ func TestSubmittingAfterHandlerCloseIsANoOp(t *testing.T) {
 	}
 }
 
-// waitForPool blocks until the pool has no queued and no running work. It uses the
-// suite's own waitFor rather than a second, differently-tuned copy of it.
+// waitForPool blocks until every job submitted so far has ended.
 func waitForPool(t *testing.T, pool *backgroundPool) {
 	t.Helper()
-	waitFor(t, func() bool { return pool.running.Load() == 0 && len(pool.jobs) == 0 && len(pool.trackingJobs) == 0 })
+	waitFor(t, func() bool { return pool.unfinished() == 0 })
 }
 
 // closePool is a t.Cleanup helper that gives the workers a chance to finish.

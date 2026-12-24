@@ -87,6 +87,7 @@ type backgroundPool struct {
 	dropped  atomic.Int64
 	failed   atomic.Int64
 	running  atomic.Int64
+	finished atomic.Int64
 }
 
 type namedJob struct {
@@ -144,7 +145,14 @@ func (p *backgroundPool) run(jobs <-chan namedJob) {
 	}
 }
 
+// unfinished counts the accepted jobs that have not ended. An empty queue and no running
+// job do not say that: a worker that has just taken a job is in neither count.
+func (p *backgroundPool) unfinished() int64 {
+	return p.accepted.Load() - p.finished.Load()
+}
+
 func (p *backgroundPool) execute(job namedJob) {
+	defer p.finished.Add(1)
 	p.running.Add(1)
 	defer p.running.Add(-1)
 
@@ -251,7 +259,7 @@ func (p *backgroundPool) Close(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		slog.Warn("background jobs did not drain before shutdown",
-			"running", p.running.Load(), "err", ctx.Err())
+			"running", p.running.Load(), "unfinished", p.unfinished(), "err", ctx.Err())
 		return ctx.Err()
 	}
 }
