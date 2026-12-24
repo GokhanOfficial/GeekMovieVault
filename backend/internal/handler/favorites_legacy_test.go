@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"geekmovievault/internal/catalog"
 )
@@ -41,19 +40,7 @@ func favoriteIDs(t *testing.T, h *Handler) []string {
 // leaves the pool running, so a test can make a second request.
 func waitBackground(t *testing.T, h *Handler) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		p := h.background()
-		if len(p.jobs) == 0 && p.running.Load() == 0 {
-			// A job is in neither place for an instant between the two; look again.
-			time.Sleep(20 * time.Millisecond)
-			if len(p.jobs) == 0 && p.running.Load() == 0 {
-				return
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("background jobs did not finish")
+	waitForPool(t, h.background())
 }
 
 func searchResult(items ...catalog.MediaItem) func(string, catalog.MediaType, int) (catalog.Page, error) {

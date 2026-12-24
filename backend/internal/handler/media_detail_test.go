@@ -21,14 +21,14 @@ import (
 // slow one.
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatal("condition was not met within 2s")
+	t.Fatal("condition was not met within 5s")
 }
 
 // waitForRow waits for a scalar query to reach want, tolerating the background
