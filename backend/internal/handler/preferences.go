@@ -83,9 +83,8 @@ func normalizePair(pair []*string) bool {
 
 func (h *Handler) Preferences(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Oturum açılmamış")
 		return
 	}
 	var row *sql.Row

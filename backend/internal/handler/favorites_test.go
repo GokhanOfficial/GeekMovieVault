@@ -371,7 +371,7 @@ func TestFavoritesRequireAuthentication(t *testing.T) {
 
 	rec := doGet(h.ListFavorites, "/api/favorites")
 	statusIs(t, rec, http.StatusUnauthorized)
-	bodyContains(t, rec, "Not authenticated")
+	bodyContains(t, rec, "authentication_required")
 
 	rec = doRequest(h.AddFavorite, http.MethodPost, "/api/favorites",
 		`{"media_id":"tmdb:movie:1","media_type":"movie"}`)

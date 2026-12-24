@@ -22,7 +22,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"geekmovievault/internal/auth"
@@ -72,54 +71,7 @@ type liveStreamer interface {
 	LiveStreams(ctx context.Context, providerKey, id string) (provider.StreamsResult, error)
 }
 
-// liveEntry is one channel's cached answer.
-type liveEntry struct {
-	streams   provider.StreamsResult
-	fetchedAt time.Time
-}
-
-// liveCache holds recent channel listings so a click on a listed row resolves
-// against the answer the viewer saw.
-type liveCache struct {
-	mu      sync.Mutex
-	entries map[string]liveEntry
-}
-
 func liveKey(providerKey, id string) string { return providerKey + "\x00" + id }
-
-func (c *liveCache) get(key string, now time.Time) (provider.StreamsResult, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.entries[key]
-	if !ok || now.Sub(entry.fetchedAt) >= liveCacheTTL {
-		return provider.StreamsResult{}, false
-	}
-	return entry.streams, true
-}
-
-func (c *liveCache) put(key string, streams provider.StreamsResult, now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = make(map[string]liveEntry)
-	}
-	if len(c.entries) >= liveCacheMaxEntries {
-		for k, e := range c.entries {
-			if now.Sub(e.fetchedAt) >= liveCacheTTL {
-				delete(c.entries, k)
-			}
-		}
-		if len(c.entries) >= liveCacheMaxEntries {
-			// Still full of live entries: drop one arbitrary entry. Map order is
-			// random, which is fine for a backstop that should never be reached.
-			for k := range c.entries {
-				delete(c.entries, k)
-				break
-			}
-		}
-	}
-	c.entries[key] = liveEntry{streams: streams, fetchedAt: now}
-}
 
 // liveStreams returns the channel's candidates, from the cache unless fresh is
 // set. A transport failure is not cached.
@@ -130,7 +82,7 @@ func (h *Handler) liveStreams(ctx context.Context, card auth.AddonCardPayload, f
 	}
 	key := liveKey(card.Provider, card.ID)
 	if !fresh {
-		if cached, hit := h.live.get(key, time.Now()); hit {
+		if cached, hit := h.live.Get(key); hit {
 			return cached, nil
 		}
 	}
@@ -140,7 +92,7 @@ func (h *Handler) liveStreams(ctx context.Context, card auth.AddonCardPayload, f
 	if err != nil {
 		return provider.StreamsResult{}, err
 	}
-	h.live.put(key, streams, time.Now())
+	h.live.Put(key, streams, time.Now().Add(liveCacheTTL), liveCacheMaxEntries)
 	return streams, nil
 }
 
@@ -230,7 +182,7 @@ func (h *Handler) LivePlay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rememberProviderHeaders(candidate.Provider, candidate.Headers)
+	h.rememberProviderHeaders(candidate.Provider, candidate.Headers)
 	filename := sanitizeFilename(card.Title)
 	if filename == "" {
 		filename = "canli-tv"

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"geekmovievault/internal/manifests"
@@ -203,42 +204,40 @@ func TestADisabledProviderStopsPlaying(t *testing.T) {
 	})
 }
 
-func TestReadySourcesExpireAndStayBounded(t *testing.T) {
-	var ready readySources
-	now := time.Now()
-	title := titleKey{tmdbID: 603, mediaType: "movie"}
-	headers := map[string]string{"Referer": "https://a.example/"}
-	ready.put(ready.begin(), title, "a", provider.Candidate{URL: "https://cdn.example/a", Headers: headers}, now.Add(time.Minute))
-	headers["Referer"] = "changed"
+func TestReadySourcesExpire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ready readySources
+		title := titleKey{tmdbID: 603, mediaType: "movie"}
+		headers := map[string]string{"Referer": "https://a.example/"}
+		ready.put(ready.begin(), title, "a", provider.Candidate{URL: "https://cdn.example/a", Headers: headers}, time.Now().Add(time.Minute))
+		headers["Referer"] = "changed"
 
-	got, ok, _ := ready.get(title, "a", now)
-	if !ok || got.Headers["Referer"] != "https://a.example/" {
-		t.Fatalf("got %+v ok=%v, want a private copy", got, ok)
-	}
-	if _, ok, _ := ready.get(titleKey{tmdbID: 603, mediaType: "series", season: 1, episode: 1}, "a", now); ok {
-		t.Error("a source of one title was returned for another")
-	}
-	if _, ok, _ := ready.get(title, "a", now.Add(time.Minute)); ok {
-		t.Error("an expired source was returned")
-	}
-	for i := range maxReadySources + 10 {
-		ready.put(ready.begin(), titleKey{tmdbID: i}, "a", provider.Candidate{}, now.Add(time.Hour))
-	}
-	if n := len(ready.sources); n > maxReadySources {
-		t.Errorf("%d sources are kept, want at most %d", n, maxReadySources)
-	}
+		got, ok, _ := ready.get(title, "a")
+		if !ok || got.Headers["Referer"] != "https://a.example/" {
+			t.Fatalf("got %+v ok=%v, want a private copy", got, ok)
+		}
+		if _, ok, _ := ready.get(titleKey{tmdbID: 603, mediaType: "series", season: 1, episode: 1}, "a"); ok {
+			t.Error("a source of one title was returned for another")
+		}
+		time.Sleep(time.Minute)
+		if _, ok, _ := ready.get(title, "a"); ok {
+			t.Error("an expired source was returned")
+		}
 
-	play := playStart{userID: 1, source: readyKey{title, "a"}}
-	if !ready.started(play, now) || ready.started(play, now.Add(5*time.Hour)) || ready.started(play, now.Add(10*time.Hour)) {
-		t.Error("requests of one long viewing were counted more than once")
-	}
-	if !ready.started(play, now.Add(17*time.Hour)) {
-		t.Error("watching again the next day was not counted")
-	}
-	for i := range maxPlayStarts + 10 {
-		ready.started(playStart{userID: i}, now)
-	}
-	if n := len(ready.starts); n > maxPlayStarts {
-		t.Errorf("%d starts are kept, want at most %d", n, maxPlayStarts)
-	}
+		play := playStart{userID: 1, source: readyKey{title, "a"}}
+		counted := 0
+		for range 3 { // ten hours of watching, with a seek every five
+			if ready.started(play) {
+				counted++
+			}
+			time.Sleep(5 * time.Hour)
+		}
+		if counted != 1 {
+			t.Errorf("one long viewing counted %d times", counted)
+		}
+		time.Sleep(playStartWindow)
+		if !ready.started(play) {
+			t.Error("watching again the next day was not counted")
+		}
+	})
 }

@@ -18,6 +18,7 @@ import (
 	"geekmovievault/internal/middleware"
 	"geekmovievault/internal/provider"
 	"geekmovievault/internal/remux"
+	"geekmovievault/internal/ttlcache"
 )
 
 const (
@@ -54,15 +55,10 @@ type sourceInfo struct {
 	Direct     bool        `json:"directPlayable"`
 }
 
-type probeEntry struct {
-	info    sourceInfo
-	expires time.Time
-}
 type sourceProbeCache struct {
 	once    sync.Once
 	slots   chan struct{}
-	mu      sync.Mutex
-	entries map[[32]byte]probeEntry
+	infos   ttlcache.Cache[[32]byte, sourceInfo]
 	flights singleflight.Group
 }
 
@@ -110,7 +106,6 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 	}
 	h.probes.once.Do(func() {
 		h.probes.slots = make(chan struct{}, probeWorkers)
-		h.probes.entries = make(map[[32]byte]probeEntry)
 	})
 	results := make(chan sourceInfo, len(ids))
 	for _, sid := range q.IDs {
@@ -125,7 +120,7 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 			}
 			probeCtx, stop := context.WithTimeout(ctx, probeTimeout)
 			defer stop()
-			candidate, found, _ := h.ready.get(titleKeyOf(req), sid, time.Now())
+			candidate, found, _ := h.ready.get(titleKeyOf(req), sid)
 			if !found {
 				if !listed[sid] {
 					return
@@ -183,11 +178,8 @@ func (h *Handler) probeCandidate(ctx context.Context, c provider.Candidate) (sou
 	key := sha256.Sum256(raw)
 	cache := &h.probes
 	ch := cache.flights.DoChan(string(key[:]), func() (any, error) {
-		cache.mu.Lock()
-		entry := cache.entries[key]
-		cache.mu.Unlock()
-		if time.Now().Before(entry.expires) {
-			return entry.info, nil
+		if info, ok := cache.infos.Get(key); ok {
+			return info, nil
 		}
 		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), probeTimeout)
 		defer cancel()
@@ -210,19 +202,7 @@ func (h *Handler) probeCandidate(ctx context.Context, c provider.Candidate) (sou
 			return nil, err
 		}
 		info := sourceMetadata(p, c.URL)
-		cache.mu.Lock()
-		defer cache.mu.Unlock()
-		if len(cache.entries) >= probeCacheLimit {
-			var oldest [32]byte
-			var expiry time.Time
-			for k, v := range cache.entries {
-				if expiry.IsZero() || v.expires.Before(expiry) {
-					oldest, expiry = k, v.expires
-				}
-			}
-			delete(cache.entries, oldest)
-		}
-		cache.entries[key] = probeEntry{info, time.Now().Add(30 * time.Minute)}
+		cache.infos.Put(key, info, time.Now().Add(30*time.Minute), probeCacheLimit)
 		return info, nil
 	})
 	select {

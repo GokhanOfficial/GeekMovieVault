@@ -92,9 +92,8 @@ func pathParam(r *http.Request, names ...string) string {
 // ListIntegrations handles GET /api/user/integrations.
 // Returns masked statuses for trakt, simkl, and mdblist — never raw secrets.
 func (h *Handler) ListIntegrations(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -116,9 +115,8 @@ func (h *Handler) ListIntegrations(w http.ResponseWriter, r *http.Request) {
 // SaveIntegration handles PUT /api/user/integrations/{provider}.
 // Empty secret fields preserve any existing stored secrets.
 func (h *Handler) SaveIntegration(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -180,9 +178,8 @@ func (h *Handler) SaveIntegration(w http.ResponseWriter, r *http.Request) {
 
 // DeleteIntegrationCredentials reverts to the server application.
 func (h *Handler) DeleteIntegrationCredentials(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, 401, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -210,9 +207,8 @@ func (h *Handler) DeleteIntegrationCredentials(w http.ResponseWriter, r *http.Re
 // DeleteIntegration handles DELETE /api/user/integrations/{provider}.
 // Best-effort revokes upstream tokens and preserves personal OAuth application credentials.
 func (h *Handler) DeleteIntegration(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -236,9 +232,8 @@ func (h *Handler) DeleteIntegration(w http.ResponseWriter, r *http.Request) {
 
 // SyncIntegration handles POST /api/user/integrations/{provider}/sync.
 func (h *Handler) SyncIntegration(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -271,9 +266,8 @@ func (h *Handler) SyncIntegration(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) TouchIntegrations(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, 401, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if h.DB != nil {
@@ -292,9 +286,8 @@ func (h *Handler) RetryIntegrationOutbox(w http.ResponseWriter, r *http.Request)
 	h.integrationData(w, r, true)
 }
 func (h *Handler) integrationData(w http.ResponseWriter, r *http.Request, retry bool) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, 401, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -327,9 +320,8 @@ func (h *Handler) integrationData(w http.ResponseWriter, r *http.Request, retry 
 // Initiates the per-user OAuth2 Authorization Code flow (with PKCE S256)
 // using a server-derived callback redirect_uri on the request's own host.
 func (h *Handler) StartIntegrationOAuth(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -593,9 +585,8 @@ func (h *Handler) enqueueMetadataHydration(userID int) {
 
 // IntegrationDeviceCode handles POST /api/user/integrations/{provider}/device-code.
 func (h *Handler) IntegrationDeviceCode(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -635,9 +626,8 @@ func (h *Handler) IntegrationDeviceCode(w http.ResponseWriter, r *http.Request) 
 
 // IntegrationDevicePoll handles POST /api/user/integrations/{provider}/device-poll.
 func (h *Handler) IntegrationDevicePoll(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {

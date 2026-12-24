@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"geekmovievault/internal/catalog"
+	"geekmovievault/internal/ttlcache"
 )
 
 const (
@@ -50,8 +51,8 @@ type Client struct {
 	armURL        string
 	aniSkipURL    string
 
-	results ttlCache[Query, Result]
-	malIDs  ttlCache[int, int]
+	results ttlcache.Cache[Query, Result]
+	malIDs  ttlcache.Cache[int, int]
 	flights singleflight.Group
 }
 
@@ -84,7 +85,7 @@ func (c *Client) Fetch(ctx context.Context, q Query) Result {
 	if q.ID.Type == catalog.TypeMovie {
 		q.Season, q.Episode = 0, 0
 	}
-	if result, ok := c.results.get(q); ok {
+	if result, ok := c.results.Get(q); ok {
 		return cloneResult(result)
 	}
 	if ctx.Err() != nil {
@@ -93,7 +94,7 @@ func (c *Client) Fetch(ctx context.Context, q Query) Result {
 
 	key := q.ID.String() + "/" + strconv.Itoa(q.Season) + "/" + strconv.Itoa(q.Episode)
 	wait := c.flights.DoChan(key, func() (any, error) {
-		if result, ok := c.results.get(q); ok {
+		if result, ok := c.results.Get(q); ok {
 			return result, nil
 		}
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.timeout)
@@ -103,7 +104,7 @@ func (c *Client) Fetch(ctx context.Context, q Query) Result {
 		if len(result.Segments) == 0 {
 			ttl = emptyTTL
 		}
-		c.results.put(q, result, ttl)
+		c.results.Put(q, result, time.Now().Add(ttl), cacheLimit)
 		return result, nil
 	})
 

@@ -17,9 +17,8 @@ import (
 // Ensures default local watchlist and watched lists exist and returns all local
 // and synced collections with item counts.
 func (h *Handler) ListUserLists(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -41,9 +40,8 @@ func (h *Handler) ListUserLists(w http.ResponseWriter, r *http.Request) {
 // GetUserListItems handles GET /api/user/lists/{listID}/items.
 // Supports numeric list ID OR system slugs "watchlist" / "watched".
 func (h *Handler) GetUserListItems(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -93,9 +91,8 @@ func (h *Handler) GetUserListItems(w http.ResponseWriter, r *http.Request) {
 
 // CreateUserList handles POST /api/user/lists.
 func (h *Handler) CreateUserList(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -129,9 +126,8 @@ func (h *Handler) CreateUserList(w http.ResponseWriter, r *http.Request) {
 // DeleteUserList handles DELETE /api/user/lists/{listID}.
 // Refuses deleting the protected system watchlist and watched lists.
 func (h *Handler) DeleteUserList(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -170,9 +166,8 @@ func (h *Handler) DeleteUserList(w http.ResponseWriter, r *http.Request) {
 // Supports numeric list ID OR "watchlist" / "watched". Best-effort mirrors
 // watchlist/watched additions to enabled Trakt/SIMKL integrations.
 func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -271,9 +266,8 @@ func (h *Handler) PutUserListItem(w http.ResponseWriter, r *http.Request) {
 // Removes an item from the specified list and best-effort mirrors removals on
 // watchlist/watched to enabled Trakt/SIMKL integrations.
 func (h *Handler) RemoveUserListItem(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
