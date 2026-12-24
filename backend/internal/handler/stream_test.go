@@ -573,11 +573,8 @@ func TestSegmentOnAnUnrecordedHostGetsNoProviderHeaders(t *testing.T) {
 	})
 
 	h, _ := playbackHandler(t, nil)
-	// A provider id no other test in this package uses. The registry is
-	// process-wide and its entries outlive one test, so a shared id would let an
-	// earlier test's recorded hosts answer this one's question.
 	const lonely = "lonely-provider"
-	rememberProviderHeaders(lonely, map[string]string{"Referer": "https://stub.example/"})
+	h.rememberProviderHeaders(lonely, map[string]string{"Referer": "https://stub.example/"})
 
 	secret := h.Config.JWTSecret
 	expiry := auth.HLSURLExpiry(time.Minute)

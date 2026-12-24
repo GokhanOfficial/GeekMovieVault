@@ -7,6 +7,7 @@ import (
 
 	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/provider"
+	"geekmovievault/internal/ttlcache"
 )
 
 const (
@@ -46,7 +47,6 @@ type readyKey struct {
 type readySource struct {
 	candidate provider.Candidate
 	failed    bool // its upstream refused it: resolve again, and not from a cache
-	until     time.Time
 }
 
 type playStart struct {
@@ -63,8 +63,8 @@ type playStart struct {
 type readySources struct {
 	mu      sync.Mutex
 	epoch   uint64 // raised by clear
-	sources map[readyKey]readySource
-	starts  map[playStart]time.Time // when the last request of a counted play came
+	sources ttlcache.Cache[readyKey, readySource]
+	starts  ttlcache.Cache[playStart, struct{}]
 }
 
 // begin returns the epoch to pass to put. Read it before asking the providers.
@@ -80,52 +80,24 @@ func (r *readySources) put(epoch uint64, title titleKey, sourceID string, c prov
 	c.Headers = maps.Clone(c.Headers)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if epoch != r.epoch {
-		return
+	if epoch == r.epoch {
+		r.sources.Put(readyKey{title, sourceID}, readySource{candidate: c}, until, maxReadySources)
 	}
-	if r.sources == nil {
-		r.sources = make(map[readyKey]readySource)
-	}
-	if len(r.sources) >= maxReadySources {
-		now := time.Now()
-		for key, source := range r.sources {
-			if !now.Before(source.until) {
-				delete(r.sources, key)
-			}
-		}
-		for key := range r.sources {
-			if len(r.sources) < maxReadySources {
-				break
-			}
-			delete(r.sources, key)
-		}
-	}
-	r.sources[readyKey{title, sourceID}] = readySource{candidate: c, until: until}
 }
 
 // get returns a playable candidate. failed reports that the last one was refused.
-func (r *readySources) get(title titleKey, sourceID string, now time.Time) (c provider.Candidate, ok, failed bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	source, found := r.sources[readyKey{title, sourceID}]
-	if !found || !now.Before(source.until) {
-		return provider.Candidate{}, false, false
-	}
-	if source.failed {
-		return provider.Candidate{}, false, true
+func (r *readySources) get(title titleKey, sourceID string) (c provider.Candidate, ok, failed bool) {
+	source, found := r.sources.Get(readyKey{title, sourceID})
+	if !found || source.failed {
+		return provider.Candidate{}, false, source.failed
 	}
 	source.candidate.Headers = maps.Clone(source.candidate.Headers)
 	return source.candidate, true, false
 }
 
 // fail marks a candidate whose upstream refused it, so that the next /play gets a new link.
-func (r *readySources) fail(title titleKey, sourceID string, now time.Time) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	key := readyKey{title, sourceID}
-	if _, ok := r.sources[key]; ok {
-		r.sources[key] = readySource{failed: true, until: now.Add(listedSourceTTL)}
-	}
+func (r *readySources) fail(title titleKey, sourceID string) {
+	r.sources.Put(readyKey{title, sourceID}, readySource{failed: true}, time.Now().Add(listedSourceTTL), maxReadySources)
 }
 
 // clear drops every candidate, and those still being fetched.
@@ -133,7 +105,7 @@ func (r *readySources) clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.epoch++
-	clear(r.sources)
+	r.sources.Clear()
 }
 
 // ForgetReadySources makes every play ask the current providers. It runs at a panel edit,
@@ -142,32 +114,19 @@ func (r *readySources) clear() {
 func (h *Handler) ForgetReadySources() { h.ready.clear() }
 
 // started reports whether a request begins a play that has not been counted yet.
-func (r *readySources) started(play playStart, now time.Time) bool {
-	r.mu.Lock()
+func (r *readySources) started(play playStart) bool {
+	r.mu.Lock() // two requests at once must not both be the first
 	defer r.mu.Unlock()
-	last, seen := r.starts[play]
-	if r.starts == nil {
-		r.starts = make(map[playStart]time.Time)
-	}
-	if !seen && len(r.starts) >= maxPlayStarts {
-		for key, at := range r.starts {
-			if now.Sub(at) >= playStartWindow {
-				delete(r.starts, key)
-			}
-		}
-		if len(r.starts) >= maxPlayStarts {
-			clear(r.starts)
-		}
-	}
-	r.starts[play] = now
-	return !seen || now.Sub(last) >= playStartWindow
+	_, counted := r.starts.Get(play)
+	r.starts.Put(play, struct{}{}, time.Now().Add(playStartWindow), maxPlayStarts)
+	return !counted
 }
 
 // recordPlayStart counts a play once per viewer and source. The count feeds the provider
 // ranking, so a viewer who seeks a lot must not lift a provider.
 func (h *Handler) recordPlayStart(userID int, target playTarget, download bool) {
 	play := playStart{userID, readyKey{target.title, target.sourceID}, download}
-	if h.ready.started(play, time.Now()) {
+	if h.ready.started(play) {
 		h.RecordProviderStart(target.candidate.Provider, target.candidate.Display, download)
 	}
 }

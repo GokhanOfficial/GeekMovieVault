@@ -253,21 +253,3 @@ func TestARMDirectMatchAndAniSkipNotFound(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
-
-func TestTTLCacheExpiresEntriesAndEvictsEarliestExpiry(t *testing.T) {
-	var cache ttlCache[int, int]
-	cache.put(-1, 0, -time.Second)
-	if _, ok := cache.get(-1); ok {
-		t.Fatal("cache returned an expired entry")
-	}
-	cache.put(0, 0, time.Minute)
-	for i := 1; i <= 1024; i++ {
-		cache.put(i, i, time.Hour)
-	}
-	if _, ok := cache.get(0); ok {
-		t.Fatal("cache kept the earliest expiry after reaching capacity")
-	}
-	if got, ok := cache.get(1024); !ok || got != 1024 {
-		t.Errorf("new entry = %d, found %t", got, ok)
-	}
-}

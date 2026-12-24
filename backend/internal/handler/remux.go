@@ -16,7 +16,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"geekmovievault/internal/httputil"
@@ -31,60 +30,29 @@ const (
 	remuxURLTTL         = 4 * time.Hour
 )
 
-// remuxManagers associates each Handler instance with its lazily constructed
-// remux.Manager without requiring struct changes in handler.go.
-var (
-	remuxManagersMu sync.Mutex
-	remuxManagers   = map[*Handler]*remux.Manager{}
-)
-
+// remuxManager returns the handler's remux.Manager, built on first use because
+// most tests and many deployments never remux anything.
 func (h *Handler) remuxManager() *remux.Manager {
-	return remuxManagerFor(h)
-}
-
-func remuxManagerFor(h *Handler) *remux.Manager {
-	remuxManagersMu.Lock()
-	defer remuxManagersMu.Unlock()
-	if mgr, ok := remuxManagers[h]; ok && mgr != nil {
-		return mgr
-	}
-	cfg := remux.Config{}
-	if h != nil && h.Streamer != nil {
-		cfg.URLValidator = h.Streamer.ValidateMediaURL
-	}
-	mgr := remux.NewManager(cfg)
-	remuxManagers[h] = mgr
-	return mgr
-}
-
-// setRemuxManagerFor replaces the remux manager for h (used by tests to inject
-// custom temp dirs, timeouts, and mock ffmpeg scripts).
-func setRemuxManagerFor(h *Handler, mgr *remux.Manager) *remux.Manager {
-	remuxManagersMu.Lock()
-	old := remuxManagers[h]
-	if mgr == nil {
-		delete(remuxManagers, h)
-	} else {
-		remuxManagers[h] = mgr
-	}
-	remuxManagersMu.Unlock()
-	return old
-}
-
-// ShutdownRemuxManagers terminates all active remux ffmpeg processes and cleans
-// up every temporary session directory across all handlers.
-func ShutdownRemuxManagers() {
-	remuxManagersMu.Lock()
-	managers := make([]*remux.Manager, 0, len(remuxManagers))
-	for h, mgr := range remuxManagers {
-		if mgr != nil {
-			managers = append(managers, mgr)
+	h.remuxMu.Lock()
+	defer h.remuxMu.Unlock()
+	if h.builtRemux == nil {
+		cfg := remux.Config{}
+		if h.Streamer != nil {
+			cfg.URLValidator = h.Streamer.ValidateMediaURL
 		}
-		delete(remuxManagers, h)
+		h.builtRemux = remux.NewManager(cfg)
 	}
-	remuxManagersMu.Unlock()
+	return h.builtRemux
+}
 
-	for _, mgr := range managers {
+// ShutdownRemux stops every running ffmpeg process and removes its session
+// directory.
+func (h *Handler) ShutdownRemux() {
+	h.remuxMu.Lock()
+	mgr := h.builtRemux
+	h.builtRemux = nil
+	h.remuxMu.Unlock()
+	if mgr != nil {
 		mgr.Shutdown()
 	}
 }

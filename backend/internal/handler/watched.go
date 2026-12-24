@@ -73,9 +73,8 @@ func nextUp(d *catalog.Detail, watched []integrations.WatchedItem, progress []in
 
 func (h *Handler) UpdateWatched(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user := middleware.UserFromContext(ctx)
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {

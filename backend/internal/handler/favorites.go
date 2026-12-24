@@ -64,9 +64,8 @@ type FavoritesOut struct {
 // every video source, purely to print a poster and a title. The detail is now
 // enriched server-side, reusing the same cached catalogue call.
 func (h *Handler) ListFavorites(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -261,9 +260,8 @@ func (h *Handler) favoriteTarget(w http.ResponseWriter, r *http.Request, allowLe
 // Used by the detail page to initialise its heart button; the previous detail
 // payload had no is_favorite at all, so the button always started as "add".
 func (h *Handler) GetFavorite(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -298,9 +296,8 @@ func (h *Handler) GetFavorite(w http.ResponseWriter, r *http.Request) {
 // clients had to swallow; the PUT form is idempotent and reports whether the row
 // was created or already existed.
 func (h *Handler) PutFavorite(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -343,9 +340,8 @@ func (h *Handler) PutFavorite(w http.ResponseWriter, r *http.Request) {
 
 // AddFavorite handles POST /api/favorites
 func (h *Handler) AddFavorite(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 
@@ -413,9 +409,8 @@ func (h *Handler) AddFavorite(w http.ResponseWriter, r *http.Request) {
 
 // RemoveFavorite handles DELETE /api/favorites/{mediaID}/{mediaType}
 func (h *Handler) RemoveFavorite(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 

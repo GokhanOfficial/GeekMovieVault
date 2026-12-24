@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"geekmovievault/internal/auth"
@@ -51,125 +50,6 @@ type SubtitlesOut struct {
 	Count     int                `json:"count"`
 }
 
-// subtitleURLStore holds the server-side mapping from opaque track id to
-// upstream subtitle URL (so auth-bearing addon URLs never leave the server)
-// plus a bounded in-memory WebVTT response cache so re-selecting a subtitle
-// never re-downloads it from upstream.
-type subtitleURLStore struct {
-	mu      sync.Mutex
-	entries map[string]subtitleURLEntry
-	bodies  map[string]subtitleBodyEntry
-}
-
-type subtitleURLEntry struct {
-	url       string
-	expiresAt time.Time
-}
-
-type subtitleBodyEntry struct {
-	vtt       []byte
-	expiresAt time.Time
-}
-
-func (s *subtitleURLStore) getBody(id string) ([]byte, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.bodies == nil {
-		return nil, false
-	}
-	entry, ok := s.bodies[id]
-	if !ok {
-		return nil, false
-	}
-	if time.Now().After(entry.expiresAt) {
-		delete(s.bodies, id)
-		return nil, false
-	}
-	return entry.vtt, true
-}
-
-func (s *subtitleURLStore) putBody(id string, vtt []byte) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.bodies == nil {
-		s.bodies = make(map[string]subtitleBodyEntry)
-	}
-	now := time.Now()
-	if len(s.bodies) >= maxSubtitleBodyCache {
-		for k, v := range s.bodies {
-			if now.After(v.expiresAt) {
-				delete(s.bodies, k)
-			}
-		}
-		if len(s.bodies) >= maxSubtitleBodyCache {
-			var oldestKey string
-			var oldestExp time.Time
-			for k, v := range s.bodies {
-				if oldestKey == "" || v.expiresAt.Before(oldestExp) {
-					oldestKey, oldestExp = k, v.expiresAt
-				}
-			}
-			if oldestKey != "" {
-				delete(s.bodies, oldestKey)
-			}
-		}
-	}
-	s.bodies[id] = subtitleBodyEntry{vtt: vtt, expiresAt: now.Add(subtitleBodyTTL)}
-}
-
-func (s *subtitleURLStore) put(id, upstreamURL string, expiresAt time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.entries == nil {
-		s.entries = make(map[string]subtitleURLEntry)
-	}
-	now := time.Now()
-	if len(s.entries) >= maxSubtitleURLCache {
-		for k, v := range s.entries {
-			if now.After(v.expiresAt) {
-				delete(s.entries, k)
-			}
-		}
-		// If still full, evict the entry closest to expiring.
-		if len(s.entries) >= maxSubtitleURLCache {
-			var oldestKey string
-			var oldestExp time.Time
-			for k, v := range s.entries {
-				if oldestKey == "" || v.expiresAt.Before(oldestExp) {
-					oldestKey, oldestExp = k, v.expiresAt
-				}
-			}
-			if oldestKey != "" {
-				delete(s.entries, oldestKey)
-			}
-		}
-	}
-	s.entries[id] = subtitleURLEntry{url: upstreamURL, expiresAt: expiresAt}
-}
-
-func (s *subtitleURLStore) get(id string) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.entries[id]
-	if !ok {
-		return "", false
-	}
-	if time.Now().After(entry.expiresAt) {
-		delete(s.entries, id)
-		return "", false
-	}
-	return entry.url, true
-}
-
-func (h *Handler) subtitleStore() *subtitleURLStore {
-	h.subtitleMu.Lock()
-	defer h.subtitleMu.Unlock()
-	if h.subtitleURLs == nil {
-		h.subtitleURLs = &subtitleURLStore{entries: make(map[string]subtitleURLEntry)}
-	}
-	return h.subtitleURLs
-}
-
 func (h *Handler) subtitleClient() *manifests.SubtitleClient {
 	if h.SubtitleClient != nil {
 		return h.SubtitleClient
@@ -182,11 +62,6 @@ func (h *Handler) subtitleClient() *manifests.SubtitleClient {
 	return h.builtSubtitleClient
 }
 
-type subtitleListEntry struct {
-	tracks  []manifests.SubtitleTrack
-	expires time.Time
-}
-
 // Only the addon result is shared. Each response registers and signs the
 // upstream URLs again. Keep credentials out of the cache key.
 func (h *Handler) subtitleTracks(ctx context.Context, id catalog.ID, season, episode int, entries []manifests.Entry) []manifests.SubtitleTrack {
@@ -195,19 +70,11 @@ func (h *Handler) subtitleTracks(ctx context.Context, id catalog.ID, season, epi
 		fmt.Fprintf(digest, "%q %q %q %q\n", e.ID, e.URL, e.Label, e.LastSHA256)
 	}
 	key := fmt.Sprintf("%s/%d/%d/%x", id.String(), season, episode, digest.Sum(nil))
-	cached := func() []manifests.SubtitleTrack {
-		h.subtitleMu.Lock()
-		defer h.subtitleMu.Unlock()
-		if v := h.subtitleLists[key]; time.Now().Before(v.expires) {
-			return v.tracks
-		}
-		return nil
-	}
-	if tracks := cached(); tracks != nil {
+	if tracks, ok := h.subtitleLists.Get(key); ok {
 		return tracks
 	}
 	result := h.subtitleFlights.DoChan(key, func() (any, error) {
-		if tracks := cached(); tracks != nil {
+		if tracks, ok := h.subtitleLists.Get(key); ok {
 			return tracks, nil
 		}
 		// A closing tab must not abort the other readers' shared request.
@@ -253,21 +120,7 @@ func (h *Handler) cacheSubtitleList(key string, tracks []manifests.SubtitleTrack
 	if len(tracks) == 0 {
 		ttl = time.Minute
 	}
-	h.subtitleMu.Lock()
-	defer h.subtitleMu.Unlock()
-	if h.subtitleLists == nil {
-		h.subtitleLists = make(map[string]subtitleListEntry)
-	}
-	if _, exists := h.subtitleLists[key]; !exists && len(h.subtitleLists) >= maxSubtitleListCache {
-		var oldest string
-		for k, v := range h.subtitleLists {
-			if oldest == "" || v.expires.Before(h.subtitleLists[oldest].expires) {
-				oldest = k
-			}
-		}
-		delete(h.subtitleLists, oldest)
-	}
-	h.subtitleLists[key] = subtitleListEntry{tracks: tracks, expires: time.Now().Add(ttl)}
+	h.subtitleLists.Put(key, tracks, time.Now().Add(ttl), maxSubtitleListCache)
 }
 
 // Subtitles handles GET /api/media/media/{mediaID}/subtitles.
@@ -326,12 +179,11 @@ func (h *Handler) Subtitles(w http.ResponseWriter, r *http.Request) {
 
 	expiry := auth.SubtitleURLExpiry(auth.DefaultSubtitleURLTTL)
 	expiresAt := time.Unix(expiry, 0).UTC()
-	store := h.subtitleStore()
 
 	out := make([]SubtitleTrackOut, 0, len(tracks))
 	for _, t := range tracks {
 		trackID := auth.SubtitleTrackID(secret, t.URL)
-		store.put(trackID, t.URL, expiresAt)
+		h.subtitleURLs.Put(trackID, t.URL, expiresAt, maxSubtitleURLCache)
 
 		q := url.Values{}
 		q.Set("id", trackID)
@@ -383,8 +235,7 @@ func (h *Handler) SubtitleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	store := h.subtitleStore()
-	if cached, ok := store.getBody(trackID); ok {
+	if cached, ok := h.subtitleBodies.Get(trackID); ok {
 		hdr := w.Header()
 		hdr.Set("Content-Type", "text/vtt; charset=utf-8")
 		hdr.Set("Cache-Control", "private, max-age=1800")
@@ -394,7 +245,7 @@ func (h *Handler) SubtitleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	upstreamURL, ok := store.get(trackID)
+	upstreamURL, ok := h.subtitleURLs.Get(trackID)
 	if !ok {
 		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeSubtitleNotFound, "Altyazı bulunamadı, sayfayı yenileyin")
 		return
@@ -411,7 +262,7 @@ func (h *Handler) SubtitleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	vtt := manifests.SRTToWebVTT(body)
-	store.putBody(trackID, vtt)
+	h.subtitleBodies.Put(trackID, vtt, time.Now().Add(subtitleBodyTTL), maxSubtitleBodyCache)
 	hdr := w.Header()
 	hdr.Set("Content-Type", "text/vtt; charset=utf-8")
 	hdr.Set("Cache-Control", "private, max-age=1800")

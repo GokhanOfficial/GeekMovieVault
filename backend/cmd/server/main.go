@@ -214,7 +214,7 @@ func main() {
 		if err := h.Close(ctx); err != nil {
 			log.Printf("Handler shutdown error: %v", err)
 		}
-		handler.ShutdownRemuxManagers()
+		h.ShutdownRemux()
 		h.FlushProviderUsage()
 		<-schedulerDone
 		<-tokenKeeperDone

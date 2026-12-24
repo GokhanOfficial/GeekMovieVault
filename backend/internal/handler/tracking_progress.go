@@ -21,9 +21,8 @@ import (
 // does a series whose last listed episode is done; the latter is worked out on every
 // request, so a show comes back by itself when the catalogue lists a new episode.
 func (h *Handler) GetContinueWatching(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -106,9 +105,8 @@ func (h *Handler) hydrateContinueItems(ctx context.Context, items []integrations
 // Returns all episode/movie progress rows for one title, plus the latest row
 // and a next-episode suggestion when applicable.
 func (h *Handler) GetMediaProgress(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -160,9 +158,8 @@ func (h *Handler) GetMediaProgress(w http.ResponseWriter, r *http.Request) {
 // Saves playback position, auto-completes at >= 90%, adds completed movies to
 // the user's watched list, and asynchronously mirrors to enabled Trakt/SIMKL.
 func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -268,9 +265,8 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 
 // DeleteProgress handles DELETE /api/user/progress/{mediaID} (optional ?season=&episode=).
 func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {
@@ -326,9 +322,8 @@ func (h *Handler) DeleteProgress(w http.ResponseWriter, r *http.Request) {
 // GetMediaTrackingStatus handles GET /api/user/media/{mediaID}/status.
 // Fast single-call summary for MediaDetailPage.
 func (h *Handler) GetMediaTrackingStatus(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromContext(r.Context())
+	user := middleware.RequireUser(w, r)
 	if user == nil {
-		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Not authenticated")
 		return
 	}
 	if !h.trackingReady(w) {

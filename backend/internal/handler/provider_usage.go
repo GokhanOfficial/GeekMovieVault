@@ -70,35 +70,12 @@ type providerUsageTracker struct {
 	timer   *time.Timer
 }
 
-var (
-	providerUsageRegistryMu sync.Mutex
-	providerUsageRegistry   = map[*sqlx.DB]*providerUsageTracker{}
-)
-
-func getProviderUsageTracker(db *sqlx.DB, create bool) *providerUsageTracker {
-	if db == nil {
-		return nil
-	}
-	providerUsageRegistryMu.Lock()
-	defer providerUsageRegistryMu.Unlock()
-
-	tracker, ok := providerUsageRegistry[db]
-	if !ok && create {
-		tracker = &providerUsageTracker{
-			db:      db,
-			pending: make(map[string]*providerUsageDelta),
-		}
-		providerUsageRegistry[db] = tracker
-	}
-	return tracker
-}
-
-func unregisterProviderUsageTracker(db *sqlx.DB, tracker *providerUsageTracker) {
-	providerUsageRegistryMu.Lock()
-	defer providerUsageRegistryMu.Unlock()
-	if cur, ok := providerUsageRegistry[db]; ok && cur == tracker {
-		delete(providerUsageRegistry, db)
-	}
+// usageTracker returns the handler's tracker. It is only called with a database.
+func (h *Handler) usageTracker() *providerUsageTracker {
+	h.providerUsageOnce.Do(func() {
+		h.providerUsage = &providerUsageTracker{db: h.DB, pending: make(map[string]*providerUsageDelta)}
+	})
+	return h.providerUsage
 }
 
 func (t *providerUsageTracker) add(providerKey, providerName string, bytes int64, isDownload, isStart bool) {
@@ -230,7 +207,6 @@ func (t *providerUsageTracker) flush() {
 	tx, err := t.db.BeginTxx(ctx, nil)
 	if err != nil {
 		if isClosedDBErr(err) {
-			unregisterProviderUsageTracker(t.db, t)
 			return
 		}
 		slog.Warn("provider_usage: begin flush failed", "count", len(batch), "err", err)
@@ -264,7 +240,6 @@ func (t *providerUsageTracker) flush() {
 	`)
 	if err != nil {
 		if isClosedDBErr(err) {
-			unregisterProviderUsageTracker(t.db, t)
 			return
 		}
 		slog.Warn("provider_usage: prepare flush failed", "count", len(batch), "err", err)
@@ -283,7 +258,6 @@ func (t *providerUsageTracker) flush() {
 			d.playCount, d.downloadCount, lastUsed,
 		); err != nil {
 			if isClosedDBErr(err) {
-				unregisterProviderUsageTracker(t.db, t)
 				return
 			}
 			slog.Warn("provider_usage: upsert failed", "provider_key", key, "err", err)
@@ -294,7 +268,6 @@ func (t *providerUsageTracker) flush() {
 
 	if err := tx.Commit(); err != nil {
 		if isClosedDBErr(err) {
-			unregisterProviderUsageTracker(t.db, t)
 			return
 		}
 		slog.Warn("provider_usage: commit flush failed", "count", len(batch), "err", err)
@@ -310,9 +283,7 @@ func (h *Handler) RecordProviderTransfer(providerKey, providerName string, bytes
 	if h == nil || h.DB == nil || bytes <= 0 {
 		return
 	}
-	if tracker := getProviderUsageTracker(h.DB, true); tracker != nil {
-		tracker.add(providerKey, providerName, bytes, isDownload, false)
-	}
+	h.usageTracker().add(providerKey, providerName, bytes, isDownload, false)
 }
 
 // RecordProviderStart increments the play or download counter for one provider
@@ -321,9 +292,7 @@ func (h *Handler) RecordProviderStart(providerKey, providerName string, isDownlo
 	if h == nil || h.DB == nil {
 		return
 	}
-	if tracker := getProviderUsageTracker(h.DB, true); tracker != nil {
-		tracker.add(providerKey, providerName, 0, isDownload, true)
-	}
+	h.usageTracker().add(providerKey, providerName, 0, isDownload, true)
 }
 
 // FlushProviderUsage flushes any pending in-memory provider usage deltas to
@@ -332,9 +301,7 @@ func (h *Handler) FlushProviderUsage() {
 	if h == nil || h.DB == nil {
 		return
 	}
-	if tracker := getProviderUsageTracker(h.DB, false); tracker != nil {
-		tracker.flush()
-	}
+	h.usageTracker().flush()
 }
 
 // GetProviderUsageMap returns all recorded provider usage rows keyed by
@@ -345,11 +312,9 @@ func (h *Handler) GetProviderUsageMap(ctx context.Context) map[string]ProviderUs
 		return out
 	}
 
-	tracker := getProviderUsageTracker(h.DB, false)
-	if tracker != nil {
-		tracker.flushMu.Lock()
-		defer tracker.flushMu.Unlock()
-	}
+	tracker := h.usageTracker()
+	tracker.flushMu.Lock()
+	defer tracker.flushMu.Unlock()
 
 	var rows []ProviderUsageRow
 	if err := h.DB.SelectContext(ctx, &rows, `
@@ -363,25 +328,23 @@ func (h *Handler) GetProviderUsageMap(ctx context.Context) map[string]ProviderUs
 		}
 	}
 
-	if tracker != nil {
-		for key, d := range tracker.snapshotPending() {
-			cur, ok := out[key]
-			if !ok {
-				cur = ProviderUsageRow{ProviderKey: key}
-			}
-			if d.providerName != "" {
-				cur.ProviderName = d.providerName
-			}
-			cur.BytesStreamed += d.bytesStreamed
-			cur.BytesDownloaded += d.bytesDownloaded
-			cur.PlayCount += int(d.playCount)
-			cur.DownloadCount += int(d.downloadCount)
-			if d.lastUsedAt != "" && (cur.LastUsedAt == nil || d.lastUsedAt > *cur.LastUsedAt) {
-				ts := d.lastUsedAt
-				cur.LastUsedAt = &ts
-			}
-			out[key] = cur
+	for key, d := range tracker.snapshotPending() {
+		cur, ok := out[key]
+		if !ok {
+			cur = ProviderUsageRow{ProviderKey: key}
 		}
+		if d.providerName != "" {
+			cur.ProviderName = d.providerName
+		}
+		cur.BytesStreamed += d.bytesStreamed
+		cur.BytesDownloaded += d.bytesDownloaded
+		cur.PlayCount += int(d.playCount)
+		cur.DownloadCount += int(d.downloadCount)
+		if d.lastUsedAt != "" && (cur.LastUsedAt == nil || d.lastUsedAt > *cur.LastUsedAt) {
+			ts := d.lastUsedAt
+			cur.LastUsedAt = &ts
+		}
+		out[key] = cur
 	}
 
 	return out

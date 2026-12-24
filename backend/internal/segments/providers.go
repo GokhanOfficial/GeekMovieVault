@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"geekmovievault/internal/catalog"
 )
@@ -180,7 +181,7 @@ func (c *Client) fetchAniSkip(ctx context.Context, q Query, imdb func() string) 
 }
 
 func (c *Client) resolveMAL(ctx context.Context, tmdbID int, imdb func() string) int {
-	if malID, ok := c.malIDs.get(tmdbID); ok {
+	if malID, ok := c.malIDs.Get(tmdbID); ok {
 		return malID
 	}
 
@@ -191,7 +192,7 @@ func (c *Client) resolveMAL(ctx context.Context, tmdbID int, imdb func() string)
 		}
 	}
 	if malID > 0 {
-		c.malIDs.put(tmdbID, malID, resultTTL)
+		c.malIDs.Put(tmdbID, malID, time.Now().Add(resultTTL), cacheLimit)
 	}
 	return malID
 }

@@ -82,7 +82,7 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 	w = cw
 	defer func() {
 		if cw.status == http.StatusBadGateway {
-			h.ready.fail(target.title, target.sourceID, time.Now())
+			h.ready.fail(target.title, target.sourceID)
 		}
 	}()
 
@@ -106,7 +106,7 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 	// Record the provider's headers for the inner requests this manifest is about
 	// to generate: the playlist goes out with URLs pointing at /api/stream/hls, and
 	// that route only has a signed provider tag to look them up by.
-	rememberProviderHeaders(candidate.Provider, candidate.Headers)
+	h.rememberProviderHeaders(candidate.Provider, candidate.Headers)
 
 	if candidate.Format == provider.FormatHLS || isPlaylistURL(candidate.URL) {
 		if logID > 0 {
@@ -195,7 +195,7 @@ func (h *Handler) resolvePlayTarget(w http.ResponseWriter, r *http.Request, scop
 
 	title := playTitleKey(mediaID, season, episode)
 	epoch := h.ready.begin()
-	candidate, found, failed := h.ready.get(title, sourceID, time.Now())
+	candidate, found, failed := h.ready.get(title, sourceID)
 	var err error
 	if !found {
 		// Use the listing's pool without reserving exploration slots.
@@ -401,7 +401,7 @@ func (h *Handler) writeRewrittenPlaylist(w http.ResponseWriter, body []byte, bas
 	// Record every host this manifest named (plus the manifest's own final host),
 	// so the segments' requests may carry the provider's headers while anything
 	// else may not.
-	rememberManifestHosts(providerID, append(refs, baseURL))
+	h.rememberManifestHosts(providerID, append(refs, baseURL))
 
 	hdr := w.Header()
 	hdr.Set("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
@@ -506,7 +506,7 @@ func (h *Handler) HLS(w http.ResponseWriter, r *http.Request) {
 	}()
 	if err := h.Streamer.ProxyStream(cw, r.WithContext(ctx), target, proxy.StreamOptions{
 		Filename: filenameFromURL(target),
-		Headers:  providerHeadersFor(providerID, target),
+		Headers:  h.providerHeadersFor(providerID, target),
 		Range:    r.Header.Get("Range"),
 	}); err != nil {
 		slog.Debug("hls segment proxy failed", "err", err)
@@ -518,7 +518,7 @@ func (h *Handler) serveNestedPlaylist(w http.ResponseWriter, r *http.Request, ta
 	ctx, cancel := context.WithTimeout(r.Context(), hlsFetchBudget)
 	defer cancel()
 
-	body, finalURL, err := h.Streamer.FetchOnceWithURL(ctx, targetURL, providerHeadersFor(providerID, targetURL), maxPlaylistBytes)
+	body, finalURL, err := h.Streamer.FetchOnceWithURL(ctx, targetURL, h.providerHeadersFor(providerID, targetURL), maxPlaylistBytes)
 	if err != nil {
 		slog.Warn("nested playlist fetch failed", "provider", providerID, "err", err)
 		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodePlaylistFetchFailed, "Oynatma listesi alınamadı")
@@ -644,7 +644,7 @@ const providerHeaderTTL = auth.DefaultHLSURLTTL
 // maxProviderEntries bounds the registry, sized for multi-manifest pools.
 const maxProviderEntries = 512
 
-// providerRegistry is the process-level store the inner route reads.
+// providerRegistry is the store the inner route reads.
 //
 // The signature carries a provider TAG rather than the headers themselves: headers
 // can be kilobytes, a playlist line can be fetched thousands of times, and putting
@@ -675,10 +675,8 @@ type providerEntry struct {
 	expiresAt time.Time
 }
 
-var providerHeaders = &providerRegistry{entries: make(map[string]providerEntry, 8)}
-
 // rememberProviderHeaders stores a resolved candidate's headers.
-func rememberProviderHeaders(providerID string, headers map[string]string) {
+func (h *Handler) rememberProviderHeaders(providerID string, headers map[string]string) {
 	if providerID == "" || len(headers) == 0 {
 		return
 	}
@@ -686,12 +684,12 @@ func rememberProviderHeaders(providerID string, headers map[string]string) {
 	for k, v := range headers {
 		copied[k] = v
 	}
-	providerHeaders.put(providerID, copied, nil)
+	h.providerHeaders.put(providerID, copied, nil)
 }
 
 // rememberManifestHosts records the hosts a manifest named, so the inner route may
 // replay the provider's headers towards exactly those.
-func rememberManifestHosts(providerID string, absoluteURLs []string) {
+func (h *Handler) rememberManifestHosts(providerID string, absoluteURLs []string) {
 	if providerID == "" || len(absoluteURLs) == 0 {
 		return
 	}
@@ -708,7 +706,7 @@ func rememberManifestHosts(providerID string, absoluteURLs []string) {
 	if len(hosts) == 0 {
 		return
 	}
-	providerHeaders.put(providerID, nil, hosts)
+	h.providerHeaders.put(providerID, nil, hosts)
 }
 
 // providerHeadersFor returns the headers to send to one upstream URL.
@@ -718,15 +716,15 @@ func rememberManifestHosts(providerID string, absoluteURLs []string) {
 // some CDN chains rotate hosts (e.g. cdn1..5.example) per segment, which is why "the
 // manifest's own host" would not be enough — and nothing wider. A signed URL
 // pointing anywhere else therefore travels without the Referer.
-func providerHeadersFor(providerID, rawURL string) map[string]string {
+func (h *Handler) providerHeadersFor(providerID, rawURL string) map[string]string {
 	host := ""
 	if u, err := url.Parse(rawURL); err == nil {
 		host = strings.ToLower(u.Hostname())
 	}
-	if !providerHeaders.hostNamed(providerID, host) {
+	if !h.providerHeaders.hostNamed(providerID, host) {
 		return nil
 	}
-	return providerHeaders.headers(providerID)
+	return h.providerHeaders.headers(providerID)
 }
 
 // put records headers, hosts, or both for one provider.
@@ -740,6 +738,9 @@ func (r *providerRegistry) put(providerID string, headers map[string]string, hos
 		if now.After(v.expiresAt) {
 			delete(r.entries, k)
 		}
+	}
+	if r.entries == nil {
+		r.entries = make(map[string]providerEntry, 8)
 	}
 	entry, exists := r.entries[providerID]
 	if !exists && len(r.entries) >= maxProviderEntries {

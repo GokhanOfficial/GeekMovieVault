@@ -79,11 +79,8 @@ sleep 30
 func attachTestRemuxManager(t *testing.T, h *Handler, cfg remux.Config) *remux.Manager {
 	t.Helper()
 	mgr := remux.NewManager(cfg)
-	prev := setRemuxManagerFor(h, mgr)
-	t.Cleanup(func() {
-		mgr.Shutdown()
-		setRemuxManagerFor(h, prev)
-	})
+	h.builtRemux = mgr
+	t.Cleanup(mgr.Shutdown)
 	return mgr
 }
 
@@ -430,7 +427,7 @@ func TestRemuxServeHLSCapacityAndShutdown(t *testing.T) {
 		MaxSessions:    1,
 		StartupTimeout: 5 * time.Second,
 	})
-	setRemuxManagerFor(h, mgr)
+	h.builtRemux = mgr
 
 	// First session occupies the single slot.
 	rec1 := httptest.NewRecorder()
@@ -453,10 +450,9 @@ func TestRemuxServeHLSCapacityAndShutdown(t *testing.T) {
 		t.Error("expected Retry-After header on 503 capacity response")
 	}
 
-	// ShutdownRemuxManagers cleans everything up.
-	ShutdownRemuxManagers()
+	h.ShutdownRemux()
 	if mgr.ActiveCount() != 0 {
-		t.Errorf("expected ActiveCount == 0 after ShutdownRemuxManagers, got %d", mgr.ActiveCount())
+		t.Errorf("expected ActiveCount == 0 after ShutdownRemux, got %d", mgr.ActiveCount())
 	}
 }
 

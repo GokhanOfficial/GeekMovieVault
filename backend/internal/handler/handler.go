@@ -23,7 +23,9 @@ import (
 	"geekmovievault/internal/models"
 	"geekmovievault/internal/provider"
 	"geekmovievault/internal/proxy"
+	"geekmovievault/internal/remux"
 	"geekmovievault/internal/segments"
+	"geekmovievault/internal/ttlcache"
 )
 
 // Handler holds shared dependencies for all API handlers.
@@ -80,14 +82,29 @@ type Handler struct {
 	SubtitleClient      *manifests.SubtitleClient
 	subtitleMu          sync.Mutex
 	builtSubtitleClient *manifests.SubtitleClient
-	subtitleURLs        *subtitleURLStore
-	subtitleLists       map[string]subtitleListEntry
-	subtitleFlights     singleflight.Group
+	// Opaque track id -> upstream subtitle URL, so that addon URLs, which may carry a
+	// credential, never leave the server.
+	subtitleURLs ttlcache.Cache[string, string]
+	// Track id -> converted WebVTT, so that choosing a subtitle again does not download it.
+	subtitleBodies  ttlcache.Cache[string, []byte]
+	subtitleLists   ttlcache.Cache[string, []manifests.SubtitleTrack]
+	subtitleFlights singleflight.Group
 
 	// SegmentsClient is optional. The default is built on first use.
 	SegmentsClient      *segments.Client
 	segmentsOnce        sync.Once
 	builtSegmentsClient *segments.Client
+
+	// providerHeaders holds the request headers each provider's CDN expects. See play.go.
+	providerHeaders providerRegistry
+
+	// builtRemux is the lazily built ffmpeg session manager. See remuxManager.
+	remuxMu    sync.Mutex
+	builtRemux *remux.Manager
+
+	// providerUsage batches the per-provider counters. See usageTracker.
+	providerUsageOnce sync.Once
+	providerUsage     *providerUsageTracker
 
 	// Lazily-initialised shared state. These are unexported and must therefore be
 	// created on first use rather than in the struct literal, because cmd/server
@@ -107,7 +124,7 @@ type Handler struct {
 
 	// live caches recent live-TV channel listings. Its zero value is ready to use,
 	// so the composite literal in cmd/server needs no initialiser. See live.go.
-	live liveCache
+	live ttlcache.Cache[string, provider.StreamsResult]
 
 	// streamRuns is the registry of in-flight and just-finished source streams.
 	// Keyed by the provider client's cache key, so a run and the cache entry it
