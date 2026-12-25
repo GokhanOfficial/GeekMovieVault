@@ -81,8 +81,8 @@ and PR description MUST follow these non-negotiable rules:
   `proxy_pass http://app_backend` + `proxy_buffering off` on `/sources/stream`, and keep
   `application/x-ndjson` out of `gzip_types`.
 - **Player**: Keep **ArtPlayer** with audio/subtitle/delay controls inside `TrackPanel` (no external HTML selects).
-- **Internationalization (Planned)**: Keep user-facing strings clean and structured to support upcoming EN/TR
-  multilingual UI localization.
+- **Internationalization**: The interface ships eight languages. Put every user-facing string in
+  `frontend/src/i18n/locales/` (Turkish is the source of truth); see `docs/i18n.md`.
 
 ## Database & CI
 

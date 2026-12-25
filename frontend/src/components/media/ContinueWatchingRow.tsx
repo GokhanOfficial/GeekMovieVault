@@ -17,7 +17,8 @@ export function progressHref(item: ProgressItem): string {
   if (item.completed && item.next_season && item.next_episode) {
     return `${base}&season=${item.next_season}&ep=${item.next_episode}`
   }
-  if (item.season > 0 && item.episode > 0) {
+  // Season 0 is the specials; a film has no episode number.
+  if (item.episode > 0) {
     return `${base}&season=${item.season}&ep=${item.episode}`
   }
   return base
@@ -56,7 +57,7 @@ export function progressBadgeLabel(item: ProgressItem): string {
   if (item.completed && item.next_season && item.next_episode) {
     return episodeLabel(item.next_season, item.next_episode)
   }
-  if (item.season > 0 && item.episode > 0) {
+  if (item.episode > 0) {
     return episodeLabel(item.season, item.episode)
   }
   return MEDIA_TYPE_LABEL[item.media_type] ?? item.media_type
@@ -90,7 +91,7 @@ export function ContinueWatchingCard({ item, onRemove, removing = false, classNa
   // not at the end: a full bar there would say the opposite.
   const percent = clampPercent(item.completed ? 100 : item.progress_percent)
   const remainingText = formatRemainingTime(item)
-  const hasEpisode = isNextEpisode || (item.season > 0 && item.episode > 0)
+  const hasEpisode = isNextEpisode || item.episode > 0
 
   return (
     <div className={cn('group relative w-full', removing && 'opacity-50', className)}>

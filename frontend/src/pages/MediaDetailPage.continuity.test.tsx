@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import MediaDetailPage from './MediaDetailPage'
-import { callsTo, onRoute, replyWithError, replyWith, resetApiMock } from '../test/apiMock'
+import { progressHref } from '../components/media/ContinueWatchingRow'
+import { callsTo, deferredResponse, onRoute, replyWithError, replyWith, resetApiMock } from '../test/apiMock'
 import { doneEvent, installNdjsonStream, readyEvent, sourceEvent } from '../test/ndjsonMock'
 import { makeEpisode, makeMediaDetail, makeSeason, makeSource, makeSourcesOut } from '../test/factories'
 import type { MediaDetail } from '../api/media'
@@ -161,12 +162,18 @@ const SERIES_STATUS_URL = `/user/media/${encodeURIComponent(SERIES_ID)}/status`
 
 type InitialEntry = string | { pathname: string; search?: string; state?: unknown }
 
+/** The router's query string, for the assertions about the address. */
+function Address() {
+  return <div data-testid="address">{useLocation().search}</div>
+}
+
 function renderDetail(initial: InitialEntry) {
   return render(
     <MemoryRouter initialEntries={[initial]}>
       <Routes>
         <Route path="/media/:mediaId" element={<MediaDetailPage />} />
       </Routes>
+      <Address />
     </MemoryRouter>,
   )
 }
@@ -630,5 +637,151 @@ describe('MediaDetailPage continuity: the primary CTA and progress reporting', (
       source_quality: '1080p',
       source_lang: '',
     })
+  })
+})
+
+describe('MediaDetailPage opening season', () => {
+  const season = (number: number) =>
+    makeSeason({ season_number: number, episodes: [1, 2, 3].map((n) => makeEpisode({ episode_number: n, name: `S${number}E${n}` })) })
+
+  const threeSeasons = () => seriesDetail({ seasons: [season(0), season(1), season(2)] })
+
+  const halfWatched = (s: number, e: number) =>
+    statusWith([movieProgress({ media_id: SERIES_ID, media_type: 'serie', season: s, episode: e })])
+
+  const chip = (name: string) => screen.getByRole('button', { name })
+  const expectOpen = (name: string) => waitFor(() => expect(chip(name)).toHaveAttribute('aria-pressed', 'true'))
+
+  async function renderSeries(query = '', status: unknown = halfWatched(2, 3)) {
+    replyWith('get', SERIES_URL, threeSeasons())
+    replyWith('get', SERIES_STATUS_URL, status)
+    renderDetail(`/media/${SERIES_ID}?type=serie${query}`)
+    await screen.findByRole('button', { name: 'Sezon 2' })
+  }
+
+  it('opens the season the button resumes', async () => {
+    await renderSeries()
+    await expectOpen('Sezon 2')
+  })
+
+  it('opens the season of the next episode', async () => {
+    await renderSeries('', { ...statusWith([]), next_up: { season: 2, episode: 1, reason: 'next' } })
+    await expectOpen('Sezon 2')
+  })
+
+  it('opens the season of an episode that has not aired yet', async () => {
+    await renderSeries('', { ...statusWith([]), next_up: { season: 2, episode: 4, reason: 'upcoming' } })
+    await expectOpen('Sezon 2')
+  })
+
+  it('opens the specials when they are what is being resumed', async () => {
+    await renderSeries('', halfWatched(0, 2))
+    await expectOpen('Özel bölümler')
+  })
+
+  it('opens the first real season, not the specials, for a new viewer', async () => {
+    await renderSeries('', statusWith([]))
+    await expectOpen('Sezon 1')
+  })
+
+  it('falls back to the first real season when the watched one no longer exists', async () => {
+    await renderSeries('', halfWatched(7, 1))
+    await expectOpen('Sezon 1')
+  })
+
+  it('keeps the season the address names', async () => {
+    await renderSeries('&season=1')
+    await screen.findByRole('button', { name: /devam/i })
+    await expectOpen('Sezon 1')
+  })
+
+  it('keeps season 0 when the address names it', async () => {
+    await renderSeries('&season=0')
+    await screen.findByRole('button', { name: /devam/i })
+    await expectOpen('Özel bölümler')
+  })
+
+  it('ignores a season in the address that does not exist', async () => {
+    await renderSeries('&season=9')
+    await expectOpen('Sezon 2')
+  })
+
+  it('does not switch away from a season chosen while watch data was loading', async () => {
+    const pending = deferredResponse()
+    replyWith('get', SERIES_URL, threeSeasons())
+    onRoute('get', SERIES_STATUS_URL, () => pending.promise)
+    renderDetail(`/media/${SERIES_ID}?type=serie`)
+    await userEvent.click(await screen.findByRole('button', { name: 'Sezon 1' }))
+
+    pending.resolve({ data: halfWatched(2, 3) })
+
+    await screen.findByRole('button', { name: /devam/i })
+    await expectOpen('Sezon 1')
+  })
+
+  /** Picks the listed provider in the open sources sheet, for the episode it was asked for. */
+  async function chooseSource(stream: ReturnType<typeof installNdjsonStream>) {
+    await waitFor(() => expect(stream.calls()).toBe(1))
+    stream.push(readyEvent([{ key: 'alpha', display: 'Alpha' }]))
+    stream.push(sourceEvent({ id: 'alpha:1080p:x', provider: 'alpha', display: 'Alpha', format: 'hls' }))
+    stream.push(doneEvent({ count: 1, providers_with_sources: 1 }))
+    await userEvent.click(await screen.findByRole('button', { name: /Alpha · 1080p kaynağını oynat/ }))
+  }
+
+  const address = () => new URLSearchParams(screen.getByTestId('address').textContent ?? '')
+
+  it('the resume button asks for season 2 and leaves the list there', async () => {
+    const stream = installNdjsonStream(SERIES_STREAM_PATH)
+    stream.install()
+    await renderSeries()
+    await userEvent.click(await screen.findByRole('button', { name: /^Devam et.*S2 B3/ }))
+
+    await waitFor(() => expect(stream.calls()).toBe(1))
+    expect(stream.url.searchParams.get('season')).toBe('2')
+    expect(stream.url.searchParams.get('episode')).toBe('3')
+    await expectOpen('Sezon 2')
+  })
+
+  it('a season 2 row plays, saves and resumes season 2, and the address follows the player', async () => {
+    const stream = installNdjsonStream(SERIES_STREAM_PATH)
+    stream.install()
+    await renderSeries('&season=2&ep=1&resume=1', statusWith([]))
+    await userEvent.click(await screen.findByRole('button', { name: 'S2 B2: S2E2 — izle' }))
+    await chooseSource(stream)
+
+    const video = await findVideo()
+    expect(videoParams(video).get('season')).toBe('2')
+    expect(videoParams(video).get('episode')).toBe('2')
+    await waitFor(() => expect(address().get('ep')).toBe('2'))
+    expect(address().get('season')).toBe('2')
+    expect(address().get('type')).toBe('serie')
+    expect(address().has('resume')).toBe(false)
+
+    const player = playerMocks.instances[playerMocks.instances.length - 1]
+    player.currentTime = 100
+    act(() => player.emit('video:timeupdate'))
+    await waitFor(() => expect(callsTo('/user/progress').length).toBeGreaterThan(0))
+    expect(callsTo('/user/progress')[0].body).toMatchObject({ season: 2, episode: 2 })
+  })
+
+  it('a reload on the written address returns to that episode', async () => {
+    await renderSeries('&season=2&ep=2', statusWith([]))
+    await expectOpen('Sezon 2')
+    expect(screen.getByRole('button', { name: /^S2 B2[^ :]* izle$/ })).toBeInTheDocument()
+  })
+
+  it('a Continue watching link to a special keeps season 0', async () => {
+    const special = movieProgress({ media_id: SERIES_ID, media_type: 'serie', season: 0, episode: 2 })
+    expect(progressHref(special)).toBe(`/media/${SERIES_ID}?type=serie&season=0&ep=2`)
+
+    replyWith('get', SERIES_URL, threeSeasons())
+    replyWith('get', SERIES_STATUS_URL, halfWatched(0, 2))
+    renderDetail(progressHref(special))
+    await screen.findByRole('button', { name: 'Sezon 2' })
+    await expectOpen('Özel bölümler')
+  })
+
+  it('a film link still carries no episode', () => {
+    expect(progressHref(movieProgress())).toBe(`/media/${MOVIE_ID}?type=movie`)
   })
 })

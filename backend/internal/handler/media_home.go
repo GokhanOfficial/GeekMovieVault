@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -508,19 +509,34 @@ func (h *Handler) deriveTopRated(sections map[string][]catalog.MediaItem) []cata
 // definition, so "the same film appears once" cannot mean one thing on the home
 // page and another in browse.
 //
-// The id already carries the kind ("tmdb:movie:603"), so it alone is the identity.
-func mediaItemKey(it catalog.MediaItem) string { return it.ID }
+// The identity is TMDB's: its endpoint and number. "serie" and "anime" are two
+// readings of the same TV id, while a film with that number is another title.
+func mediaItemKey(it catalog.MediaItem) string {
+	id, ok := catalog.ParseID(it.ID)
+	if !ok {
+		return it.ID
+	}
+	return id.Type.TMDBPath() + ":" + strconv.Itoa(id.TMDBID)
+}
 
 // appendUniqueMediaItems appends the items of batch that are not already in
-// seen, recording each accepted key. The first occurrence wins, so upstream
-// order — and therefore the order any later sort is applied to — is preserved.
-func appendUniqueMediaItems(dst []catalog.MediaItem, seen map[string]bool, batch []catalog.MediaItem) []catalog.MediaItem {
+// seen, which maps each accepted key to its place in dst. The first occurrence
+// wins, so upstream order — and therefore the order any later sort is applied to
+// — is preserved. The one exception: an anime takes the place of the same title
+// listed as a series, because its route and genre list are the anime ones.
+func appendUniqueMediaItems(dst []catalog.MediaItem, seen map[string]int, batch []catalog.MediaItem) []catalog.MediaItem {
 	for _, it := range batch {
 		key := mediaItemKey(it)
-		if key == "" || seen[key] {
+		if key == "" {
 			continue
 		}
-		seen[key] = true
+		if at, ok := seen[key]; ok {
+			if it.Type == catalog.TypeAnime && dst[at].Type == catalog.TypeSerie {
+				dst[at] = it
+			}
+			continue
+		}
+		seen[key] = len(dst)
 		dst = append(dst, it)
 	}
 	return dst
@@ -528,7 +544,7 @@ func appendUniqueMediaItems(dst []catalog.MediaItem, seen map[string]bool, batch
 
 // dedupeMediaItems is appendUniqueMediaItems over several batches, in order.
 func dedupeMediaItems(batches ...[]catalog.MediaItem) []catalog.MediaItem {
-	seen := make(map[string]bool)
+	seen := make(map[string]int)
 	out := make([]catalog.MediaItem, 0, len(batches))
 	for _, batch := range batches {
 		out = appendUniqueMediaItems(out, seen, batch)

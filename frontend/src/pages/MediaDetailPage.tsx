@@ -27,6 +27,11 @@ function failureOf(err: unknown): Failure {
   return status == null ? 'network' : 'server'
 }
 
+/** A season or episode number from the link; null when it names none. 0 is the specials. */
+function parseNumber(raw: string | null): number | null {
+  return raw && /^\d+$/.test(raw) ? Number(raw) : null
+}
+
 type Result = { key: string; data: MediaDetail } | { key: string; failure: Failure }
 
 export default function MediaDetailPage() {
@@ -35,7 +40,7 @@ export default function MediaDetailPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const type = toMediaType(searchParams.get('type'))
-  const wantedSeason = Number(searchParams.get('season') ?? 0)
+  const wantedSeason = parseNumber(searchParams.get('season'))
   const wantedEpisode = Number(searchParams.get('ep') ?? 0)
   const mediaIdValue = useMemo(() => parseMediaId(mediaId), [mediaId])
   useTouchIntegrations(mediaIdValue === null ? null : `detail:${mediaIdValue}`)
