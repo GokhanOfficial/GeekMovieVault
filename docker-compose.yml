@@ -96,6 +96,7 @@ services:
         max-file: "3"
     depends_on:
       provider:
+        # Not service_healthy: the sidecar gets its registry from this API, so waiting deadlocks.
         condition: service_started
     restart: unless-stopped
 
@@ -115,6 +116,7 @@ services:
       TMDB_API_KEY: ${TMDB_API_KEY:-}
     volumes:
       - provider_cache:/app/registry
+    # No read_only here: the sidecar writes /app/config.json and /app/registry.
     user: "10002:10002"
     security_opt:
       - no-new-privileges:true
