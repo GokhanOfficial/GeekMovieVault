@@ -24,24 +24,24 @@ func TestWhoamiReadsTheIdentity(t *testing.T) {
 	client := NewClient(fake.URL + "/")
 	fake.Set("full", kratostest.Session{
 		IdentityID: "id-1", Email: "User-1@Example.com", Username: "user-1", Name: "User One",
-		Metadata: map[string]any{"role": "admin", "legacy_casdoor_id": "sub-1"},
+		Metadata: map[string]any{"role": "admin"},
 	})
 	got, err := client.Whoami(requestWith("full"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.ID != "id-1" || got.Email != "user-1@example.com" || !got.EmailVerified || got.Username != "user-1" ||
-		got.Name != "User One" || got.Role != "admin" || got.LegacyID != "sub-1" {
+		got.Name != "User One" || got.Role != "admin" {
 		t.Errorf("identity = %+v", got)
 	}
 
 	fake.Set("odd", kratostest.Session{IdentityID: "id-2", Email: "b@example.com", Unverified: true,
-		Metadata: map[string]any{"role": []string{"admin"}, "legacy_casdoor_id": 7}})
+		Metadata: map[string]any{"role": []string{"admin"}}})
 	got, err = client.Whoami(requestWith("odd"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.EmailVerified || got.Role != "" || got.LegacyID != "" {
+	if got.EmailVerified || got.Role != "" {
 		t.Errorf("identity = %+v; unverified address or malformed metadata was trusted", got)
 	}
 }

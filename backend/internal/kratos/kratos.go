@@ -55,10 +55,8 @@ type Identity struct {
 	EmailVerified bool
 	Username      string
 	Name          string
-	// Role and LegacyID come from metadata_public, which only the Kratos admin API
-	// can write.
+	// Role comes from metadata_public, which only the Kratos admin API can write.
 	Role      string
-	LegacyID  string
 	ExpiresAt time.Time
 }
 
@@ -273,7 +271,6 @@ func (c *Client) whoami(cookie string) (*Identity, error) {
 		Username:  strings.TrimSpace(id.Traits.Username),
 		Name:      displayName(id.Traits.Name),
 		Role:      metadataString(id.MetadataPublic, "role"),
-		LegacyID:  strings.TrimSpace(metadataString(id.MetadataPublic, "legacy_casdoor_id")),
 		ExpiresAt: session.ExpiresAt,
 	}
 	for _, address := range id.Addresses {

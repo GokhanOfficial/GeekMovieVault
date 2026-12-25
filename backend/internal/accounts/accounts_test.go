@@ -13,8 +13,8 @@ import (
 	"geekmovievault/internal/kratos"
 )
 
-// newDB holds three accounts from before Kratos: user 1 with a legacy subject and a
-// library, user 2 known by email only, user 3 still waiting for approval.
+// newDB holds three accounts from before Kratos: user 1 with a library, user 2 without
+// one, user 3 still waiting for approval.
 func newDB(t *testing.T) *sqlx.DB {
 	t.Helper()
 	db, err := sqlx.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "a.db")+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=ON")
@@ -33,8 +33,8 @@ func newDB(t *testing.T) *sqlx.DB {
 	return db
 }
 
-func identity(id, legacy, email string) *kratos.Identity {
-	return &kratos.Identity{ID: id, LegacyID: legacy, Email: email, EmailVerified: true}
+func identity(id, email string) *kratos.Identity {
+	return &kratos.Identity{ID: id, Email: email, EmailVerified: true}
 }
 
 func resolve(t *testing.T, db *sqlx.DB, id *kratos.Identity, admin bool) (userID int, approved, isAdmin bool) {
@@ -56,18 +56,17 @@ func count(t *testing.T, db *sqlx.DB, query string, args ...any) (n int) {
 
 func TestExistingAccountsAreLinkedOnceWithTheirData(t *testing.T) {
 	db := newDB(t)
-	// The legacy id wins even after the address changed.
-	if id, approved, _ := resolve(t, db, identity("k-1", "sub-1", "renamed@example.com"), false); id != 1 || !approved {
-		t.Errorf("legacy id: user %d approved %v, want 1 true", id, approved)
+	if id, approved, _ := resolve(t, db, identity("k-1", "user-1@example.com"), false); id != 1 || !approved {
+		t.Errorf("account with a library: user %d approved %v, want 1 true", id, approved)
 	}
-	if id, approved, _ := resolve(t, db, identity("k-2", "sub-unknown", "user-2@example.com"), false); id != 2 || !approved {
+	if id, approved, _ := resolve(t, db, identity("k-2", "user-2@example.com"), false); id != 2 || !approved {
 		t.Errorf("email: user %d approved %v, want 2 true", id, approved)
 	}
-	if id, approved, _ := resolve(t, db, identity("k-3", "sub-3", ""), false); id != 3 || approved {
+	if id, approved, _ := resolve(t, db, identity("k-3", "user-3@example.com"), false); id != 3 || approved {
 		t.Errorf("pending account: user %d approved %v, want 3 false", id, approved)
 	}
 	// From now on the identity id alone decides.
-	if id, _, _ := resolve(t, db, identity("k-1", "", "user-2@example.com"), false); id != 1 {
+	if id, _, _ := resolve(t, db, identity("k-1", "user-2@example.com"), false); id != 1 {
 		t.Errorf("a linked identity moved to user %d", id)
 	}
 	if n := count(t, db, "SELECT COUNT(*) FROM users"); n != 3 {
@@ -85,19 +84,17 @@ func TestExistingAccountsAreLinkedOnceWithTheirData(t *testing.T) {
 // TestAccountsAreNotTakenOver lists the ways one person's address or id could lead
 // to another person's library.
 func TestAccountsAreNotTakenOver(t *testing.T) {
-	unverified := identity("k-x", "", "user-2@example.com")
+	unverified := identity("k-x", "user-2@example.com")
 	unverified.EmailVerified = false
 	for name, tc := range map[string]struct {
 		prepare  string
 		identity *kratos.Identity
 	}{
 		"unverified address":              {"", unverified},
-		"address of another legacy user":  {"", identity("k-x", "sub-9", "user-1@example.com")},
-		"already claimed by email":        {"UPDATE kratos_identities SET identity_id = 'k-2' WHERE user_id = 2", identity("k-x", "", "user-2@example.com")},
-		"already claimed by legacy id":    {"UPDATE kratos_identities SET identity_id = 'k-1' WHERE user_id = 1", identity("k-x", "sub-1", "")},
-		"address shared by two accounts":  {"UPDATE kratos_identities SET email = 'user-2@example.com' WHERE user_id = 3", identity("k-x", "", "user-2@example.com")},
+		"already claimed by email":        {"UPDATE kratos_identities SET identity_id = 'k-2' WHERE user_id = 2", identity("k-x", "user-2@example.com")},
+		"address shared by two accounts":  {"UPDATE kratos_identities SET email = 'user-2@example.com' WHERE user_id = 3", identity("k-x", "user-2@example.com")},
 		"username trait of somebody else": {"", &kratos.Identity{ID: "k-x", Username: "user-1", Email: "new@example.com", EmailVerified: true}},
-		"empty address":                   {"UPDATE kratos_identities SET email = '' WHERE user_id = 2", identity("k-x", "", "")},
+		"empty address":                   {"UPDATE kratos_identities SET email = '' WHERE user_id = 2", identity("k-x", "")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := newDB(t)
@@ -117,8 +114,9 @@ func TestAccountsAreNotTakenOver(t *testing.T) {
 
 func TestParallelFirstRequestsLinkOnce(t *testing.T) {
 	for name, id := range map[string]*kratos.Identity{
-		"existing": identity("k-1", "sub-1", "user-1@example.com"),
-		"new":      identity("k-new", "", "new@example.com"),
+		"existing": identity("k-1", "user-1@example.com"),
+		"new":      identity("k-new", "new@example.com"),
+		"no email": {ID: "k-new", Username: "new"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := newDB(t)
@@ -152,7 +150,7 @@ func TestParallelFirstRequestsLinkOnce(t *testing.T) {
 // them, but a revocation must survive the next request.
 func TestBecomingAdminApprovesOnce(t *testing.T) {
 	db := newDB(t)
-	root := identity("k-root", "", "root@example.com")
+	root := identity("k-root", "root@example.com")
 	id, approved, admin := resolve(t, db, root, true)
 	if !approved || !admin {
 		t.Fatalf("approved %v admin %v, want both", approved, admin)
@@ -170,7 +168,7 @@ func TestBecomingAdminApprovesOnce(t *testing.T) {
 func TestResolveReportsADatabaseFailure(t *testing.T) {
 	db := newDB(t)
 	_ = db.Close()
-	if user, _, err := Resolve(context.Background(), db, identity("k-1", "sub-1", ""), true); err == nil || user != nil {
+	if user, _, err := Resolve(context.Background(), db, identity("k-1", ""), true); err == nil || user != nil {
 		t.Errorf("user %v err %v, want an error", user, err)
 	}
 }
