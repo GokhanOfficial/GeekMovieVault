@@ -530,6 +530,39 @@ func TestHomeDerivesHeroAndTopRatedWithoutExtraUpstreamCalls(t *testing.T) {
 	}
 }
 
+// An anime is TMDB TV data, so a series section can list it as "serie" while the
+// anime section lists it as "anime". It is one title: the shelf shows it once, as
+// the anime the rest of the app links to, and stays full.
+func TestHomeTopRatedListsAnAnimeOnce(t *testing.T) {
+	h, _ := newTestHandler(t)
+	series := []catalog.MediaItem{
+		heroItem(1, "serie", "Sample Saga", 9.5),
+		heroItem(2, "serie", "Sample Saga", 9.0), // same name, different title
+	}
+	movies := []catalog.MediaItem{heroItem(1, "movie", "Sample Saga", 8.9)} // same number, a film
+	for i := 0; i < homeTopRatedLimit; i++ {
+		movies = append(movies, heroItem(100+i, "movie", "Filler", 5))
+	}
+
+	top := h.deriveTopRated(map[string][]catalog.MediaItem{
+		secLatestMovies: movies,
+		secLatestSeries: series,
+		secLatestAnime:  {heroItem(1, "anime", "Sample Saga", 9.5)},
+	})
+
+	if len(top) != homeTopRatedLimit {
+		t.Fatalf("top_rated has %d items, want %d", len(top), homeTopRatedLimit)
+	}
+	var ids []string
+	for _, it := range top[:3] {
+		ids = append(ids, it.ID)
+	}
+	want := []string{"tmdb:anime:1", "tmdb:serie:2", "tmdb:movie:1"}
+	if !slices.Equal(ids, want) {
+		t.Errorf("top ids = %v, want %v", ids, want)
+	}
+}
+
 // heroItem builds one catalogue item with a backdrop, for the hero/top-rated
 // fixtures.
 func heroItem(tmdbID int, mediaType, title string, vote float64) catalog.MediaItem {

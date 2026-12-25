@@ -161,6 +161,8 @@ probes['a series episode is spelled tt:id:season:episode and a film is bare'] = 
   if (addonStreamID(IMDB, 'series', 0, 0) !== `${IMDB}:1:1`) {
     return `a series id without numbers was ${addonStreamID(IMDB, 'series', 0, 0)}`
   }
+  const special = addonStreamID(IMDB, 'series', 0, 3)
+  if (special !== `${IMDB}:0:3`) return `a special was spelled ${special}`
   if (addonStreamID('nope', 'movie', 0, 0) !== '') return 'a non-imdb id was accepted'
   if (addonStreamID('', 'movie', 0, 0) !== '') return 'an empty id was accepted'
   return null

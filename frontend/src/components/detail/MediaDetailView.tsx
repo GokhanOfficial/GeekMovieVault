@@ -47,8 +47,9 @@ interface Target {
 interface MediaDetailViewProps {
   data: MediaDetail
   type: MediaType
+  /** From the link; null when it names none, 0 for the specials. */
+  wantedSeason: number | null
   /** From the link; 0 when it names none. */
-  wantedSeason: number
   wantedEpisode: number
 }
 
@@ -99,14 +100,13 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
   const [playerFailed, setPlayerFailed] = useState(false)
 
   const seasons = useMemo(() => data.seasons ?? [], [data.seasons])
-  const [selectedSeason, setSelectedSeason] = useState(() =>
-    Math.max(0, seasons.findIndex((s) => s.season_number === wantedSeason)),
-  )
-
-  // The link decides the season, and can change it without reloading the title.
-  useEffect(() => {
-    setSelectedSeason(Math.max(0, seasons.findIndex((s) => s.season_number === wantedSeason)))
-  }, [seasons, wantedSeason])
+  // The season the list shows. Kept per link, so a new link decides it afresh.
+  const linkKey = `${wantedSeason}:${wantedEpisode}`
+  const [pick, setPick] = useState<{ link: string; season: number } | null>(null)
+  const pickedSeason = pick?.link === linkKey ? pick.season : null
+  const pickSeason = useCallback((season: number) => setPick({ link: linkKey, season }), [linkKey])
+  /** The episode this page wrote into the address itself: not a link to follow. */
+  const [ownLink, setOwnLink] = useState('')
 
   const flatEpisodes = useMemo<FlatEpisode[]>(
     () =>
@@ -208,9 +208,10 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
 
   const wanted = useMemo(() => {
     if (!isSeries || wantedEpisode <= 0) return undefined
-    const season = wantedSeason > 0 ? wantedSeason : seasons[0]?.season_number
-    return season == null ? undefined : { season, episode: wantedEpisode }
-  }, [isSeries, seasons, wantedEpisode, wantedSeason])
+    const season = wantedSeason ?? (seasons.find((s) => s.season_number > 0) ?? seasons[0])?.season_number
+    if (season == null || ownLink === `${season}:${wantedEpisode}`) return undefined
+    return { season, episode: wantedEpisode }
+  }, [isSeries, ownLink, seasons, wantedEpisode, wantedSeason])
 
   // Not memoised: its label is in the current language.
   const action = primaryAction({ type, episodes: flatEpisodes, latest, progressMap, wanted, nextUp })
@@ -218,6 +219,36 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
     () => (action.season != null && action.episode != null ? { season: action.season, episode: action.episode } : undefined),
     [action.episode, action.season],
   )
+
+  // What the visitor chose, else what the link names, else where the button goes.
+  const listed = (season: number | null | undefined) =>
+    seasons.some((s) => s.season_number === season) ? (season as number) : undefined
+  const openSeason =
+    listed(pickedSeason) ??
+    listed(wantedSeason) ??
+    listed(action.season) ??
+    listed(library.nextUp?.season || null) ??
+    (seasons.find((s) => s.season_number > 0) ?? seasons[0])?.season_number
+  const selectedSeason = Math.max(0, seasons.findIndex((s) => s.season_number === openSeason))
+
+  // Once watch data has decided, later progress and marks do not move the list.
+  useEffect(() => {
+    if (trackingLoaded && pickedSeason == null && openSeason != null) pickSeason(openSeason)
+  }, [openSeason, pickSeason, pickedSeason, trackingLoaded])
+
+  // The address follows the episode in the player, so a reload comes back to it.
+  useEffect(() => {
+    if (!isSeries || selection?.season == null || selection.episode == null) return
+    const params = new URLSearchParams(location.search)
+    params.delete('resume')
+    params.set('season', String(selection.season))
+    params.set('ep', String(selection.episode))
+    if (`?${params}` === location.search) return
+    setOwnLink(`${selection.season}:${selection.episode}`)
+    navigate({ search: `?${params}` }, { replace: true })
+    // Only a new selection writes the address; a link followed meanwhile stands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selection])
 
   const resumeInitialTime = useMemo(() => {
     if (!selection) return undefined
@@ -241,6 +272,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
   const openSources = useCallback(
     (target: Target) => {
       cancelTargetedFetch()
+      if (target.season != null) pickSeason(target.season)
       // A list that is already here (or on its way) is reused: a second fan-out
       // over the same episode costs every provider and loses the rows on screen.
       const streaming = sources.target
@@ -252,25 +284,18 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
       setSheetOpen(true)
     },
-    [cancelTargetedFetch, signedIn, sources.status, sources.target, startStream],
+    [cancelTargetedFetch, pickSeason, signedIn, sources.status, sources.target, startStream],
   )
 
   const openEpisode = useCallback(
-    (season: number, episode: number) => {
-      const idx = seasons.findIndex((s) => s.season_number === season)
-      if (idx >= 0) setSelectedSeason(idx)
-      openSources({ season, episode })
-    },
-    [openSources, seasons],
+    (season: number, episode: number) => openSources({ season, episode }),
+    [openSources],
   )
 
   const playFromPreferredSource = useCallback(
     (target: Target, preferred: PreferredSourceHint, notice: StatusNote) => {
       cancelTargetedFetch()
-      if (target.season != null) {
-        const idx = seasons.findIndex((s) => s.season_number === target.season)
-        if (idx >= 0) setSelectedSeason(idx)
-      }
+      if (target.season != null) pickSeason(target.season)
       const controller = new AbortController()
       targetedFetchRef.current = controller
       setStatus(notice)
@@ -308,7 +333,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
           openSources(target)
         })
     },
-    [cancelTargetedFetch, data.id, openSources, seasons, setStatus, type],
+    [cancelTargetedFetch, data.id, openSources, pickSeason, setStatus, type],
   )
 
   const switchEpisodeFromSameSource = useCallback(
@@ -509,7 +534,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
     <EpisodeBrowser
       seasons={seasons}
       selectedSeason={selectedSeason}
-      onSelectSeason={setSelectedSeason}
+      onSelectSeason={(index) => pickSeason(seasons[index].season_number)}
       progressMap={progressMap}
       watchedKeys={watchedKeys}
       onMark={signedIn && trackingLoaded ? (request) => void markWatched(request) : undefined}
