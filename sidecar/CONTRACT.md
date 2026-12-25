@@ -266,7 +266,7 @@ The fan-out. Request:
 | --- | --- | --- |
 | `id` | yes | **The numeric TMDB id as a string.** Not the project's `tmdb:movie:603` form — the Go side splits that and sends the number. A non-numeric id is `400`. |
 | `type` | yes | `movie` \| `series` \| `anime`. Selects the provider pool **and** the bundle's media type: `movie`→`movie`, `series`/`anime`→`tv`. |
-| `season`, `episode` | no | Positive integers; `0`/absent for films. |
+| `season`, `episode` | no | Absent for films. An `episode` (1 or more) requires a `season` (0 or more; 0 is the specials). A candidate whose file name or label names another episode is dropped; for anime, a running number such as S01E27 is kept. |
 | `providers` | no | Allow-list of provider ids. Absent = every provider in the pool. Ids outside the pool are reported in `failed`, not rejected. **These are the namespaced `<manifest_id>-<provider_id>` keys** — the same strings `/healthz` reports as `id`. A plain id from the same pool matches nothing and is reported `"provider unavailable for this media type"`, which reads as "this title has no sources". |
 | `order` | no | Namespaced provider ids to try FIRST, in the order given. This is an **ordering, not an exclusion**: a provider it does not name is still asked, after the named ones. Ids not in the pool (another media type, or unknown) are skipped silently rather than reported — the caller ranks the whole registry on every request, so that is the normal case. |
 | `cap` | no | Positive integer: after reordering, answer from at most this many providers. `0` or absent means no cap. Applied **after** `order`, so a cap cannot drop the provider the caller asked for first. |

@@ -3,6 +3,7 @@ package integrations
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -182,9 +183,12 @@ func (s *Store) ChangeWatched(ctx context.Context, userID int, item ListItem, ke
 			return false, err
 		}
 	}
-	removed, err := updateMembership(ctx, tx, userID, item, aired, action == "mark")
-	if err != nil {
-		return false, err
+	// Marking or unmarking a special says nothing about having watched the show.
+	var removed bool
+	if item.MediaType == "movie" || slices.ContainsFunc(keys, func(k EpisodeKey) bool { return k.Season > 0 }) {
+		if removed, err = updateMembership(ctx, tx, userID, item, aired, action == "mark"); err != nil {
+			return false, err
+		}
 	}
 	op := "history_add"
 	if action == "unmark" {

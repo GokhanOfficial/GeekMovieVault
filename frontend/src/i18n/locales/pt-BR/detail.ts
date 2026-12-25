@@ -217,6 +217,8 @@ export default {
     episodeUnmarked: 'Episódio desmarcado como assistido.',
     throughMarked: 'Marcados como assistidos até {code}.',
     throughUnmarked: 'Desmarcados como assistidos até {code}.',
+    specialsMarked: 'Especiais marcados como assistidos.',
+    specialsUnmarked: 'Especiais desmarcados como assistidos.',
     seasonMarked: 'Temporada {season} marcada como assistida.',
     seasonUnmarked: 'Temporada {season} desmarcada como assistida.',
     collectionAdded: 'Adicionado à coleção {name}.',

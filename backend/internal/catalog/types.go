@@ -213,7 +213,7 @@ type MediaItem struct {
 	// Episode-only fields, used by the latest_episodes shelf.
 	EpisodeName   string `json:"episode_name,omitempty"`
 	EpisodeNumber int    `json:"episode_number,omitempty"`
-	SeasonNumber  int    `json:"season_number,omitempty"`
+	SeasonNumber  *int   `json:"season_number,omitempty"` // nil unless the card is an episode; 0 is the specials
 }
 
 // GenreRef is a genre as a list row shows it: the project's stable key (used

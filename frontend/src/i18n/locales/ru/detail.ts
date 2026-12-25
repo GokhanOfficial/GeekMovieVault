@@ -221,6 +221,8 @@ export default {
     episodeUnmarked: 'Отметка о просмотре снята с серии.',
     throughMarked: 'Все серии по {code} включительно отмечены как просмотренные.',
     throughUnmarked: 'Отметка о просмотре снята со всех серий по {code} включительно.',
+    specialsMarked: 'Спецвыпуски отмечены как просмотренные.',
+    specialsUnmarked: 'Отметка о просмотре снята со спецвыпусков.',
     seasonMarked: 'Сезон {season} отмечен как просмотренный.',
     seasonUnmarked: 'Отметка о просмотре снята с сезона {season}.',
     collectionAdded: 'Добавлено в коллекцию «{name}».',

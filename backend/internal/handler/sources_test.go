@@ -101,7 +101,7 @@ func TestSourcesRequiresSeasonAndEpisodeTogether(t *testing.T) {
 	user := newUser(t, h.DB, "alice", false)
 	id := mediaID(1396, "serie")
 
-	for _, query := range []string{"?season=1", "?episode=2", "?season=1&episode=0", "?season=0&episode=2"} {
+	for _, query := range []string{"?season=1", "?episode=2", "?season=1&episode=0", "?season=0"} {
 		rec := doGet(h.Sources, "/api/media/"+id+"/sources"+query,
 			withUser(&user), withPathValue("mediaID", id))
 		statusIs(t, rec, http.StatusBadRequest)

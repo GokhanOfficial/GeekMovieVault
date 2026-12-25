@@ -216,6 +216,8 @@ export default {
     episodeUnmarked: 'Épisode marqué comme non vu.',
     throughMarked: 'Épisodes jusqu’à {code} inclus marqués comme vus.',
     throughUnmarked: 'Statut «\u00a0Vu\u00a0» retiré jusqu’à {code} inclus.',
+    specialsMarked: 'Épisodes spéciaux marqués comme vus.',
+    specialsUnmarked: 'Statut «\u00a0Vu\u00a0» retiré pour les épisodes spéciaux.',
     seasonMarked: 'Saison {season} marquée comme vue.',
     seasonUnmarked: 'Statut «\u00a0Vu\u00a0» retiré pour la saison {season}.',
     collectionAdded: 'Ajouté à la collection «\u00a0{name}\u00a0».',

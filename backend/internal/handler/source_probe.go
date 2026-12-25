@@ -31,9 +31,25 @@ const (
 type probeRequest struct {
 	Media   string   `json:"media"`
 	Type    string   `json:"type"`
-	Season  int      `json:"season"`
+	Season  *int     `json:"season"`
 	Episode int      `json:"episode"`
 	IDs     []string `json:"source_ids"`
+}
+
+// season is the named season; 0 is the specials, or a film when there is no episode.
+func (q probeRequest) season() int {
+	if q.Season == nil {
+		return 0
+	}
+	return *q.Season
+}
+
+// validEpisode applies the rules of episodeParams: an episode needs its season.
+func (q probeRequest) validEpisode() bool {
+	if q.Episode > 0 {
+		return q.Season != nil && *q.Season >= 0
+	}
+	return q.Episode == 0 && q.season() == 0
 }
 
 type trackInfo struct {
@@ -84,7 +100,7 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if q.Season < 0 || q.Episode < 0 || (q.Season > 0) != (q.Episode > 0) || q.Season > 0 && id.Type == catalog.TypeMovie {
+	if !q.validEpisode() || q.Episode > 0 && id.Type == catalog.TypeMovie {
 		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidSeasonOrEpisode, "Geçersiz sezon veya bölüm")
 		return
 	}
@@ -98,7 +114,7 @@ func (h *Handler) ProbeSources(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	req := h.streamRequestFor(ctx, id.TMDBID, providerMediaType(id.Type), q.Season, q.Episode, false)
+	req := h.streamRequestFor(ctx, id.TMDBID, providerMediaType(id.Type), q.season(), q.Episode, false)
 	cached, _ := h.Providers.CachedSources(req)
 	listed := make(map[string]bool, len(cached.Sources))
 	for _, src := range cached.Sources {

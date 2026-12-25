@@ -151,9 +151,12 @@ func (h *Handler) SourcesStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	season := parseIntParam(r, "season", 0)
-	episode := parseIntParam(r, "episode", 0)
-	if !validateEpisodeParams(w, id, season, episode, writeStreamRejection) {
+	season, episode, code, message := episodeParams(r)
+	if code != "" {
+		writeStreamRejection(w, http.StatusBadRequest, code, message)
+		return
+	}
+	if !validateEpisodeParams(w, id, episode, writeStreamRejection) {
 		return
 	}
 
@@ -261,15 +264,10 @@ func (h *Handler) SourcesStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// validateEpisodeParams applies the same season/episode rules /sources applies,
-// reported through `reject` so this route can answer with a JSON error before it
-// streams and the JSON route with its normal error body.
-func validateEpisodeParams(w http.ResponseWriter, id catalog.ID, season, episode int, reject rejectFunc) bool {
-	if (season > 0) != (episode > 0) {
-		reject(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
-		return false
-	}
-	if season > 0 && id.Type == catalog.TypeMovie {
+// validateEpisodeParams refuses an episode of a film, reported through `reject` so
+// this route can answer with a JSON error before it streams.
+func validateEpisodeParams(w http.ResponseWriter, id catalog.ID, episode int, reject rejectFunc) bool {
+	if episode > 0 && id.Type == catalog.TypeMovie {
 		reject(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
 		return false
 	}

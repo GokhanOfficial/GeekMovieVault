@@ -106,9 +106,9 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
   const started = !watched && !progress?.completed && percent > 0
   const generic = isGenericEpisodeName(episode.name)
   const upcoming = isUpcoming(episode.air_date)
-  // The server only marks aired episodes of real seasons, so only those get a control.
+  // The server only marks aired episodes, so only those get a control.
   const markable =
-    onToggleWatched != null && seasonNumber > 0 && /^\d{4}-\d{2}-\d{2}$/.test(episode.air_date) && !upcoming
+    onToggleWatched != null && /^\d{4}-\d{2}-\d{2}$/.test(episode.air_date) && !upcoming
   const runtime = formatRuntime(episode.runtime)
 
   return (
@@ -204,7 +204,8 @@ const EpisodeRow = forwardRef<HTMLLIElement, EpisodeRowProps>(function EpisodeRo
             )}
             <span>{episode.name}</span>
           </h3>
-          {markable && onWatchedThrough && <RowMenu label={label} onThrough={onWatchedThrough} />}
+          {/* The specials are not part of the run, so nothing is "up to" one. */}
+          {markable && seasonNumber > 0 && onWatchedThrough && <RowMenu label={label} onThrough={onWatchedThrough} />}
         </div>
         <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-muted-foreground">
           {playing && <span className="font-semibold text-primary">{t('detail.row.playing')}</span>}

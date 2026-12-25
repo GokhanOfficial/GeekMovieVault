@@ -207,6 +207,8 @@ export default {
     episodeUnmarked: 'Gesehen-Markierung der Folge entfernt.',
     throughMarked: 'Alle Folgen bis einschließlich {code} als gesehen markiert.',
     throughUnmarked: 'Gesehen-Markierung bis einschließlich {code} entfernt.',
+    specialsMarked: 'Specials als gesehen markiert.',
+    specialsUnmarked: 'Gesehen-Markierung der Specials entfernt.',
     seasonMarked: 'Staffel {season} als gesehen markiert.',
     seasonUnmarked: 'Gesehen-Markierung für Staffel {season} entfernt.',
     collectionAdded: 'Zur Sammlung „{name}“ hinzugefügt.',

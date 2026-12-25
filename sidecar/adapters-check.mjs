@@ -155,12 +155,10 @@ probes['a series episode is spelled tt:id:season:episode and a film is bare'] = 
   if (addonStreamID(IMDB, 'movie', 0, 0) !== IMDB) return 'a film id is not the bare imdb id'
   const episode = addonStreamID(IMDB, 'series', 1, 2)
   if (episode !== `${IMDB}:1:2`) return `a series id was ${episode}`
-  // A series with no numbers still gets a legal id rather than a bare one: an
-  // addon that receives `tt123` for a series answers a whole-show list, which
-  // would be reported against the wrong episode.
-  if (addonStreamID(IMDB, 'series', 0, 0) !== `${IMDB}:1:1`) {
-    return `a series id without numbers was ${addonStreamID(IMDB, 'series', 0, 0)}`
-  }
+  // Without an episode there is nothing to ask for: a bare id answers a
+  // whole-show list and `:1:1` answers some other episode.
+  if (addonStreamID(IMDB, 'series', 0, 0) !== '') return 'a series without numbers was asked for'
+  if (addonStreamID(IMDB, 'series', undefined, 3) !== '') return 'a missing season was read as a season'
   const special = addonStreamID(IMDB, 'series', 0, 3)
   if (special !== `${IMDB}:0:3`) return `a special was spelled ${special}`
   if (addonStreamID('nope', 'movie', 0, 0) !== '') return 'a non-imdb id was accepted'

@@ -97,8 +97,8 @@ export default function EpisodeBrowser({
   const stacked = episodes.filter((ep) => ep.overview).length * 2 < episodes.length
   const year = episodes.find((ep) => ep.air_date)?.air_date.slice(0, 4)
   const subtitle = seasonSubtitle(season)
-  // Same rule the server applies: a real season, a known date, already aired.
-  const aired = seasonNumber > 0 ? episodes.filter((ep) => ep.episode_number > 0 && /^\d{4}-\d{2}-\d{2}$/.test(ep.air_date) && !isUpcoming(ep.air_date)) : []
+  // Same rule the server applies: a known date, already aired.
+  const aired = episodes.filter((ep) => ep.episode_number > 0 && /^\d{4}-\d{2}-\d{2}$/.test(ep.air_date) && !isUpcoming(ep.air_date))
   const watchedAired = aired.filter((ep) => watchedKeys.has(watchKey(seasonNumber, ep.episode_number))).length
 
   return (

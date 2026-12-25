@@ -119,7 +119,8 @@ export default function MediaRow({ title, initialItems, look, fetchMore, isEpiso
 
 function EpisodeCard({ item }: { item: MediaItem }) {
   const t = useT()
-  const numbered = Boolean(item.season_number && item.episode_number)
+  // Season 0 is the specials; a card without a season is not an episode.
+  const numbered = item.season_number != null && Boolean(item.episode_number)
   const name = item.episode_name || (numbered ? t('home.episodeName', { episode: item.episode_number! }) : '')
   return (
     <MediaCard

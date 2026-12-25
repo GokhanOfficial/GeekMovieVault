@@ -555,3 +555,18 @@ describe('HomePage hero rotation', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '今天是太阳雨' })).toBeInTheDocument()
   })
 })
+
+describe('HomePage new episodes', () => {
+  it('TestHomePageNewSpecialEpisodeLinksToSeasonZero', async () => {
+    const item = makeMediaItem({ id: 'tmdb:serie:9', type: 'serie', title: 'Ara', season_number: 0, episode_number: 3 })
+    replyWith(
+      'get',
+      '/media/home',
+      makeHomeData({ shelves: [makeShelf({ key: 'new_episodes', title: 'Yeni Bölümler', variant: 'wide', items: [item] })] }),
+    )
+    renderWithRouter(<HomePage />, '/home')
+
+    const link = await screen.findByRole('link', { name: /Ara/ })
+    expect(link).toHaveAttribute('href', '/media/tmdb:serie:9?type=serie&season=0&ep=3')
+  })
+})

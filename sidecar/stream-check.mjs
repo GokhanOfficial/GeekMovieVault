@@ -444,6 +444,82 @@ probes['fanOutStreams handles timeout, non-array return, URL-dedup earlyStop, an
 // --- run --------------------------------------------------------------------
 
 let failed = 0
+// --- only the episode that was asked for ------------------------------------
+
+probes['a file or label naming another episode is never listed'] = async () => {
+  // Invented answers in the two shapes that carry names: a season package's file
+  // list, and labelled links.
+  const rows = [
+    { url: 'https://media.example/pack/Sample.Show.S02E02.1080p.mkv' },
+    { url: 'https://media.example/pack/Sample.Show.S02E03.1080p.mkv' },
+    { url: 'https://media.example/a', title: 'Sample Show S01-S03', behaviorHints: { filename: 'Sample.Show.S02E04.mkv' } },
+    { url: 'https://media.example/b', title: 'Sample Show S01E03' },
+    { url: 'https://media.example/c', title: 'Sample Show S02', behaviorHints: { filename: 'Sample.Show.2x03.mkv' } },
+    { url: 'https://media.example/Sample.Show.S01.mkv' },
+    { url: 'https://media.example/Sample_Show_S01E03.mkv' },
+    { url: 'https://media.example/d', name: 'Mirror S1' },
+    { url: 'https://media.example/e/index.m3u8' },
+    { url: 'https://media.example/f', title: 'Sample Show S02E01-E04' },
+    { url: 'https://media.example/g', title: 'Sample Show Special S00E03' },
+  ]
+  const app = await startApp(
+    [{ id: 'a', filename: 'a.js', categories: ['series'] }],
+    new Map([['/a.js', bundle('a', `return ${JSON.stringify(rows)}`)]])
+  )
+  const listed = async (season, episode) => {
+    const out = await collect(app.url, { id: '1', type: 'series', season, episode })
+    return out.events.filter((e) => e.t === 'source').map((e) => new URL(e.url).pathname).sort().join()
+  }
+  try {
+    const regular = await listed(2, 3)
+    const want = ['/c', '/d', '/e/index.m3u8', '/f', '/pack/Sample.Show.S02E03.1080p.mkv'].join()
+    if (regular !== want) return `S02E03 listed ${regular}`
+    const special = await listed(0, 3)
+    if (special !== ['/d', '/e/index.m3u8', '/g'].join()) return `S00E03 listed ${special}`
+  } finally {
+    await app.stop()
+  }
+}
+
+probes['an anime file with a running episode number is kept'] = async () => {
+  // Anime releases often count through all seasons: the 27th episode is S02E03.
+  const rows = [
+    { url: 'https://media.example/Sample.Show.S01E27.mkv' },
+    { url: 'https://media.example/Sample.Show.S01E03.mkv' },
+    { url: 'https://media.example/Sample.Show.S02E04.mkv' },
+    { url: 'https://media.example/Sample.Show.S03E27.mkv' },
+  ]
+  const app = await startApp(
+    [{ id: 'a', filename: 'a.js', categories: ['series', 'anime'] }],
+    new Map([['/a.js', bundle('a', `return ${JSON.stringify(rows)}`)]])
+  )
+  const listed = async (type) => {
+    const out = await collect(app.url, { id: '1', type, season: 2, episode: 3 })
+    return out.events.filter((e) => e.t === 'source').map((e) => new URL(e.url).pathname).sort().join()
+  }
+  try {
+    const anime = await listed('anime')
+    if (anime !== '/Sample.Show.S01E27.mkv') return `anime S02E03 listed ${anime}`
+    const series = await listed('series')
+    if (series !== '') return `series S02E03 listed ${series}`
+  } finally {
+    await app.stop()
+  }
+}
+
+probes['an episode without its season is refused'] = async () => {
+  const app = await startApp(
+    [{ id: 'a', filename: 'a.js', categories: ['series'] }],
+    new Map([['/a.js', bundle('a', 'return []')]])
+  )
+  try {
+    const out = await collect(app.url, { id: '1', type: 'series', episode: 3 })
+    if (out.status !== 400) return `status ${out.status}`
+  } finally {
+    await app.stop()
+  }
+}
+
 for (const [name, probe] of Object.entries(probes)) {
   let problem
   try {

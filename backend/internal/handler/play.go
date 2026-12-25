@@ -266,14 +266,11 @@ func (h *Handler) parsePlayIdentity(w http.ResponseWriter, r *http.Request) (id 
 	if !ok {
 		return catalog.ID{}, 0, 0, false
 	}
-	season = parseIntParam(r, "season", 0)
-	episode = parseIntParam(r, "episode", 0)
+	season, episode, code, message := episodeParams(r)
 	switch {
-	case season < 0 || episode < 0:
-		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodePositiveEpisodeRequired, "season ve episode pozitif olmalıdır")
-	case (season > 0) != (episode > 0):
-		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
-	case season > 0 && id.Type == catalog.TypeMovie:
+	case code != "":
+		httputil.ErrorCode(w, http.StatusBadRequest, code, message)
+	case episode > 0 && id.Type == catalog.TypeMovie:
 		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
 	default:
 		return id, season, episode, true

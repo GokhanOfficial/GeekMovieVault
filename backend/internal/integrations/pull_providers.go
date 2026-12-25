@@ -37,7 +37,7 @@ type pullEntry struct {
 	Last        string `json:"last_watched_at"`
 	Watched     string `json:"watched_at"`
 	Seasons     []struct {
-		Number   flexInt
+		Number   *flexInt
 		Episodes []pullEpisode
 	}
 }
@@ -80,7 +80,12 @@ func (b *pullBatch) episodes(entry pullEntry, item ListItem, key string, bit int
 	}
 	for _, season := range entry.Seasons {
 		for _, ep := range season.Episodes {
-			coord := EpisodeKey{int(season.Number), int(ep.Number)}
+			// A season the service did not number is unknown, not the specials.
+			number := -1
+			if season.Number != nil {
+				number = int(*season.Number)
+			}
+			coord := EpisodeKey{number, int(ep.Number)}
 			remote := func() string { return fmt.Sprintf("%s:s%de%d", key, coord.Season, coord.Episode) }
 			fallback := bit == WatchSimkl && item.MediaType == "serie" && ep.TMDB == nil && !mapped[coord]
 			if bit == WatchSimkl && !fallback {

@@ -217,6 +217,8 @@ export default {
     episodeUnmarked: 'Marca de visto del episodio quitada.',
     throughMarked: 'Marcados como vistos hasta {code} inclusive.',
     throughUnmarked: 'Marca de visto quitada hasta {code} inclusive.',
+    specialsMarked: 'Especiales marcados como vistos.',
+    specialsUnmarked: 'Marca de visto de los especiales quitada.',
     seasonMarked: 'Temporada {season} marcada como vista.',
     seasonUnmarked: 'Marca de visto de la temporada {season} quitada.',
     collectionAdded: 'Agregado a la colección {name}.',

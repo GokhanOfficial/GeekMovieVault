@@ -192,6 +192,8 @@ export default {
     episodeUnmarked: 'Episode marked as unwatched.',
     throughMarked: 'Marked {code} and earlier episodes as watched.',
     throughUnmarked: 'Marked {code} and earlier episodes as unwatched.',
+    specialsMarked: 'Specials marked as watched.',
+    specialsUnmarked: 'Specials marked as unwatched.',
     seasonMarked: 'Season {season} marked as watched.',
     seasonUnmarked: 'Season {season} marked as unwatched.',
     collectionAdded: 'Added to {name}.',

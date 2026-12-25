@@ -178,7 +178,7 @@ func TestPlayRequiresSeasonAndEpisodeTogether(t *testing.T) {
 	user := newUser(t, h.DB, "alice", false)
 	id := "stub:1080p:abcdef0123456789"
 
-	for _, extra := range []string{"&season=1", "&episode=2", "&season=0&episode=2"} {
+	for _, extra := range []string{"&season=1", "&episode=2", "&season=0"} {
 		rec := doGet(h.Play, playURL(id, "tmdb:serie:1396", "serie", extra), withUser(&user))
 		statusIs(t, rec, http.StatusBadRequest)
 		bodyContains(t, rec, "season")
