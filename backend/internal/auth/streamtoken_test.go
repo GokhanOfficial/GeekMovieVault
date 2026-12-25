@@ -30,7 +30,7 @@ func TestStreamTokenRoundTrip(t *testing.T) {
 
 // The key is derived from a fixed string: changing it breaks every link in circulation.
 func TestStreamKeyIsStable(t *testing.T) {
-	const want = "09efa64efb17ed4d1436f4fe4bf2b4a47676641516c0c5c7918a7c7c7bb68a10"
+	const want = "e244f8da756e3647c56065fe8b19ddb64f47a189d6b77d098747cf4180029459"
 	if got := string(streamKey(jwtSecret)); got != want {
 		t.Fatalf("stream key changed: %s", got)
 	}

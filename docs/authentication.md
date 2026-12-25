@@ -119,15 +119,13 @@ origin or one in `CORS_ORIGINS`.
 
 Migration `027` moves the existing accounts, with their approval, to `kratos_identities` and drops `oidc_accounts`.
 Local user ids do not change, so watch history, lists and preferences stay in place. On the first Kratos sign-in each
-account is claimed once, in one transaction:
-
-1. by `metadata_public.legacy_casdoor_id`, which must equal the former OIDC `sub`, or
-2. by a verified email (case-insensitive), as long as it identifies exactly one unclaimed account.
+account is claimed once, in one transaction, by its verified email (case-insensitive), as long as the address identifies
+exactly one unclaimed account.
 
 Anything else becomes a new account that waits for approval.
 
 1. **Back up `./data` first.** The migration cannot be undone by starting an older image.
-2. Create the identities in Kratos with their verified email and, if known, `metadata_public.legacy_casdoor_id`.
+2. Create the identities in Kratos with their verified email.
 3. Add the variables above to `.env` and remove `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
    `OIDC_REDIRECT_URI`, `ADMIN_SUBS`, `JWT_EXPIRY_DAYS`, `RATE_LIMIT_LOGIN_PER_MINUTE` and
    `AUTH_USER_CACHE_TTL_SECONDS`. Keep `JWT_SECRET`.

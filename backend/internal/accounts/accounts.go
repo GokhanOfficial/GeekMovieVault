@@ -65,40 +65,22 @@ func link(ctx context.Context, db *sqlx.DB, identity *kratos.Identity) (account,
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// The first statement is a write on purpose: SQLite then serialises the
-	// parallel requests of a first page load. Only unclaimed rows can match, and
-	// an ambiguous match claims nothing.
-	bind := func(match string, arg any) (bool, error) {
-		result, err := tx.ExecContext(ctx, `UPDATE kratos_identities SET identity_id = ?, linked_at = CURRENT_TIMESTAMP
-			WHERE identity_id IS NULL AND `+match+` = ?
-			AND NOT EXISTS (SELECT 1 FROM kratos_identities WHERE identity_id = ?)
-			AND (SELECT COUNT(*) FROM kratos_identities WHERE identity_id IS NULL AND `+match+` = ?) = 1`,
-			identity.ID, arg, identity.ID, arg)
-		if err != nil {
-			return false, err
-		}
-		count, err := result.RowsAffected()
-		return count == 1, err
-	}
-	bound, err := bind("legacy_subject", sql.NullString{String: identity.LegacyID, Valid: identity.LegacyID != ""})
+	// The first statement is a write on purpose, and runs without a verified address
+	// too (NULL matches nothing): SQLite then serialises the parallel requests of a
+	// first page load. Only unclaimed rows can match, and an ambiguous match claims
+	// nothing.
+	email := sql.NullString{String: identity.Email, Valid: identity.EmailVerified && identity.Email != ""}
+	result, err := tx.ExecContext(ctx, `UPDATE kratos_identities SET identity_id = ?, linked_at = CURRENT_TIMESTAMP
+		WHERE identity_id IS NULL AND lower(email) = ?
+		AND NOT EXISTS (SELECT 1 FROM kratos_identities WHERE identity_id = ?)
+		AND (SELECT COUNT(*) FROM kratos_identities WHERE identity_id IS NULL AND lower(email) = ?) = 1`,
+		identity.ID, email, identity.ID, email)
 	if err != nil {
 		return acc, err
 	}
-	if !bound && identity.Email != "" {
-		// An address can be reassigned. A row that names another legacy identity than
-		// this one therefore stays with its owner.
-		var conflicting bool
-		if identity.LegacyID != "" {
-			if err := tx.GetContext(ctx, &conflicting, `SELECT EXISTS (SELECT 1 FROM kratos_identities
-				WHERE identity_id IS NULL AND lower(email) = ? AND legacy_subject <> ?)`, identity.Email, identity.LegacyID); err != nil {
-				return acc, err
-			}
-		}
-		if identity.EmailVerified && !conflicting {
-			if bound, err = bind("lower(email)", identity.Email); err != nil {
-				return acc, err
-			}
-		}
+	bound, err := result.RowsAffected()
+	if err != nil {
+		return acc, err
 	}
 
 	err = tx.GetContext(ctx, &acc, selectAccount, identity.ID)
@@ -133,7 +115,7 @@ func link(ctx context.Context, db *sqlx.DB, identity *kratos.Identity) (account,
 	switch {
 	case created:
 		log.Printf("accounts: created user %d for a new identity", acc.ID)
-	case bound:
+	case bound == 1:
 		log.Printf("accounts: linked existing user %d to its Kratos identity", acc.ID)
 	}
 	return acc, nil

@@ -17,13 +17,11 @@ import (
 var ErrInvalidToken = errors.New("invalid or expired stream token")
 
 const (
-	// streamTokenType marks the playback-only credential. Session JWTs of earlier
-	// releases were signed with the same key and carry no type, so checking it is
-	// what keeps those from working here.
+	// streamTokenType marks the playback-only credential.
 	streamTokenType = "stream"
-	// streamKeyPurpose separates this key from the other uses of JWT_SECRET. The
-	// value is historical; changing it would break links already shared.
-	streamKeyPurpose = "casdoor-session"
+	// streamKeyPurpose separates this key from the other uses of JWT_SECRET.
+	// Changing it ends every link already shared.
+	streamKeyPurpose = "geekmovievault/stream-token/v1"
 )
 
 // StreamScope is the one title, or the one episode of it, that a stream token opens.
