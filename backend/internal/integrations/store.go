@@ -221,7 +221,10 @@ func (s *Store) listContinue(ctx context.Context, userID int, limit int) ([]Prog
 			       source_provider, source_quality, source_lang, source_updated_at,
 			       ROW_NUMBER() OVER (
 			           PARTITION BY media_id
-			           ORDER BY updated_at DESC, season DESC, episode DESC
+			           -- A finished special does not move the series on: it stands
+			           -- for the title only when there is nothing else.
+			           ORDER BY completed = 1 AND season = 0 AND episode > 0,
+			                    updated_at DESC, season DESC, episode DESC
 			       ) AS rn
 			FROM watch_progress
 			WHERE user_id = ?

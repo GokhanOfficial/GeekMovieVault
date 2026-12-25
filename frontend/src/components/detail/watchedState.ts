@@ -9,21 +9,30 @@ export interface EpisodeRef {
 
 export const watchKey = (season: number, episode: number): string => `${season}:${episode}`
 
-/**
- * Episodes the backend would act on: real seasons (not specials), a known air
- * date, and not in the future. Mirrors the server's own filter so the optimistic
- * guess matches the answer that replaces it.
- */
-export function airedEpisodes(seasons: Season[], now: Date = new Date()): EpisodeRef[] {
+function airedWhere(seasons: Season[], now: Date, wanted: (season: number) => boolean): EpisodeRef[] {
   const aired: EpisodeRef[] = []
   for (const s of seasons) {
-    if (s.season_number <= 0) continue
+    if (!wanted(s.season_number)) continue
     for (const ep of s.episodes ?? []) {
       if (ep.episode_number <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(ep.air_date) || isUpcoming(ep.air_date, now)) continue
       aired.push({ season: s.season_number, episode: ep.episode_number })
     }
   }
   return aired
+}
+
+/**
+ * The run of the series: real seasons (not specials), a known air date, and not
+ * in the future. Mirrors the server's own filter so the optimistic guess matches
+ * the answer that replaces it.
+ */
+export function airedEpisodes(seasons: Season[], now: Date = new Date()): EpisodeRef[] {
+  return airedWhere(seasons, now, (season) => season > 0)
+}
+
+/** The specials that can be marked. They are never part of the run. */
+export function airedSpecials(seasons: Season[], now: Date = new Date()): EpisodeRef[] {
+  return airedWhere(seasons, now, (season) => season === 0)
 }
 
 const before = (a: EpisodeRef, b: EpisodeRef) => a.season < b.season || (a.season === b.season && a.episode <= b.episode)

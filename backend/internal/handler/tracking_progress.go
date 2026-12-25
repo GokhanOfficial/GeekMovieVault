@@ -169,7 +169,7 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		MediaID         string  `json:"media_id"`
 		MediaType       string  `json:"media_type"`
-		Season          int     `json:"season"`
+		Season          *int    `json:"season"`
 		Episode         int     `json:"episode"`
 		PositionSeconds float64 `json:"position_seconds"`
 		DurationSeconds float64 `json:"duration_seconds"`
@@ -204,7 +204,16 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if req.Season < 0 || req.Episode < 0 || req.PositionSeconds < 0 || req.DurationSeconds < 0 {
+	// A film has no season; an episode must name its own, since 0 is the specials.
+	season := 0
+	if req.Season != nil {
+		season = *req.Season
+	} else if req.Episode > 0 {
+		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
+		return
+	}
+
+	if season < 0 || req.Episode < 0 || req.PositionSeconds < 0 || req.DurationSeconds < 0 {
 		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeNegativeProgress, "season, episode, position_seconds, and duration_seconds must be non-negative")
 		return
 	}
@@ -241,7 +250,7 @@ func (h *Handler) UpsertProgress(w http.ResponseWriter, r *http.Request) {
 		UserID:          user.ID,
 		MediaID:         parsed.String(),
 		MediaType:       mediaType,
-		Season:          req.Season,
+		Season:          season,
 		Episode:         req.Episode,
 		PositionSeconds: req.PositionSeconds,
 		DurationSeconds: req.DurationSeconds,

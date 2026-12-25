@@ -1575,9 +1575,9 @@ func TestLatestEpisodesTakesTheEpisodeFromTheShowDetail(t *testing.T) {
 	}
 
 	first := items[0]
-	if first.EpisodeName != "Felina" || first.EpisodeNumber != 16 || first.SeasonNumber != 5 {
+	if first.EpisodeName != "Felina" || first.EpisodeNumber != 16 || first.SeasonNumber == nil || *first.SeasonNumber != 5 {
 		t.Errorf("episode fields = %q / %d / %d, want Felina / 16 / 5 from last_episode_to_air",
-			first.EpisodeName, first.EpisodeNumber, first.SeasonNumber)
+			first.EpisodeName, first.EpisodeNumber, *first.SeasonNumber)
 	}
 	if first.Year != "2008" {
 		t.Errorf("Year = %q, want the show's first air year, not the episode's", first.Year)

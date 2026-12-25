@@ -233,6 +233,8 @@ export default {
     // {code} is an episode code; it and all earlier episodes.
     throughMarked: '{code} dahil önceki bölümler izlendi olarak işaretlendi.',
     throughUnmarked: '{code} dahil önceki bölümlerin izlendi işareti kaldırıldı.',
+    specialsMarked: 'Özel bölümler izlendi olarak işaretlendi.',
+    specialsUnmarked: 'Özel bölümlerin izlendi işareti kaldırıldı.',
     seasonMarked: 'Sezon {season} izlendi olarak işaretlendi.',
     seasonUnmarked: 'Sezon {season} için izlendi işareti kaldırıldı.',
     // {name}: a collection the user named.

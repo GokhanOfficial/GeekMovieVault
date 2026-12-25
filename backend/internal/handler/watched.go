@@ -15,32 +15,47 @@ import (
 type watchRequest struct {
 	Action  string `json:"action"`
 	Scope   string `json:"scope"`
-	Season  int    `json:"season"`
+	Season  *int   `json:"season"` // 0 is the specials; absent is not 0
 	Episode int    `json:"episode"`
 }
 
+func (req watchRequest) season() int {
+	if req.Season == nil {
+		return 0
+	}
+	return *req.Season
+}
+
+// special reports a request that names the specials.
+func (req watchRequest) special() bool {
+	return req.Season != nil && *req.Season == 0 && (req.Scope == "season" || req.Scope == "episode")
+}
+
 func (req watchRequest) valid(movie bool) bool {
-	if req.Action != "mark" && req.Action != "unmark" || req.Season < 0 || req.Episode < 0 {
+	if req.Action != "mark" && req.Action != "unmark" || req.season() < 0 || req.Episode < 0 {
 		return false
 	}
 	switch req.Scope {
 	case "show":
 		return true
 	case "season":
-		return !movie && req.Season > 0
-	case "episode", "through":
-		return !movie && req.Season > 0 && req.Episode > 0
+		return !movie && req.Season != nil
+	case "episode":
+		return !movie && req.Season != nil && req.Episode > 0
+	case "through":
+		// The specials are not part of the run, so nothing is "up to" one.
+		return !movie && req.season() > 0 && req.Episode > 0
 	}
 	return false
 }
 
 func (req watchRequest) expand(aired []integrations.EpisodeKey) []integrations.EpisodeKey {
-	target := integrations.EpisodeKey{Season: req.Season, Episode: req.Episode}
+	target := integrations.EpisodeKey{Season: req.season(), Episode: req.Episode}
 	var keys []integrations.EpisodeKey
 	for _, k := range aired {
 		switch {
 		case req.Scope == "show",
-			req.Scope == "season" && k.Season == req.Season,
+			req.Scope == "season" && k.Season == req.season(),
 			req.Scope == "episode" && k == target,
 			req.Scope == "through" && k.Compare(target) <= 0:
 			keys = append(keys, k)
@@ -109,7 +124,11 @@ func (h *Handler) UpdateWatched(w http.ResponseWriter, r *http.Request) {
 		}
 		metadata = detail.MediaItem
 		aired, _ = integrations.SplitEpisodes(detail.Seasons, now)
-		keys = req.expand(aired)
+		pool := aired
+		if req.special() {
+			pool = integrations.AiredSpecials(detail.Seasons, now)
+		}
+		keys = req.expand(pool)
 		if len(keys) == 0 && req.Scope != "show" {
 			httputil.JSON(w, http.StatusNotFound, map[string]string{"code": httputil.CodeEpisodeUnavailable, "error": "episode not found or not aired"})
 			return

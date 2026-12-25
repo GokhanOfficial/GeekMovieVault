@@ -559,3 +559,40 @@ describe('watchedState', () => {
     expect(watchedKeySet(null).size).toBe(0)
   })
 })
+
+describe('specials', () => {
+  const media = {
+    ...detail,
+    seasons: [
+      makeSeason({ season_number: 0, episodes: [makeEpisode({ episode_number: 1, name: 'Ek' })] }),
+      ...(detail.seasons ?? []),
+    ],
+  }
+
+  async function setupSpecials() {
+    replyWith('get', STATUS_URL, status({ is_watched: true }))
+    replyWith('get', '/user/lists', { lists: [] })
+    render(<Harness media={media} />)
+    await screen.findByRole('button', { name: 'S0 B1: Ek — izlendi' })
+    return userEvent.setup()
+  }
+
+  it('TestASpecialCanBeMarkedAndSaysNothingAboutTheShow', async () => {
+    const user = await setupSpecials()
+    const post = holdPost()
+    await user.click(screen.getByRole('button', { name: 'S0 B1: Ek — izlendi' }))
+    expect(callsTo(WATCHED_URL)[0].body).toEqual({ action: 'mark', scope: 'episode', season: 0, episode: 1 })
+    expect(screen.getByRole('button', { name: 'S0 B1: Ek — izlendi' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: /S0 B1.*diğer işlemler/ })).not.toBeInTheDocument()
+    // The server answers with the special alone: the show stays as it was.
+    await act(async () => post.resolve({ data: { watched_episodes: [ep(1, 0)], next_up: status().next_up } }))
+    expect(screen.getByRole('button', { name: /^İzlendi$/ })).toBeInTheDocument()
+  })
+
+  it('TestTheSpecialsCanBeMarkedAsASeason', async () => {
+    const user = await setupSpecials()
+    holdPost()
+    await user.click(screen.getByRole('button', { name: 'Sezonu izlendi işaretle' }))
+    expect(callsTo(WATCHED_URL)[0].body).toEqual({ action: 'mark', scope: 'season', season: 0 })
+  })
+})

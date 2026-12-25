@@ -216,6 +216,8 @@ export default {
     episodeUnmarked: 'Episodio segnato come non visto.',
     throughMarked: 'Episodi fino a {code} incluso segnati come visti.',
     throughUnmarked: 'Stato “Visto” rimosso fino a {code} incluso.',
+    specialsMarked: 'Speciali segnati come visti.',
+    specialsUnmarked: 'Stato “Visto” rimosso per gli speciali.',
     seasonMarked: 'Stagione {season} segnata come vista.',
     seasonUnmarked: 'Stato “Visto” rimosso per la stagione {season}.',
     collectionAdded: 'Aggiunto alla collezione “{name}”.',

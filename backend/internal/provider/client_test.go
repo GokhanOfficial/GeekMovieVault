@@ -618,8 +618,8 @@ func TestStreamsSendsTheContractBody(t *testing.T) {
 	if got.Type != "series" {
 		t.Errorf("type = %q, want series", got.Type)
 	}
-	if got.Season != 1 || got.Episode != 2 {
-		t.Errorf("season/episode = %d/%d, want 1/2", got.Season, got.Episode)
+	if got.Season == nil || *got.Season != 1 || got.Episode != 2 {
+		t.Errorf("season/episode = %d/%d, want 1/2", *got.Season, got.Episode)
 	}
 	if len(got.Providers) != 1 || got.Providers[0] != "provider-a" {
 		t.Errorf("providers = %v, want [provider-a]", got.Providers)

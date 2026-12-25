@@ -754,7 +754,7 @@ func (c *Client) fetchLatestEpisodes(ctx context.Context) (Page, error) {
 			item.ID = ID{Type: TypeSerie, TMDBID: detail.ID}.String()
 			item.EpisodeName = last.Name
 			item.EpisodeNumber = last.EpisodeNumber
-			item.SeasonNumber = last.SeasonNumber
+			item.SeasonNumber = &last.SeasonNumber
 			if item.Year == "" && last.AirDate != "" {
 				item.Year = yearOf(last.AirDate)
 			}

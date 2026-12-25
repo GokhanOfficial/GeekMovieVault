@@ -19,6 +19,7 @@ import {
 import { episodeCode } from './detailCopy'
 import {
   airedEpisodes,
+  airedSpecials,
   applyWatch,
   clearCompleted,
   expandScope,
@@ -64,6 +65,7 @@ function watchedNote({ action, scope, season, episode }: WatchedRequest): Status
         return done ? t('detail.notice.throughMarked', { code }) : t('detail.notice.throughUnmarked', { code })
       }
     case 'season':
+      if (season === 0) return (t) => (done ? t('detail.notice.specialsMarked') : t('detail.notice.specialsUnmarked'))
       return (t) =>
         done
           ? t('detail.notice.seasonMarked', { season: season ?? 0 })
@@ -141,6 +143,7 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
 
   const watchedKeys = useMemo(() => watchedKeySet(tracking), [tracking])
   const aired = useMemo(() => airedEpisodes(data.seasons ?? []), [data.seasons])
+  const specials = useMemo(() => airedSpecials(data.seasons ?? []), [data.seasons])
 
   const listItem = useMemo(
     () => ({
@@ -291,7 +294,8 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
    */
   const markWatched = useCallback(
     (req: WatchedRequest): Promise<boolean> => {
-      const keys = isSeries ? expandScope(aired, req) : [{ season: 0, episode: 0 }]
+      const special = isSeries && req.season === 0 && (req.scope === 'episode' || req.scope === 'season')
+      const keys = isSeries ? expandScope(special ? specials : aired, req) : [{ season: 0, episode: 0 }]
       // Only these scopes can come up empty on the server (404); `show` is always sent.
       const needsEpisodes = req.scope === 'episode' || req.scope === 'season' || req.scope === 'through'
       if (!signedIn || (needsEpisodes && keys.length === 0)) {
@@ -324,7 +328,9 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
           const have = new Set(res.watched_episodes.map((w) => watchKey(w.season, w.episode)))
           // Mirrors the server: the title is "watched" once every aired episode is.
           let all: boolean | null = null
-          if (req.action === 'unmark') all = false
+          // A special says nothing about having watched the show.
+          if (special) all = null
+          else if (req.action === 'unmark') all = false
           else if (!isSeries) all = true
           else if (aired.length > 0) all = aired.every((k) => have.has(watchKey(k.season, k.episode)))
           setTracking((prev) =>
@@ -365,7 +371,7 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       markQueue.current = task
       return task
     },
-    [aired, data.id, isSeries, setStatus, signedIn],
+    [aired, data.id, isSeries, setStatus, signedIn, specials],
   )
 
   const toggleCollection = async (list: UserList) => {

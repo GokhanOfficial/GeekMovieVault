@@ -661,7 +661,7 @@ type wireStream struct {
 type streamsRequestBody struct {
 	ID        string   `json:"id"`
 	Type      string   `json:"type"`
-	Season    int      `json:"season,omitempty"`
+	Season    *int     `json:"season,omitempty"` // sent with every episode: 0 is the specials
 	Episode   int      `json:"episode,omitempty"`
 	IMDb      string   `json:"imdb,omitempty"`
 	Providers []string `json:"providers,omitempty"`
@@ -678,10 +678,14 @@ type streamsRequestBody struct {
 // the time it gets here — Source.Provider is that key — so prefixing or stripping
 // it in Go would produce a filter that matches nothing.
 func requestBodyFor(req StreamRequest) streamsRequestBody {
+	var season *int
+	if req.Episode > 0 || req.Season > 0 {
+		season = &req.Season
+	}
 	return streamsRequestBody{
 		ID:        strconv.Itoa(req.TMDBID),
 		Type:      req.MediaType,
-		Season:    req.Season,
+		Season:    season,
 		Episode:   req.Episode,
 		IMDb:      strings.TrimSpace(req.IMDbID),
 		Providers: req.Filter,

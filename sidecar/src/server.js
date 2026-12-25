@@ -25,6 +25,7 @@ import { forgetBundles } from './bundle-loader.js'
 import { fanOutStreams } from './fanout.js'
 import { fanOutStreaming } from './fanout-stream.js'
 import { assertProcessIsolation } from './isolation.js'
+import { namesOtherEpisode } from './episode-match.js'
 import { normaliseStreams, sanitise } from './normalize.js'
 import { loadInitialRegistry, REGISTRY_DIR } from './startup.js'
 import { buildRegistry, commitBuild } from './sync.js'
@@ -551,8 +552,13 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
     if (!CATEGORIES.has(type)) {
       throw new HttpError(400, 'bad_request', `"type" must be one of movie, series, anime`)
     }
-    const season = positiveIntOrZero(body.season)
     const episode = positiveIntOrZero(body.episode)
+    // Season 0 is the specials, so an episode has to say its season: reading a
+    // missing one as 0 would answer with a special.
+    if (episode > 0 && !(Number.isInteger(body.season) && body.season >= 0)) {
+      throw new HttpError(400, 'bad_request', '"season" must be 0 or more when "episode" is given')
+    }
+    const season = positiveIntOrZero(body.season)
     const pool = registry.poolOrdered(type, {
       order: Array.isArray(body.order) ? body.order : [],
       exclude: Array.isArray(body.exclude) ? body.exclude : [],
@@ -586,7 +592,7 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
         if (answer.notAsked) {
           if (!notAskedLogged.has(provider.id)) {
             notAskedLogged.add(provider.id)
-            log.info(`addon ${provider.id} was not asked: the request carried no imdb id`)
+            log.info(`addon ${provider.id} was not asked: the request carried no imdb id or no episode`)
           }
           return []
         }
@@ -599,9 +605,18 @@ export function createApp({ registry, log = console, configPath, rootDir = REGIS
         }
         if (answer.error) throw new Error(answer.error)
         answeredAdapters.add(provider.id)
-        return answer.raws
+        return sameEpisode(provider.id, answer.raws)
       }
-      return provider.module.getStreams(rawId, bundleType, season, episode)
+      return sameEpisode(provider.id, await provider.module.getStreams(rawId, bundleType, season, episode))
+    }
+
+    function sameEpisode(providerId, raws) {
+      if (!Array.isArray(raws)) return raws
+      const kept = raws.filter((raw) => !namesOtherEpisode(raw, season, episode, type === 'anime'))
+      if (kept.length < raws.length) {
+        log.info(`streams ${providerId}: dropped ${raws.length - kept.length} naming another episode`)
+      }
+      return kept
     }
   }
 

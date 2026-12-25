@@ -227,7 +227,8 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
     listed(pickedSeason) ??
     listed(wantedSeason) ??
     listed(action.season) ??
-    listed(library.nextUp?.season || null) ??
+    // A verdict without an episode ("completed", "upcoming") names no season.
+    listed(library.nextUp?.episode ? library.nextUp.season : undefined) ??
     (seasons.find((s) => s.season_number > 0) ?? seasons[0])?.season_number
   const selectedSeason = Math.max(0, seasons.findIndex((s) => s.season_number === openSeason))
 

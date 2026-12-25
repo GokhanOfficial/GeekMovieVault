@@ -49,6 +49,24 @@ func SplitEpisodes(seasons []catalog.Season, now time.Time) ([]EpisodeKey, []Nex
 	return slices.Compact(aired), future
 }
 
+// AiredSpecials lists the specials that can be marked. They are never part of the
+// run that SplitEpisodes describes.
+func AiredSpecials(seasons []catalog.Season, now time.Time) []EpisodeKey {
+	var aired []EpisodeKey
+	for _, s := range seasons {
+		if s.Number != 0 {
+			continue
+		}
+		for _, ep := range s.Episodes {
+			date, err := time.Parse(time.DateOnly, ep.AirDate)
+			if err == nil && ep.Number > 0 && !date.After(now) {
+				aired = append(aired, EpisodeKey{0, ep.Number})
+			}
+		}
+	}
+	return aired
+}
+
 // ResolveNextUp accepts active watched rows and local progress for one title.
 func ResolveNextUp(seasons []catalog.Season, watched []WatchedItem, progress []ProgressItem, ended bool, now time.Time) NextUp {
 	aired, future := SplitEpisodes(seasons, now)

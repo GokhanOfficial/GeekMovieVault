@@ -136,13 +136,12 @@ func (h *Handler) Subtitles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	season := parseIntParam(r, "season", 0)
-	episode := parseIntParam(r, "episode", 0)
-	if (season > 0) != (episode > 0) {
-		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeEpisodePairRequired, "season ve episode birlikte verilmelidir")
+	season, episode, code, message := episodeParams(r)
+	if code != "" {
+		httputil.ErrorCode(w, http.StatusBadRequest, code, message)
 		return
 	}
-	if season > 0 && id.Type == catalog.TypeMovie {
+	if episode > 0 && id.Type == catalog.TypeMovie {
 		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeMovieEpisodeForbidden, "Bir film için season/episode verilemez")
 		return
 	}

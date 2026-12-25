@@ -230,7 +230,7 @@ func (f *fakeCatalog) LatestEpisodes(ctx context.Context, limit int) ([]catalog.
 			VoteAverage:   7.5,
 			EpisodeName:   fmt.Sprintf("Bölüm %d", i+1),
 			EpisodeNumber: i + 1,
-			SeasonNumber:  1,
+			SeasonNumber:  new(1),
 		})
 	}
 	return items, nil

@@ -92,7 +92,7 @@ func (c *SubtitleClient) FetchProgress(ctx context.Context, entries []Entry, q S
 	}
 	stremioType := stremioSubtitleType(q.MediaType)
 	resourceID := imdb
-	if stremioType == "series" && q.Season > 0 && q.Episode > 0 {
+	if stremioType == "series" && q.Season >= 0 && q.Episode > 0 {
 		resourceID = fmt.Sprintf("%s:%d:%d", imdb, q.Season, q.Episode)
 	}
 

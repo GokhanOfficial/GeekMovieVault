@@ -54,10 +54,10 @@ export function addonStreamType(mediaType) {
  * and an addon that receives `tt123` for a series answers a whole-show list, which
  * would be reported against the wrong episode.
  *
- * Season 0 is the specials and stays 0; only a request with no numbers at all
- * reads as the first episode.
+ * Season 0 is the specials and stays 0.
  *
- * Returns '' when there is no imdb id, and the caller must then not ask at all.
+ * Returns '' when there is no imdb id, or a series request names no episode, and
+ * the caller must then not ask at all.
  * Resolving a TMDB id to an imdb one is P7's `/find` mapping; doing it here would
  * put a TMDB round trip on the stream path, once per provider per fan-out.
  */
@@ -65,8 +65,8 @@ export function addonStreamID(imdb, mediaType, season, episode) {
   const bare = String(imdb || '').trim()
   if (!/^tt[0-9]+$/.test(bare)) return ''
   if (mediaType === 'movie') return bare
-  const specials = (season | 0) === 0 && (episode | 0) > 0
-  return `${bare}:${specials ? 0 : Math.max(1, season | 0)}:${Math.max(1, episode | 0)}`
+  if (!Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode < 1) return ''
+  return `${bare}:${season}:${episode}`
 }
 
 /**
