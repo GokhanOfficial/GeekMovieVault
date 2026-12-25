@@ -113,7 +113,7 @@ The bundled Kratos keeps accounts and secrets in the `kratos_data` volume; back 
 
 Upgrading from the OIDC version needs a few extra steps: see [authentication.md](authentication.md#upgrading-from-the-oidc-version).
 
-Database migrations (`001`–`027`) run automatically at startup. Always allow the full 40-second stop grace period when restarting `app` so the WAL flushes cleanly.
+Database migrations run automatically at startup. Always allow the full 40-second stop grace period when restarting `app` so the WAL flushes cleanly.
 
 ## 6. Integration credentials
 
@@ -122,7 +122,7 @@ With `INTEGRATIONS_ENC_KEY` set, the users' Trakt, SIMKL and MDBList credentials
 - **Turn it on**: generate a value with `openssl rand -base64 48`, put it in `.env` and run `docker compose up -d app`.
   Credentials that are already stored are encrypted during that start. Backups and snapshots made earlier still hold them
   as plain text; delete those you no longer need.
-- **Keep it**: it is not in the database, so back it up separately. `make jwt-secret` does not touch it.
+- **Keep it**: it is never derived from `JWT_SECRET` and is not in the database, so back it up separately. `make jwt-secret` does not touch it.
 - **Lost or changed key**: the server refuses to start rather than overwrite credentials it cannot read. Restore the old
   key, or discard the connections and let the users connect again:
 
