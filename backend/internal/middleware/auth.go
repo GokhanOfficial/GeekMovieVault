@@ -120,9 +120,9 @@ func (a *AuthMiddleware) AdminRequired(next http.Handler) http.Handler {
 func (a *AuthMiddleware) require(next http.Handler, admin bool) http.Handler {
 	next = a.SameOrigin(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if admin {
-			w.Header().Set("Cache-Control", "no-store")
-		}
+		// Authenticated JSON routes carry per-user state or live operator configuration;
+		// prevent browser and proxy caching from serving stale lists or flags.
+		w.Header().Set("Cache-Control", "no-store")
 		session, err := a.Session(r)
 		switch {
 		case err != nil:

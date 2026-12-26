@@ -10,6 +10,7 @@ import MediaCard, { RatingBadge, TypeBadge } from '../components/media/MediaCard
 import { Button } from '../components/ui/button'
 import { EmptyState } from '../components/ui/empty-state'
 import { removeFavoriteFromList } from '../lib/favorites'
+import { useRevalidateOnFocus } from '../hooks/useRevalidateOnFocus'
 import {
   Dialog,
   DialogDescription,
@@ -54,14 +55,17 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
   const inFlight = useRef(false)
   const controllerRef = useRef<AbortController | null>(null)
 
-  const load = useCallback(() => {
+  const load = useCallback((options: { silent?: boolean } = {}) => {
     if (inFlight.current) return
+    const silent = Boolean(options.silent)
     const controller = new AbortController()
     controllerRef.current = controller
     inFlight.current = true
-    setLoading(true)
-    setError(null)
-    listFavorites({}, controller.signal)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
+    listFavorites({}, controller.signal, silent ? { background: true } : undefined)
       .then((res) => {
         if (controller.signal.aborted) return
         setData(res.data)
@@ -69,7 +73,7 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
       .catch((err) => {
         if (controller.signal.aborted) return
         console.error('Favoriler yüklenemedi', err)
-        setError('loadFailed')
+        if (!silent) setError('loadFailed')
       })
       .finally(() => {
         // Identity check, same reason as SearchPage's loadMore: `abort()` only
@@ -80,9 +84,11 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
         if (controllerRef.current !== controller) return
         controllerRef.current = null
         inFlight.current = false
-        setLoading(false)
+        if (!silent) setLoading(false)
       })
   }, [])
+
+  useRevalidateOnFocus(() => load({ silent: true }))
 
   useEffect(() => {
     load()

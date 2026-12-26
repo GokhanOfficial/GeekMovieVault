@@ -437,7 +437,7 @@ export const probeSources = (
   api.post<ReadableStream<Uint8Array>>(
     '/media/sources/probe',
     { media: target.mediaId, type: target.type, season: target.season, episode: target.episode, source_ids: ids },
-    { adapter: 'fetch', responseType: 'stream', headers: { Accept: 'application/x-ndjson' }, signal },
+    { adapter: 'fetch', responseType: 'stream', headers: { Accept: 'application/x-ndjson' }, signal, skipArtworkPause: true },
   )
 
 export interface SourcesOut {
@@ -458,7 +458,7 @@ export const getMediaDetail = (mediaId: string, type: MediaType, signal?: AbortS
   api.get<MediaDetail>(`/media/media/${mediaId}`, { params: { type }, signal })
 
 export const getSimilar = (mediaId: string, type: MediaType, limit = 12, signal?: AbortSignal) =>
-  api.get<SimilarOut>(`/media/media/${mediaId}/similar`, { params: { type, limit }, signal })
+  api.get<SimilarOut>(`/media/media/${mediaId}/similar`, { params: { type, limit }, signal, skipArtworkPause: true })
 
 /**
  * Live provider fan-out for one title.

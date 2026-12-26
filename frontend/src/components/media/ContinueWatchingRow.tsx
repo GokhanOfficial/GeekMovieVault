@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, X } from 'lucide-react'
 import { deleteProgress, getContinueWatching, type ProgressItem } from '../../api/tracking'
 import { MEDIA_TYPE_LABEL } from '../../api/media'
+import { useRevalidateOnFocus } from '../../hooks/useRevalidateOnFocus'
 import { tmdbSize } from '../../lib/image'
 import { cn } from '../../lib/utils'
 import Rail, { RailItem, SLOT } from '../home/Rail'
@@ -175,19 +176,31 @@ export default function ContinueWatchingRow({ limit = 12, className }: ContinueW
   const t = useT()
   const [items, setItems] = useState<ProgressItem[]>([])
   const [removingKey, setRemovingKey] = useState<string | null>(null)
+  const controllerRef = useRef<AbortController | null>(null)
+
+  const refresh = useCallback(
+    (background: boolean) => {
+      controllerRef.current?.abort()
+      const controller = new AbortController()
+      controllerRef.current = controller
+      getContinueWatching(limit, controller.signal, { background })
+        .then((list) => {
+          if (controller.signal.aborted || controllerRef.current !== controller) return
+          setItems(list)
+        })
+        .catch(() => {
+          // Intentionally silent: HomePage must remain usable if tracking fails or user is logged out.
+        })
+    },
+    [limit],
+  )
 
   useEffect(() => {
-    const controller = new AbortController()
-    getContinueWatching(limit, controller.signal)
-      .then((list) => {
-        if (controller.signal.aborted) return
-        setItems(list)
-      })
-      .catch(() => {
-        // Intentionally silent: HomePage must remain usable if tracking fails or user is logged out.
-      })
-    return () => controller.abort()
-  }, [limit])
+    refresh(false)
+    return () => controllerRef.current?.abort()
+  }, [refresh])
+
+  useRevalidateOnFocus(() => refresh(true))
 
   const handleRemove = useCallback(async (target: ProgressItem) => {
     const key = `${target.media_id}:${target.season}:${target.episode}`

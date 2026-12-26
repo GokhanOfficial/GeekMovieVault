@@ -33,6 +33,7 @@ import { readSkipPrefs, writeSkipPrefs, type SkipPrefs } from '../components/med
 import { Button } from '../components/ui/button'
 import { Skeleton } from '../components/ui/skeleton'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useRevalidateOnFocus } from '../hooks/useRevalidateOnFocus'
 import { describeError } from '../lib/apiError'
 import { formatDate, serverText, useT, type Translate } from '../i18n'
 import { parseDateTime } from '../lib/utils'
@@ -227,6 +228,10 @@ export default function SettingsPage() {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
     }
   }, [load])
+
+  useRevalidateOnFocus(() => {
+    void refreshStatuses().catch(() => undefined)
+  })
 
   useEffect(() => {
     const providerParam = searchParams.get('integration')

@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import SearchPalette from './SearchPalette'
 import { axe } from '../../test/axe'
-import { renderWithRouter } from '../../test/render'
-import { callsTo, onRoute, replyWithError, resetApiMock } from '../../test/apiMock'
+import { act, renderWithRouter } from '../../test/render'
+import { callsTo, deferredResponse, onRoute, replyWithError, resetApiMock } from '../../test/apiMock'
 import { makeMediaItem, makeSearchOut } from '../../test/factories'
 
 vi.mock('../../api/client', async () => {
@@ -105,5 +105,55 @@ describe('SearchPalette', () => {
     renderPalette()
 
     expect(await axe(screen.getByRole('dialog'))).toHaveNoViolations()
+  })
+
+  it('TestSearchPaletteEnterDuringDebounceSearchesNewTermInsteadOfOpeningStaleResult', async () => {
+    onRoute('get', SEARCH_URL, (call) => ({
+      data: makeSearchOut({
+        items:
+          call.params?.q === 'dune'
+            ? [makeMediaItem({ id: 'tmdb:movie:1', title: 'Dune' })]
+            : [makeMediaItem({ id: 'tmdb:movie:2', title: 'Matrix' })],
+      }),
+    }))
+    renderPalette()
+    const input = screen.getByRole('combobox')
+    await userEvent.type(input, 'dune')
+    await screen.findByRole('option', { name: /Dune/ })
+
+    // Append to the query (never clearing below 2 chars) and press Enter before the 220ms debounce fires.
+    await userEvent.type(input, '2{Enter}')
+
+    expect(screen.getByTestId('where')).toHaveTextContent('/search?q=dune2')
+  })
+
+  it('TestSearchPaletteDropsOutOfOrderResponse', async () => {
+    const first = deferredResponse()
+    const second = deferredResponse()
+    onRoute('get', SEARCH_URL, (call) => {
+      if (call.params?.q === 'first') return first.promise
+      if (call.params?.q === 'second') return second.promise
+      return { data: makeSearchOut({ items: [] }) }
+    })
+
+    renderPalette()
+    const input = screen.getByRole('combobox')
+    await userEvent.type(input, 'first')
+    await waitFor(() => expect(callsTo(SEARCH_URL)).toHaveLength(1))
+
+    await userEvent.clear(input)
+    await userEvent.type(input, 'second')
+    await waitFor(() => expect(callsTo(SEARCH_URL)).toHaveLength(2))
+
+    await act(async () => {
+      second.resolve({ data: makeSearchOut({ items: [makeMediaItem({ id: 'tmdb:movie:2', title: 'Second Hit' })] }) })
+    })
+    expect(await screen.findByRole('option', { name: /Second Hit/ })).toBeInTheDocument()
+
+    await act(async () => {
+      first.resolve({ data: makeSearchOut({ items: [makeMediaItem({ id: 'tmdb:movie:1', title: 'First Hit' })] }) })
+    })
+    expect(screen.queryByRole('option', { name: /First Hit/ })).toBeNull()
+    expect(screen.getByRole('option', { name: /Second Hit/ })).toBeInTheDocument()
   })
 })

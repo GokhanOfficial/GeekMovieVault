@@ -40,14 +40,17 @@ export default function HomePage() {
     setLoading(true)
     setError(false)
     getHome(controller.signal)
-      .then((res) => setData(res.data))
+      .then((res) => {
+        if (controller.signal.aborted || controllerRef.current !== controller) return
+        setData(res.data)
+      })
       .catch((err) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || controllerRef.current !== controller) return
         console.error('Anasayfa yüklenemedi', err)
         setError(true)
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted && controllerRef.current === controller) setLoading(false)
       })
   }, [])
 

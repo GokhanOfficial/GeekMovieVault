@@ -7,6 +7,7 @@ import type { SkipSegment, SubtitleTrack } from '../../api/media'
 import { t } from '../../i18n/core'
 import { formatNumber } from '../../i18n/format'
 import { useLanguage, useT } from '../../i18n/react'
+import { pauseUnfinishedImages } from '../../lib/cancelImage'
 import TrackPanel from './player/TrackPanel'
 import { artOptions } from './player/artOptions'
 import { BUILT_IN_CONTROLS, INFO_LABELS } from './player/artText'
@@ -437,7 +438,20 @@ export default function VideoPlayer({
     let lastReportedAt = 0
     let lastReportedPos = -1
 
+    // Yield slow-link bandwidth to playback startup and buffering so stills and cast
+    // photos on the page behind the player do not delay the first video frame.
+    let playbackHold: (() => void) | null = pauseUnfinishedImages(20_000)
+    const releasePlaybackHold = () => {
+      playbackHold?.()
+      playbackHold = null
+    }
+    const acquirePlaybackHold = () => {
+      if (cancelled || playbackHold) return
+      playbackHold = pauseUnfinishedImages(10_000)
+    }
+
     const reportError = (key: PlaybackError) => {
+      releasePlaybackHold()
       if (cancelled) return
       setFailed({ src, format, key })
       onErrorRef.current?.(t(key))
@@ -628,7 +642,14 @@ export default function VideoPlayer({
       instance.on('setting', (state) => {
         if (state) setPanelOpen(false)
       })
-      instance.on('video:playing', () => setEnded(false))
+      instance.on('video:canplay', releasePlaybackHold)
+      instance.on('video:loadeddata', releasePlaybackHold)
+      instance.on('video:playing', () => {
+        releasePlaybackHold()
+        setEnded(false)
+      })
+      instance.on('video:waiting', acquirePlaybackHold)
+      instance.on('video:seeking', acquirePlaybackHold)
       const syncSegment = () => {
         const list = segmentsRef.current
         if (list.length === 0) {
@@ -653,9 +674,16 @@ export default function VideoPlayer({
         emitProgress(false)
         syncSegment()
       })
-      instance.on('video:seeked', syncSegment)
-      instance.on('video:pause', () => emitProgress(true))
+      instance.on('video:seeked', () => {
+        releasePlaybackHold()
+        syncSegment()
+      })
+      instance.on('video:pause', () => {
+        releasePlaybackHold()
+        emitProgress(true)
+      })
       instance.on('video:ended', () => {
+        releasePlaybackHold()
         emitProgress(true)
         setEnded(true)
         onEndedRef.current?.()
@@ -679,6 +707,7 @@ export default function VideoPlayer({
 
     return () => {
       cancelled = true
+      releasePlaybackHold()
       emitProgress(true)
       // Kept for a rebuild of the same stream; a new src or format ignores it.
       const video = art?.video

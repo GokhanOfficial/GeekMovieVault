@@ -57,7 +57,11 @@ export interface AdminOverview {
   provider_scores?: ProviderScore[]
 }
 
-export const getAdminOverview = (signal?: AbortSignal) => api.get<AdminOverview>('/admin/overview', { signal })
+export const getAdminOverview = (signal?: AbortSignal, options?: { background?: boolean }) =>
+  api.get<AdminOverview>('/admin/overview', {
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
 
 /**
  * One bundle a manifest points at, as `GET /admin/manifests` returns it.
@@ -186,8 +190,11 @@ function narrowManifest(value: Manifest): Manifest {
   }
 }
 
-export async function listManifests(signal?: AbortSignal): Promise<Manifest[]> {
-  const res = await api.get<Manifest[]>('/admin/manifests', { signal })
+export async function listManifests(signal?: AbortSignal, options?: { background?: boolean }): Promise<Manifest[]> {
+  const res = await api.get<Manifest[]>('/admin/manifests', {
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
   return Array.isArray(res.data) ? res.data.map(narrowManifest) : []
 }
 
@@ -297,6 +304,10 @@ export interface Account {
   is_admin?: boolean
 }
 
-export const listAccounts = (signal?: AbortSignal) => api.get<Account[]>('/admin/accounts', { signal })
+export const listAccounts = (signal?: AbortSignal, options?: { background?: boolean }) =>
+  api.get<Account[]>('/admin/accounts', {
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
 export const setAccountApproval = (id: number, approved: boolean) =>
   api.put('/admin/accounts/' + id + '/approval', { approved })

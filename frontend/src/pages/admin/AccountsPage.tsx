@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listAccounts, setAccountApproval, type Account } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { useRevalidateOnFocus } from '../../hooks/useRevalidateOnFocus'
 import { describeError } from '../../lib/apiError'
 import { useT } from '../../i18n'
 
@@ -22,14 +23,31 @@ export default function AccountsPage() {
       ? t('admin.users.loadFailed')
       : describeError(error.cause, t('admin.users.updateFailed')))
 
-  useEffect(() => {
+  const controllerRef = useRef<AbortController | null>(null)
+  const load = useCallback((silent: boolean) => {
+    controllerRef.current?.abort()
     const controller = new AbortController()
-    listAccounts(controller.signal)
-      .then(({ data }) => { if (!controller.signal.aborted) setAccounts(data) })
-      .catch(() => { if (!controller.signal.aborted) setError({ key: 'loadFailed' }) })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
+    controllerRef.current = controller
+    listAccounts(controller.signal, silent ? { background: true } : undefined)
+      .then(({ data }) => {
+        if (!controller.signal.aborted && controllerRef.current === controller) setAccounts(data)
+      })
+      .catch(() => {
+        if (!silent && !controller.signal.aborted && controllerRef.current === controller) {
+          setError({ key: 'loadFailed' })
+        }
+      })
+      .finally(() => {
+        if (!silent && !controller.signal.aborted && controllerRef.current === controller) setLoading(false)
+      })
   }, [])
+
+  useEffect(() => {
+    load(false)
+    return () => controllerRef.current?.abort()
+  }, [load])
+
+  useRevalidateOnFocus(() => load(true))
 
   async function changeApproval(id: number, approved: boolean) {
     setUpdating(id)

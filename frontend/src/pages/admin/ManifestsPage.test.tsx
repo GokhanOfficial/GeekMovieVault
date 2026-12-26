@@ -766,4 +766,39 @@ describe('ManifestsPage provider list', () => {
 
     expect(await axe(container)).toHaveNoViolations()
   })
+
+  it('TestManifestsPageFollowsUpAfterAsyncCreateSoLoadedProvidersAppear', async () => {
+    const initial = manifest({ id: '9', label: 'New Addon', last_checked_at: null, providers: [] })
+    const synced = manifest({
+      id: '9',
+      label: 'New Addon',
+      last_checked_at: '2026-12-26 12:00:00',
+      providers: [
+        {
+          id: 'p1',
+          name: 'Loaded Provider',
+          filename: 'p1.js',
+          categories: ['movie'],
+          formats: ['hls'],
+          loaded: true,
+          load_error: '',
+          sha256: 'abc',
+          size_bytes: 128,
+        },
+      ],
+    })
+    listAnswers([], [initial], [synced])
+    replyWith('post', MANIFESTS_URL, initial)
+
+    render(<ManifestsPage />)
+    const urlInput = await screen.findByLabelText('Manifest adresi')
+    await userEvent.type(urlInput, 'https://addon.example/manifest.json')
+    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }))
+
+    await screen.findByRole('heading', { name: 'New Addon' })
+    expect(screen.getByText('henüz kontrol edilmedi')).toBeInTheDocument()
+
+    // Background follow-up refresh picks up the sidecar-loaded provider without a manual reload.
+    expect(await screen.findByText('1 sağlayıcı', undefined, { timeout: 5_000 })).toBeInTheDocument()
+  })
 })

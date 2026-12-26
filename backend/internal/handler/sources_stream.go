@@ -338,6 +338,14 @@ func (h *Handler) joinStreamRun(parent context.Context, key string, req provider
 	return run, false
 }
 
+// clearStreamRuns drops every tracked run so later requests start fresh against
+// the updated provider registry instead of replaying pre-change results.
+func (h *Handler) clearStreamRuns() {
+	h.streamRunsMu.Lock()
+	clear(h.streamRuns)
+	h.streamRunsMu.Unlock()
+}
+
 // reapStreamRunsLocked drops finished runs. Called with h.streamRunsMu held.
 func (h *Handler) reapStreamRunsLocked() {
 	for key, run := range h.streamRuns {
@@ -479,7 +487,10 @@ func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
 		})
 		return
 	}
-	stored := h.Providers.StoreStreamResult(req, collected)
+	stored := false
+	if h.ready.currentEpoch() == epoch {
+		stored = h.Providers.StoreStreamResult(req, collected)
+	}
 	// The client's answer, not an assumption: it declines a cut-off answer, and a run
 	// that believed it had cached something it had not would mark the next reader's
 	// `cached:true` over a fan-out that still has to happen.

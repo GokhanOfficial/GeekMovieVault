@@ -388,9 +388,9 @@ func (h *Handler) CreateManifest(w http.ResponseWriter, r *http.Request) {
 }
 
 // manifestsChanged applies a panel edit: the sidecar gets the new registry in the
-// background, and sources already listed under the old one stop being playable.
+// background, and cached sources/shelves from the old registry are dropped.
 func (h *Handler) manifestsChanged() {
-	h.ready.clear()
+	h.ForgetReadySources()
 	h.ManifestScheduler.Trigger()
 }
 
@@ -488,7 +488,7 @@ func (h *Handler) UpdateManifest(w http.ResponseWriter, r *http.Request) {
 
 	if turnedAutoApproveOn && h.ManifestScheduler != nil {
 		pushCtx, pushCancel := context.WithTimeout(r.Context(), manifestPushTimeout)
-		h.ready.clear()
+		h.ForgetReadySources()
 		_, pushErr := h.ManifestScheduler.PushNow(pushCtx)
 		pushCancel()
 		if pushErr != nil {
@@ -603,7 +603,7 @@ func (h *Handler) SyncManifest(w http.ResponseWriter, r *http.Request) {
 
 		if approveHashes && syncErr == nil && h.ManifestScheduler != nil {
 			pushCtx, pushCancel := context.WithTimeout(context.WithoutCancel(r.Context()), manifestPushTimeout)
-			h.ready.clear()
+			h.ForgetReadySources()
 			_, pushErr := h.ManifestScheduler.PushNow(pushCtx)
 			pushCancel()
 			if pushErr != nil {
@@ -700,7 +700,7 @@ func (h *Handler) ApproveManifestHashes(w http.ResponseWriter, r *http.Request) 
 	}
 	if h.ManifestScheduler != nil {
 		pushCtx, pushCancel := context.WithTimeout(r.Context(), manifestPushTimeout)
-		h.ready.clear()
+		h.ForgetReadySources()
 		_, pushErr := h.ManifestScheduler.PushNow(pushCtx)
 		pushCancel()
 		if pushErr != nil {
@@ -752,6 +752,7 @@ func (h *Handler) UpdateManifestCatalogs(w http.ResponseWriter, r *http.Request)
 		httputil.ErrorCode(w, http.StatusInternalServerError, httputil.CodeCatalogUpdateFailed, "Katalog durumu güncellenemedi")
 		return
 	}
+	h.clearAddonShelves()
 	detail, err := h.manifestDetail(r.Context(), entry)
 	if err != nil {
 		slog.Error("admin: could not read manifest rows after catalog toggle", "manifest_id", id, "err", err)

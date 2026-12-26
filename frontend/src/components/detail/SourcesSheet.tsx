@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { cancelUnfinishedImage } from '../../lib/cancelImage'
 import { tmdbSize } from '../../lib/image'
 import { cn } from '../../lib/utils'
 
@@ -97,8 +98,11 @@ export default function SourcesSheet({ labelledBy, onClose, artwork, children }:
             className="pointer-events-none absolute inset-x-0 top-0 h-72 [mask-image:linear-gradient(to_bottom,black,transparent)]"
           >
             <img
+              ref={cancelUnfinishedImage}
               src={tmdbSize(artwork, 'w300')}
               alt=""
+              decoding="async"
+              fetchPriority="low"
               className="h-full w-full scale-125 object-cover opacity-50 blur-3xl saturate-150"
             />
           </div>

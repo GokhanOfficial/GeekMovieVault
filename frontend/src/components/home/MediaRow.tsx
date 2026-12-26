@@ -18,17 +18,22 @@ export default function MediaRow({ title, initialItems, look, fetchMore, isEpiso
   const [loading, setLoading] = useState(false)
   const [hasMore, setHasMore] = useState(true)
 
-  // A new payload from the parent (first load, or a refresh) resets the row.
-  useEffect(() => {
-    setItems(initialItems)
-    setApiPage(1)
-    setHasMore(initialItems.length > 0)
-  }, [initialItems])
-
   // Without an in-flight guard the "prefetch on approach" branch fired again on
   // every render while a request was open, requesting the same page N times.
   const inFlight = useRef(false)
   const controllerRef = useRef<AbortController | null>(null)
+
+  // A new payload from the parent (first load, or a refresh) resets the row and
+  // cancels any in-flight paging for the previous set.
+  useEffect(() => {
+    controllerRef.current?.abort()
+    controllerRef.current = null
+    inFlight.current = false
+    setLoading(false)
+    setItems(initialItems)
+    setApiPage(1)
+    setHasMore(initialItems.length > 0)
+  }, [initialItems])
 
   useEffect(() => () => controllerRef.current?.abort(), [])
 
@@ -43,28 +48,32 @@ export default function MediaRow({ title, initialItems, look, fetchMore, isEpiso
 
     try {
       const res = await fetchMore(nextPage, controller.signal)
+      if (controller.signal.aborted || controllerRef.current !== controller) return
       const incoming = res.data.items ?? EMPTY
       if (incoming.length === 0) {
         setHasMore(false)
         return
       }
-      const merged = Array.from(new Map([...items, ...incoming].map((item) => [item.id, item])).values())
-      // Overlapping pages: when nothing new survives the dedup, asking for the
-      // next page would return the same rows forever.
-      if (merged.length === items.length) setHasMore(false)
-      setItems(merged)
+      setItems((prev) => {
+        const merged = Array.from(new Map([...prev, ...incoming].map((item) => [item.id, item])).values())
+        // Overlapping pages: when nothing new survives the dedup, asking for the
+        // next page would return the same rows forever.
+        if (merged.length === prev.length) setHasMore(false)
+        return merged
+      })
       setApiPage(nextPage)
     } catch (err) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || controllerRef.current !== controller) return
       console.error('Raf yüklenemedi', err)
       setHasMore(false)
     } finally {
       if (controllerRef.current === controller) {
+        controllerRef.current = null
         inFlight.current = false
         setLoading(false)
       }
     }
-  }, [apiPage, fetchMore, items])
+  }, [apiPage, fetchMore])
 
   if (items.length === 0) return null
 

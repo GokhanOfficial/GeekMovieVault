@@ -87,4 +87,30 @@ describe('ContinueWatchingRow lifecycle', () => {
     await waitFor(() => expect(callsTo('/user/continue-watching')).toHaveLength(1))
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('refreshes silently when returning to a hidden tab', async () => {
+    const added = makeProgressItem({ media_id: 'tmdb:movie:777', media_type: 'movie', season: 0, episode: 0, title: 'Arrived Later' })
+    let step = 0
+    onRoute('get', '/user/continue-watching', () => {
+      step += 1
+      return { data: { items: step === 1 ? [base] : [added, base] } }
+    })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderWithRouter(<ContinueWatchingRow />)
+    expect(await screen.findByText('Breaking Bad')).toBeInTheDocument()
+    expect(screen.queryByText('Arrived Later')).toBeNull()
+
+    // Simulate switching away and coming back 2 seconds later.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(await screen.findByText('Arrived Later')).toBeInTheDocument()
+    expect(callsTo('/user/continue-watching')).toHaveLength(2)
+  })
 })

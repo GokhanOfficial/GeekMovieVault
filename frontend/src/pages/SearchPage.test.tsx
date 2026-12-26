@@ -456,4 +456,47 @@ describe('SearchPage results', () => {
 
     expect(await axe(container)).toHaveNoViolations()
   })
+
+  it('TestSearchPagePreservesTrailingSpaceAcrossDebounce', async () => {
+    replyWith('get', '/media/genres', makeGenresOut({ genres: [] }))
+    onRoute('get', SEARCH_URL, () => ({ data: makeSearchOut({ items: [], has_next: false }) }))
+    renderSearch('/search')
+
+    const input = screen.getByRole('searchbox')
+    await userEvent.type(input, 'amber ')
+    // Wait past the 400ms debounce that writes `?q=amber` into the URL.
+    await waitFor(() => expect(searchCalls().some((c) => c.params?.q === 'amber')).toBe(true), { timeout: 2000 })
+    expect(input).toHaveValue('amber ')
+
+    await userEvent.type(input, 'krill')
+    expect(input).toHaveValue('amber krill')
+  })
+
+  it('TestSearchPageDropsStaleFirstPageResponse', async () => {
+    const first = deferredResponse()
+    const second = deferredResponse()
+    onRoute('get', SEARCH_URL, (call) => {
+      if (call.params?.q === 'first') return first.promise
+      if (call.params?.q === 'second') return second.promise
+      return { data: makeSearchOut({ items: [], has_next: false }) }
+    })
+
+    const { navigate } = renderSearch('/search?q=first')
+    await waitFor(() => expect(searchCalls()).toHaveLength(1))
+
+    navigate('/search?q=second')
+    await waitFor(() => expect(searchCalls()).toHaveLength(2))
+
+    await act(async () => {
+      second.resolve({ data: makeSearchOut({ items: [makeMediaItem({ id: 'tmdb:movie:2', title: 'Second Title' })] }) })
+    })
+    expect(await screen.findByText('Second Title')).toBeInTheDocument()
+
+    // Even if the first request resolves after abort lost the socket race, it must not overwrite.
+    await act(async () => {
+      first.resolve({ data: makeSearchOut({ items: [makeMediaItem({ id: 'tmdb:movie:1', title: 'First Title' })] }) })
+    })
+    expect(screen.queryByText('First Title')).toBeNull()
+    expect(screen.getByText('Second Title')).toBeInTheDocument()
+  })
 })

@@ -136,6 +136,14 @@ func (c *Client) CachedSources(req StreamRequest) (SourcesResult, bool) {
 	return buildSourcesResult(cloneStreamsResult(entry.streams)), true
 }
 
+// ClearCache drops every cached fan-out answer so manifest or provider changes
+// take effect on the next source lookup instead of waiting out sourcesTTL.
+func (c *Client) ClearCache() {
+	c.cacheMu.Lock()
+	clear(c.cache)
+	c.cacheMu.Unlock()
+}
+
 // StoreStreamResult caches a completed stream.
 //
 // The truncated rule is the same one fanOutOnce applies, and it is the reason this

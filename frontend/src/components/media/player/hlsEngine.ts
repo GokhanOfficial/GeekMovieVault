@@ -2,6 +2,7 @@ import type Artplayer from 'artplayer'
 import type Hls from 'hls.js'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { t } from '../../../i18n/core'
+import { pauseUnfinishedImages } from '../../../lib/cancelImage'
 import { hasNativeHLS } from './helpers'
 import { HLS_CONFIG } from './hlsConfig'
 import {
@@ -156,6 +157,15 @@ export async function attachHlsEngine(
     let wasLive = false
     /** Runs once the first segment after a refresh has set the clock. */
     let onClockSet: (() => void) | null = null
+    let recoveryHold: (() => void) | null = null
+    const holdForRecovery = () => {
+      if (isCancelled() || recoveryHold) return
+      recoveryHold = pauseUnfinishedImages(10_000)
+    }
+    const releaseRecoveryHold = () => {
+      recoveryHold?.()
+      recoveryHold = null
+    }
 
     // Re-signs and re-resolves the playlist in place when a signed URL expires
     // (e.g. a tab left paused past the 4-hour TTL) or an upstream CDN token
@@ -168,6 +178,7 @@ export async function attachHlsEngine(
       if (refreshPending || now - refreshedAt < 60_000) return false
       refreshedAt = now
       refreshPending = true
+      holdForRecovery()
       hlsInstance.stopLoad()
 
       const reloadAtCurrentTime = () => {
@@ -247,6 +258,7 @@ export async function attachHlsEngine(
       // either, so wait out the one-second window and carry on.
       if (status === 429 && throttledRetries < 5) {
         throttledRetries += 1
+        holdForRecovery()
         window.setTimeout(() => {
           if (!isCancelled() && !artInstance.isDestroy) hlsInstance.startLoad()
         }, 1500 * throttledRetries)
@@ -254,6 +266,7 @@ export async function attachHlsEngine(
       }
       if (errorTypes?.NETWORK_ERROR && data.type === errorTypes.NETWORK_ERROR && networkRetries < 3) {
         networkRetries += 1
+        holdForRecovery()
         hlsInstance.startLoad()
         if (artInstance.notice) {
           artInstance.notice.show = t('player.notice.reconnecting')
@@ -277,6 +290,7 @@ export async function attachHlsEngine(
         return
       }
       refreshing = false
+      releaseRecoveryHold()
       reportError('player.error.playbackFailed')
     })
 
@@ -285,6 +299,7 @@ export async function attachHlsEngine(
         networkRetries = 0
         mediaRetries = 0
         throttledRetries = 0
+        releaseRecoveryHold()
       })
     }
 
@@ -393,6 +408,7 @@ export async function attachHlsEngine(
     hlsInstance.loadSource(url)
 
     artInstance.once('destroy', () => {
+      releaseRecoveryHold()
       refreshAbort?.abort()
       refreshAbort = null
       if (hlsRef.current === hlsInstance) hlsRef.current = null

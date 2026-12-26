@@ -29,6 +29,7 @@ import {
   watchedKeySet,
 } from './watchedState'
 import { useT, type Translate } from '../../i18n'
+import { useRevalidateOnFocus } from '../../hooks/useRevalidateOnFocus'
 
 type ProgressInput = Pick<
   UpsertProgressInput,
@@ -96,6 +97,7 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
 
   // Marks are sent one after another, so a late failure cannot undo a later success.
   const markQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const pendingMarksRef = useRef(0)
   const trackingRef = useRef<MediaTrackingStatus | null>(null)
   useEffect(() => {
     trackingRef.current = tracking
@@ -103,35 +105,49 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
   const refreshedRef = useRef(new Set<string>())
   /** The watched list as the server last confirmed it: what a failed mark falls back to. */
   const confirmedRef = useRef<WatchedEpisode[] | null>(null)
+  const loadControllerRef = useRef<AbortController | null>(null)
+
+  const loadTracking = useCallback(
+    (background: boolean) => {
+      if (!signedIn) return
+      if (background && pendingMarksRef.current > 0) return
+      loadControllerRef.current?.abort()
+      const controller = new AbortController()
+      loadControllerRef.current = controller
+      const reqOpts = background ? { background: true } : undefined
+      getMediaTrackingStatus(data.id, controller.signal, reqOpts)
+        .then((res) => {
+          if (controller.signal.aborted || loadControllerRef.current !== controller) return
+          if (background && pendingMarksRef.current > 0) return
+          confirmedRef.current = res.watched_episodes
+          setTracking(res)
+          setInWatchlist(res.in_watchlist)
+          setIsWatched(res.is_watched)
+          setCollectionIds(res.collection_ids)
+        })
+        .catch(() => {
+          // Silently ignore if tracking endpoint is unavailable or unmocked.
+        })
+
+      getUserLists(controller.signal, reqOpts)
+        .then((lists) => {
+          if (controller.signal.aborted || loadControllerRef.current !== controller) return
+          setCollections(lists.filter((l) => l.kind === 'collection'))
+        })
+        .catch(() => {
+          // Silently ignore.
+        })
+    },
+    [data.id, signedIn],
+  )
 
   // Load user tracking status & custom collections silently when signed in.
   useEffect(() => {
-    if (!signedIn) return
-    const controller = new AbortController()
-    getMediaTrackingStatus(data.id, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return
-        confirmedRef.current = res.watched_episodes
-        setTracking(res)
-        setInWatchlist(res.in_watchlist)
-        setIsWatched(res.is_watched)
-        setCollectionIds(res.collection_ids)
-      })
-      .catch(() => {
-        // Silently ignore if tracking endpoint is unavailable or unmocked.
-      })
+    loadTracking(false)
+    return () => loadControllerRef.current?.abort()
+  }, [loadTracking])
 
-    getUserLists(controller.signal)
-      .then((lists) => {
-        if (controller.signal.aborted) return
-        setCollections(lists.filter((l) => l.kind === 'collection'))
-      })
-      .catch(() => {
-        // Silently ignore.
-      })
-
-    return () => controller.abort()
-  }, [data.id, signedIn])
+  useRevalidateOnFocus(() => loadTracking(true), { enabled: signedIn })
 
   const progressMap = useMemo(() => {
     const map = new Map<string, ProgressItem>()
@@ -364,9 +380,11 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
           setStatus(failureNote(err))
           return false
         } finally {
+          pendingMarksRef.current = Math.max(0, pendingMarksRef.current - 1)
           if (req.scope === 'show') setBusy(null)
         }
       }
+      pendingMarksRef.current += 1
       const task = markQueue.current.then(run)
       markQueue.current = task
       return task

@@ -23,16 +23,20 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
   const restoreRef = useRef<HTMLElement | null>(null)
   const [query, setQuery] = useState('')
   const [items, setItems] = useState<MediaItem[]>([])
+  const [resultTerm, setResultTerm] = useState('')
   const [state, setState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
   const [cursor, setCursor] = useState(0)
   const [recent, setRecent] = useState<string[]>([])
   const term = query.trim()
+  const latestTermRef = useRef(term)
+  latestTermRef.current = term
 
   useEffect(() => {
     if (!open) return
     restoreRef.current = document.activeElement as HTMLElement | null
     setQuery('')
     setItems([])
+    setResultTerm('')
     setState('idle')
     setCursor(0)
     setRecent(readRecentSearches())
@@ -48,22 +52,25 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
   useEffect(() => {
     if (!open || term.length < 2) {
       setItems([])
+      setResultTerm('')
       setState('idle')
       setCursor(0)
       return
     }
     const controller = new AbortController()
+    const requestTerm = term
     const timer = setTimeout(() => {
       setState('loading')
-      searchMedia(term, '', 1, controller.signal)
+      searchMedia(requestTerm, '', 1, controller.signal)
         .then((res) => {
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted || requestTerm !== latestTermRef.current) return
           setItems((res.data.items ?? []).slice(0, LIMIT))
+          setResultTerm(requestTerm)
           setCursor(0)
           setState('done')
         })
         .catch(() => {
-          if (!controller.signal.aborted) setState('error')
+          if (!controller.signal.aborted && requestTerm === latestTermRef.current) setState('error')
         })
     }, 220)
     return () => {
@@ -114,7 +121,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
     } else if (event.key === 'Enter' && event.target === inputRef.current) {
       event.preventDefault()
       if (!term && rows > 0) choose(cursor)
-      else if (term) choose(state === 'done' ? cursor : items.length)
+      else if (term) choose(state === 'done' && resultTerm === term ? cursor : items.length)
     } else if (event.key === 'Tab') {
       // The input is the palette's only tab stop; rows are reached by arrows.
       event.preventDefault()
@@ -188,7 +195,7 @@ export default function SearchPalette({ open, onClose }: { open: boolean; onClos
               items.map((item, index) => (
                 <li key={`${item.id}-${item.type}`} {...option(index, 'gap-4 p-2 pr-3')}>
                   {item.poster ? (
-                    <img ref={cancelUnfinishedImage} src={tmdbSize(item.poster, 'w92')} alt="" className="h-14 w-[2.375rem] shrink-0 rounded-sm object-cover" />
+                    <img ref={cancelUnfinishedImage} src={tmdbSize(item.poster, 'w92')} alt="" decoding="async" className="h-14 w-[2.375rem] shrink-0 rounded-sm object-cover" />
                   ) : (
                     <span className="h-14 w-[2.375rem] shrink-0 rounded-sm bg-foreground/10" />
                   )}

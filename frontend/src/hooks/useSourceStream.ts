@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { bodyText, t, useT } from '../i18n'
 import { probeSources, type MediaType, type SourceInfo, type StreamSource } from '../api/media'
 import { languageHeader } from '../api/languageHeader'
+import { pauseUnfinishedImages } from '../lib/cancelImage'
 
 /**
  * The progressive source stream: GET /api/media/media/{id}/sources/stream.
@@ -97,26 +98,46 @@ export function useSourceStream(): UseSourceStream {
   const [state, setState] = useState<SourceStreamState>(IDLE)
   const [target, setTarget] = useState<UseSourceStream['target']>(null)
   const controllerRef = useRef<AbortController | null>(null)
+  const artworkHoldRef = useRef<(() => void) | null>(null)
   // The message of a failure, produced on each render so it follows the language.
   const [failure, setFailure] = useState<{ message: () => string } | null>(null)
   useT()
 
+  const releaseArtwork = useCallback(() => {
+    artworkHoldRef.current?.()
+    artworkHoldRef.current = null
+  }, [])
+
   // One cleanup for every path out. An unmount during the stream must not leave a
   // connection held for the rest of its 120 s budget.
-  useEffect(() => () => controllerRef.current?.abort(), [])
+  useEffect(
+    () => () => {
+      controllerRef.current?.abort()
+      releaseArtwork()
+    },
+    [releaseArtwork],
+  )
 
   const reset = useCallback(() => {
     controllerRef.current?.abort()
     controllerRef.current = null
+    releaseArtwork()
     setTarget(null)
     setFailure(null)
     setState(IDLE)
-  }, [])
+  }, [releaseArtwork])
 
   const start = useCallback((mediaId: string, type: MediaType, episode?: { season: number; episode: number }) => {
     controllerRef.current?.abort()
+    releaseArtwork()
     const controller = new AbortController()
     controllerRef.current = controller
+    const hold = pauseUnfinishedImages(10_000)
+    artworkHoldRef.current = hold
+    const releaseHold = () => {
+      hold()
+      if (artworkHoldRef.current === hold) artworkHoldRef.current = null
+    }
 
     const nextTarget = { mediaId, type, season: episode?.season, episode: episode?.episode }
     setTarget(nextTarget)
@@ -147,20 +168,28 @@ export function useSourceStream(): UseSourceStream {
     void readStream(url.pathname + url.search, controller.signal, (event) => {
       if (controller.signal.aborted) return
       setState((prev) => applyEvent(prev, event))
-      if (event.t === 'source' && event.source) discovered.add(event.source.id)
-      if (event.t === 'done' && discovered.size) {
-        // Metadata is optional. Its failure must never turn a playable scan into an error.
-        void enrich().catch(() => undefined)
+      if (event.t === 'source' && event.source) {
+        releaseHold()
+        discovered.add(event.source.id)
       }
-    }).catch((err: unknown) => {
-      if (controller.signal.aborted) return
-      // AbortError is the normal end of a cancelled read, not a failure to report.
-      if (err instanceof DOMException && err.name === 'AbortError') return
-      console.error('Kaynak akışı okunamadı', err)
-      setFailure({ message: err instanceof StreamReadError ? err.describe : () => t('sources.stream.failed') })
-      setState((prev) => ({ ...prev, status: 'error' }))
+      if (event.t === 'done') {
+        releaseHold()
+        if (discovered.size) {
+          // Metadata is optional. Its failure must never turn a playable scan into an error.
+          void enrich().catch(() => undefined)
+        }
+      }
     })
-  }, [])
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return
+        // AbortError is the normal end of a cancelled read, not a failure to report.
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        console.error('Kaynak akışı okunamadı', err)
+        setFailure({ message: err instanceof StreamReadError ? err.describe : () => t('sources.stream.failed') })
+        setState((prev) => ({ ...prev, status: 'error' }))
+      })
+      .finally(releaseHold)
+  }, [releaseArtwork])
 
   return { ...state, error: failure ? failure.message() : state.error, start, reset, target }
 }

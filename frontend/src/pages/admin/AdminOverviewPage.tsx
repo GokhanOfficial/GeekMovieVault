@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import { getAdminOverview, type AdminOverview } from '../../api/admin'
 import { ProviderScores } from '../../components/admin/ProviderScores'
@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/button'
 import { EmptyState } from '../../components/ui/empty-state'
 import { Skeleton } from '../../components/ui/skeleton'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { useRevalidateOnFocus } from '../../hooks/useRevalidateOnFocus'
 import { useT } from '../../i18n'
 
 /**
@@ -39,28 +40,40 @@ export default function AdminOverviewPage() {
   const [error, setError] = useState<OverviewError>(null)
 
   const [attempt, setAttempt] = useState(0)
+  const controllerRef = useRef<AbortController | null>(null)
 
-  useEffect(() => {
+  const load = useCallback((silent: boolean) => {
+    controllerRef.current?.abort()
     const controller = new AbortController()
-    setLoading(true)
-    setError(null)
-    getAdminOverview(controller.signal)
+    controllerRef.current = controller
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
+    getAdminOverview(controller.signal, silent ? { background: true } : undefined)
       .then((res) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || controllerRef.current !== controller) return
         setData(res.data)
         setError(null)
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || controllerRef.current !== controller) return
         console.error('Admin özeti yüklenemedi', err)
+        if (silent) return
         const status = axios.isAxiosError(err) ? (err.response?.status ?? null) : null
         setError(status === 401 || status === 403 ? 'forbidden' : 'failed')
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!silent && !controller.signal.aborted && controllerRef.current === controller) setLoading(false)
       })
-    return () => controller.abort()
-  }, [attempt])
+  }, [])
+
+  useEffect(() => {
+    load(false)
+    return () => controllerRef.current?.abort()
+  }, [attempt, load])
+
+  useRevalidateOnFocus(() => load(true))
 
   if (error === 'forbidden') {
     return (
