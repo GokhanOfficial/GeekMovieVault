@@ -351,4 +351,42 @@ describe('FavoritesPage request params', () => {
     await screen.findByText('Favori 1')
     expect(callsTo('/favorites')[0].params).toEqual({})
   })
+
+  it('does not let a delayed focus refresh resurrect a removed favorite', async () => {
+    const initial = favoritesPayload(2)
+    const staleRefresh = deferredResponse()
+    let step = 0
+    onRoute('get', '/favorites', () => {
+      step += 1
+      if (step === 1) return { data: initial }
+      return staleRefresh.promise
+    })
+    replyWith('delete', `/favorites/${initial.items[0].media_id}/${initial.items[0].media_type}`, { ok: true })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderWithRouter(<FavoritesPage />, '/favorites')
+    expect(await screen.findByText('Favori 1')).toBeInTheDocument()
+    expect(screen.getByText('Favori 2')).toBeInTheDocument()
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(callsTo('/favorites')).toHaveLength(2))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Favori 1 — favorilerden çıkar' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Kaldır' }))
+    await waitFor(() => expect(screen.queryByText('Favori 1')).toBeNull())
+
+    await act(async () => {
+      staleRefresh.resolve({ data: initial })
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('Favori 1')).toBeNull()
+    expect(screen.getByText('Favori 2')).toBeInTheDocument()
+  })
 })

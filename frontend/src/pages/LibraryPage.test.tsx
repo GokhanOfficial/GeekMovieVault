@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import LibraryPage from './LibraryPage'
-import { callsTo, onRoute, replyWith, replyWithError, resetApiMock } from '../test/apiMock'
+import { callsTo, deferredResponse, onRoute, replyWith, replyWithError, resetApiMock } from '../test/apiMock'
 
 vi.mock('../api/client', async () => {
   const { apiMockClient } = await import('../test/apiMock')
@@ -498,5 +498,70 @@ describe('LibraryPage collections', () => {
     await userEvent.type(screen.getByLabelText('Yeni koleksiyon adı'), 'Klasikler{Enter}')
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Koleksiyon oluşturulamadı')
     expect(screen.getByLabelText('Yeni koleksiyon adı')).toHaveValue('Klasikler')
+  })
+
+  it('does not stick on collection skeleton when focus fires during initial collection load', async () => {
+    replyWith('get', '/user/lists', { lists: [makeList(3)] })
+    const first = deferredResponse()
+    const second = deferredResponse()
+    let step = 0
+    onRoute('get', '/user/lists/3/items', () => {
+      step += 1
+      return step === 1 ? first.promise : second.promise
+    })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderLibrary('/library?tab=collections&list=3')
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    const payload = { data: { list: makeList(3), items: [makeRow(1)] } }
+    first.resolve(payload)
+    second.resolve(payload)
+
+    expect(await screen.findByText('Film 1')).toBeInTheDocument()
+  })
+
+  it('does not let a delayed focus refresh resurrect a removed watchlist item', async () => {
+    const staleRefresh = deferredResponse()
+    let step = 0
+    replyWith('get', '/user/lists', { lists: [] })
+    onRoute('get', '/user/lists/watchlist/items', () => {
+      step += 1
+      if (step === 1) return { data: { list: null, items: [makeRow(1), makeRow(2)] } }
+      return staleRefresh.promise
+    })
+    replyWith('delete', `/user/lists/watchlist/items/${encodeURIComponent('tmdb:movie:1')}`, { ok: true })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderLibrary('/library?tab=watchlist')
+    expect(await screen.findByText('Film 1')).toBeInTheDocument()
+    expect(screen.getByText('Film 2')).toBeInTheDocument()
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(callsTo('/user/lists/watchlist/items')).toHaveLength(2))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Film 1 — daha sonra izle listesinden çıkar' }))
+    await waitFor(() => expect(screen.queryByText('Film 1')).toBeNull())
+
+    await act(async () => {
+      staleRefresh.resolve({ data: { list: null, items: [makeRow(1), makeRow(2)] } })
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('Film 1')).toBeNull()
+    expect(screen.getByText('Film 2')).toBeInTheDocument()
   })
 })

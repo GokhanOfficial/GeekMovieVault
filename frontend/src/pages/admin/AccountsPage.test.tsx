@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AccountsPage from './AccountsPage'
-import { callsTo, onRoute, replyWith, replyWithError, resetApiMock } from '../../test/apiMock'
+import { callsTo, deferredResponse, onRoute, replyWith, replyWithError, resetApiMock } from '../../test/apiMock'
 import { t } from '../../i18n'
 import { renderRoute } from '../../test/render'
 import type { User } from '../../api/auth'
@@ -26,6 +26,10 @@ vi.mock('../../auth/AuthContext', () => ({
 }))
 
 beforeEach(resetApiMock)
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('AccountsPage', () => {
   it('disables self-revocation and allows approving other accounts', async () => {
@@ -101,5 +105,72 @@ describe('AccountsPage', () => {
     replyWithError('get', '/admin/accounts', 'boom')
     renderRoute(<AccountsPage />, '/admin/users')
     expect(await screen.findByText('Hesaplar yüklenemedi.')).toBeInTheDocument()
+  })
+
+  it('does not stick in loading state when focus fires during initial load', async () => {
+    const first = deferredResponse()
+    const second = deferredResponse()
+    let step = 0
+    onRoute('get', '/admin/accounts', () => {
+      step += 1
+      return step === 1 ? first.promise : second.promise
+    })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderRoute(<AccountsPage />, '/admin/users')
+    expect(screen.getByRole('status')).toHaveTextContent(t('admin.users.loading'))
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    const rows = [{ id: 2, username: 'viewer-2', email: 'viewer@example.com', approved: true, is_admin: false }]
+    first.resolve({ data: rows })
+    second.resolve({ data: rows })
+
+    expect(await screen.findByText('viewer@example.com')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('does not let a delayed focus refresh revert an approval mutation', async () => {
+    const staleRefresh = deferredResponse()
+    let step = 0
+    onRoute('get', '/admin/accounts', () => {
+      step += 1
+      if (step === 1) {
+        return { data: [{ id: 2, username: 'viewer-2', email: 'viewer@example.com', approved: false, is_admin: false }] }
+      }
+      return staleRefresh.promise
+    })
+    replyWith('put', '/admin/accounts/2/approval', undefined)
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderRoute(<AccountsPage />, '/admin/users')
+    const approveBtn = await screen.findByRole('button', { name: 'Onayla' })
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(callsTo('/admin/accounts')).toHaveLength(2))
+
+    await userEvent.click(approveBtn)
+    expect(await screen.findByRole('button', { name: 'Erişimi kaldır' })).toBeInTheDocument()
+
+    await act(async () => {
+      staleRefresh.resolve({
+        data: [{ id: 2, username: 'viewer-2', email: 'viewer@example.com', approved: false, is_admin: false }],
+      })
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('button', { name: 'Erişimi kaldır' })).toBeInTheDocument()
   })
 })

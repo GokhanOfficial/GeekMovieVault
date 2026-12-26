@@ -78,6 +78,13 @@ export default function ManifestsPage() {
   const [addOpen, setAddOpen] = useState<boolean | null>(null)
   const followUpTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([])
   const followUpControllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
+
+  const invalidateReads = useCallback(() => {
+    requestSeqRef.current += 1
+    followUpControllerRef.current?.abort()
+    followUpControllerRef.current = null
+  }, [])
 
   const clearFollowUps = useCallback(() => {
     for (const timer of followUpTimersRef.current) clearTimeout(timer)
@@ -87,20 +94,21 @@ export default function ManifestsPage() {
   }, [])
 
   const fetchManifests = useCallback(async (signal?: AbortSignal, options: { background?: boolean } = {}) => {
+    const seq = ++requestSeqRef.current
     if (options.background) setRefreshing(true)
     else setLoading(true)
     try {
       const next = await listManifests(signal, options.background ? { background: true } : undefined)
-      if (signal?.aborted) return
+      if (signal?.aborted || requestSeqRef.current !== seq) return
       setManifests(next)
       setLoadFailed(false)
       return next
     } catch (err) {
-      if (signal?.aborted) return
+      if (signal?.aborted || requestSeqRef.current !== seq) return
       console.error('Manifestler yüklenemedi', err)
       if (!options.background) setLoadFailed(true)
     } finally {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && requestSeqRef.current === seq) {
         setLoading(false)
         setRefreshing(false)
       }
@@ -141,12 +149,15 @@ export default function ManifestsPage() {
     }
   }, [clearFollowUps, fetchManifests])
 
-  useRevalidateOnFocus(() => {
-    followUpControllerRef.current?.abort()
-    const controller = new AbortController()
-    followUpControllerRef.current = controller
-    void fetchManifests(controller.signal, { background: true })
-  })
+  useRevalidateOnFocus(
+    () => {
+      followUpControllerRef.current?.abort()
+      const controller = new AbortController()
+      followUpControllerRef.current = controller
+      void fetchManifests(controller.signal, { background: true })
+    },
+    { enabled: !loading && busyId === null && busyProviderKey === null },
+  )
 
   const handleCreate = async () => {
     if (!form.url.trim()) return
@@ -154,8 +165,10 @@ export default function ManifestsPage() {
     setAddOpen(true)
     setActionError(null)
     setApproval(null)
+    invalidateReads()
     try {
       await createManifest({ url: form.url.trim(), label: form.label?.trim() || undefined })
+      invalidateReads()
       setForm({ url: '', label: '' })
       await fetchManifests(undefined, { background: true })
       scheduleFollowUpRefresh()
@@ -173,6 +186,7 @@ export default function ManifestsPage() {
     setBusyId(manifest.id)
     setActionError(null)
     setApproval(null)
+    invalidateReads()
     try {
       await updateManifest(manifest.id, {
         label: manifest.label,
@@ -180,6 +194,7 @@ export default function ManifestsPage() {
         sort_order: manifest.sort_order,
         auto_approve_hashes: Boolean(manifest.auto_approve_hashes),
       })
+      invalidateReads()
       await fetchManifests(undefined, { background: true })
       if (enabled) scheduleFollowUpRefresh()
     } catch (err) {
@@ -194,6 +209,7 @@ export default function ManifestsPage() {
     setBusyId(manifest.id)
     setActionError(null)
     setApproval(null)
+    invalidateReads()
     try {
       const updated = await updateManifest(manifest.id, {
         label: manifest.label,
@@ -201,6 +217,7 @@ export default function ManifestsPage() {
         sort_order: manifest.sort_order,
         auto_approve_hashes: autoApproveHashes,
       })
+      invalidateReads()
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
     } catch (err) {
       console.error('Manifest otomatik güncelleme ayarı güncellenemedi', err)
@@ -224,8 +241,10 @@ export default function ManifestsPage() {
     setSyncingId(manifest.id)
     setActionError(null)
     setApproval(null)
+    invalidateReads()
     try {
       const result = await syncManifest(manifest.id)
+      invalidateReads()
       // A non-object body is narrowed to an empty row by the API module; keeping the
       // existing row is better than replacing it with a blank one.
       const updated = result.manifest.id ? result.manifest : manifest
@@ -246,8 +265,10 @@ export default function ManifestsPage() {
     setApprovingId(manifest.id)
     setActionError(null)
     setApproval(null)
+    invalidateReads()
     try {
       const updated = await approveManifestHashes(manifest.id)
+      invalidateReads()
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
       const total = updated.providers.length
       const loadedCount = updated.providers.filter((p) => p.loaded).length
@@ -266,8 +287,10 @@ export default function ManifestsPage() {
     setBusyId(manifest.id)
     setActionError(null)
     setApproval(null)
+    invalidateReads()
     try {
       const updated = await setManifestCatalogsEnabled(manifest.id, enabled)
+      invalidateReads()
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
     } catch (err) {
       console.error('Katalog durumu güncellenemedi', err)
@@ -282,8 +305,10 @@ export default function ManifestsPage() {
     setBusyProviderKey(key)
     setActionError(null)
     setApproval(null)
+    invalidateReads()
     try {
       const updated = await setManifestProviderEnabled(manifest.id, provider.id, enabled)
+      invalidateReads()
       setManifests((current) => current.map((row) => (row.id === updated.id ? updated : row)))
       if (enabled) scheduleFollowUpRefresh()
     } catch (err) {
@@ -299,8 +324,11 @@ export default function ManifestsPage() {
     setBusyId(pendingDelete.id)
     setActionError(null)
     setApproval(null)
+    clearFollowUps()
+    invalidateReads()
     try {
       await deleteManifest(pendingDelete.id)
+      invalidateReads()
       setPendingDelete(null)
       await fetchManifests(undefined, { background: true })
     } catch (err) {

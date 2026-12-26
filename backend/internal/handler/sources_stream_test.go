@@ -635,3 +635,53 @@ func TestReapConcurrentFinish(t *testing.T) {
 		}
 	}
 }
+
+func TestClearCacheDuringStreamPreventsStaleProviderCacheStore(t *testing.T) {
+	sourceSent := make(chan struct{})
+	releaseDone := make(chan struct{})
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		flusher, _ := w.(http.Flusher)
+		_, _ = fmt.Fprintln(w, `{"t":"ready","total":1}`)
+		_, _ = fmt.Fprintln(w, `{"t":"source","provider":"provider-a","url":"https://cdn.example.test/stale.m3u8","quality":"1080p","format":"hls"}`)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		close(sourceSent)
+		<-releaseDone
+		_, _ = fmt.Fprintln(w, `{"t":"done","count":1,"providers_with_sources":1,"partial":false}`)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}))
+	defer sidecar.Close()
+
+	h, _ := newTestHandler(t)
+	client := provider.NewClient(h.Config,
+		provider.WithBaseURL(sidecar.URL),
+		provider.WithHTTPClient(&http.Client{Transport: sidecar.Client().Transport}),
+	)
+	h.Providers = client
+	user := newUser(t, h.DB, "alice", false)
+	id := mediaID(603, "movie")
+	req := h.streamRequestFor(context.Background(), 603, "movie", 0, 0, true)
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- streamRequest(t, h, id, "type=movie", withUser(&user))
+	}()
+
+	<-sourceSent
+	// Simulate provider cache invalidation occurring after the stream started
+	// (including the race window where ClearCache runs directly or concurrently
+	// between ready.currentEpoch and StoreStreamResult).
+	client.ClearCache()
+	close(releaseDone)
+
+	rec := <-done
+	statusIs(t, rec, http.StatusOK)
+
+	if got, ok := client.CachedSources(req); ok {
+		t.Fatalf("stale stream repopulated provider cache after ClearCache: %+v", got)
+	}
+}

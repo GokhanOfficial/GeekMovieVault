@@ -54,12 +54,21 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
    */
   const inFlight = useRef(false)
   const controllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
+
+  const invalidateReads = useCallback(() => {
+    requestSeqRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+    inFlight.current = false
+  }, [])
 
   const load = useCallback((options: { silent?: boolean } = {}) => {
     if (inFlight.current) return
     const silent = Boolean(options.silent)
     const controller = new AbortController()
     controllerRef.current = controller
+    const seq = ++requestSeqRef.current
     inFlight.current = true
     if (!silent) {
       setLoading(true)
@@ -67,11 +76,11 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
     }
     listFavorites({}, controller.signal, silent ? { background: true } : undefined)
       .then((res) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || requestSeqRef.current !== seq) return
         setData(res.data)
       })
       .catch((err) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || requestSeqRef.current !== seq) return
         console.error('Favoriler yüklenemedi', err)
         if (!silent) setError('loadFailed')
       })
@@ -84,11 +93,11 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
         if (controllerRef.current !== controller) return
         controllerRef.current = null
         inFlight.current = false
-        if (!silent) setLoading(false)
+        if (!controller.signal.aborted && requestSeqRef.current === seq) setLoading(false)
       })
   }, [])
 
-  useRevalidateOnFocus(() => load({ silent: true }))
+  useRevalidateOnFocus(() => load({ silent: true }), { enabled: !loading && !removing })
 
   useEffect(() => {
     load()
@@ -112,8 +121,10 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
     if (!pendingRemoval) return
     setRemoving(true)
     const target = pendingRemoval
+    invalidateReads()
     try {
       await removeFavorite(target.media_id, target.media_type)
+      invalidateReads()
       // The whole payload moves with the row, not just `items`: the header
       // renders `unresolved`, and `counts` is what a genre filter counts.
       setData((prev) => (prev ? removeFavoriteFromList(prev, target) : prev))

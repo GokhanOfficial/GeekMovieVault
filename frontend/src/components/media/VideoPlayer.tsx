@@ -440,15 +440,24 @@ export default function VideoPlayer({
 
     // Yield slow-link bandwidth to playback startup and buffering so stills and cast
     // photos on the page behind the player do not delay the first video frame.
-    let playbackHold: (() => void) | null = pauseUnfinishedImages(20_000)
+    let playbackHold: (() => void) | null = null
     const releasePlaybackHold = () => {
       playbackHold?.()
       playbackHold = null
     }
-    const acquirePlaybackHold = () => {
+    const acquirePlaybackHold = (maxMs = 10_000) => {
       if (cancelled || playbackHold) return
-      playbackHold = pauseUnfinishedImages(10_000)
+      let expired = false
+      let hold: (() => void) | null = null
+      hold = pauseUnfinishedImages(maxMs, {
+        onExpire: () => {
+          expired = true
+          if (playbackHold === hold) playbackHold = null
+        },
+      })
+      playbackHold = expired ? null : hold
     }
+    acquirePlaybackHold(20_000)
 
     const reportError = (key: PlaybackError) => {
       releasePlaybackHold()
@@ -648,8 +657,8 @@ export default function VideoPlayer({
         releasePlaybackHold()
         setEnded(false)
       })
-      instance.on('video:waiting', acquirePlaybackHold)
-      instance.on('video:seeking', acquirePlaybackHold)
+      instance.on('video:waiting', () => acquirePlaybackHold())
+      instance.on('video:seeking', () => acquirePlaybackHold())
       const syncSegment = () => {
         const list = segmentsRef.current
         if (list.length === 0) {

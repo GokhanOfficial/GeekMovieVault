@@ -358,6 +358,13 @@ func (h *Handler) reapStreamRunsLocked() {
 	}
 }
 
+// providerGenerationCache is implemented by *provider.Client so stream runs can
+// validate cache generation atomically under the provider cache lock when storing.
+type providerGenerationCache interface {
+	CacheGeneration() uint64
+	StoreStreamResultForGeneration(gen uint64, req provider.StreamRequest, streams provider.StreamsResult) bool
+}
+
 // newStreamRun starts the run and returns it with its first event already
 // buffered where one can be.
 func (h *Handler) newStreamRun(key string, req provider.StreamRequest, parent context.Context) *streamRun {
@@ -392,17 +399,21 @@ func (h *Handler) newStreamRun(key string, req provider.StreamRequest, parent co
 		return run
 	}
 
-	go h.driveStreamRun(run, req)
+	epoch := h.ready.begin()
+	var cacheGen uint64
+	if gc, ok := h.Providers.(providerGenerationCache); ok {
+		cacheGen = gc.CacheGeneration()
+	}
+	go h.driveStreamRun(run, req, epoch, cacheGen)
 	return run
 }
 
 // driveStreamRun reads the sidecar's stream and fans it out to subscribers.
-func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
+func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest, epoch, cacheGen uint64) {
 	defer run.finish()
 	defer run.cancel()
 
 	started := time.Now()
-	epoch := h.ready.begin()
 	succeeded := false
 	// final is the terminal event, held back until the answer is stored: a viewer who
 	// has read `done` may come straight back, and must find the cache already warm.
@@ -487,10 +498,12 @@ func (h *Handler) driveStreamRun(run *streamRun, req provider.StreamRequest) {
 		})
 		return
 	}
-	stored := false
-	if h.ready.currentEpoch() == epoch {
-		stored = h.Providers.StoreStreamResult(req, collected)
-	}
+	stored := h.ready.ifEpoch(epoch, func() bool {
+		if gc, ok := h.Providers.(providerGenerationCache); ok {
+			return gc.StoreStreamResultForGeneration(cacheGen, req, collected)
+		}
+		return h.Providers.StoreStreamResult(req, collected)
+	})
 	// The client's answer, not an assumption: it declines a cut-off answer, and a run
 	// that believed it had cached something it had not would mark the next reader's
 	// `cached:true` over a fan-out that still has to happen.

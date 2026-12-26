@@ -106,6 +106,13 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
   /** The watched list as the server last confirmed it: what a failed mark falls back to. */
   const confirmedRef = useRef<WatchedEpisode[] | null>(null)
   const loadControllerRef = useRef<AbortController | null>(null)
+  const loadSeqRef = useRef(0)
+
+  const invalidateTrackingReads = useCallback(() => {
+    loadSeqRef.current += 1
+    loadControllerRef.current?.abort()
+    loadControllerRef.current = null
+  }, [])
 
   const loadTracking = useCallback(
     (background: boolean) => {
@@ -114,10 +121,13 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       loadControllerRef.current?.abort()
       const controller = new AbortController()
       loadControllerRef.current = controller
+      const seq = ++loadSeqRef.current
       const reqOpts = background ? { background: true } : undefined
       getMediaTrackingStatus(data.id, controller.signal, reqOpts)
         .then((res) => {
-          if (controller.signal.aborted || loadControllerRef.current !== controller) return
+          if (controller.signal.aborted || loadControllerRef.current !== controller || loadSeqRef.current !== seq) {
+            return
+          }
           if (background && pendingMarksRef.current > 0) return
           confirmedRef.current = res.watched_episodes
           setTracking(res)
@@ -131,7 +141,9 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
 
       getUserLists(controller.signal, reqOpts)
         .then((lists) => {
-          if (controller.signal.aborted || loadControllerRef.current !== controller) return
+          if (controller.signal.aborted || loadControllerRef.current !== controller || loadSeqRef.current !== seq) {
+            return
+          }
           setCollections(lists.filter((l) => l.kind === 'collection'))
         })
         .catch(() => {
@@ -260,13 +272,16 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
   const toggleWatchlist = async () => {
     setBusy('watchlist')
     setStatus('')
+    invalidateTrackingReads()
     try {
       if (inWatchlist) {
         await removeUserListItem('watchlist', data.id)
+        invalidateTrackingReads()
         setInWatchlist(false)
         setStatus((t) => t('detail.notice.watchLaterRemoved'))
       } else {
         await putUserListItem('watchlist', listItem)
+        invalidateTrackingReads()
         setInWatchlist(true)
         setStatus((t) => t('detail.notice.watchLaterAdded'))
       }
@@ -286,13 +301,16 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
   const toggleWatched = async () => {
     setBusy('watched')
     setStatus('')
+    invalidateTrackingReads()
     try {
       if (isWatched) {
         await removeUserListItem('watched', data.id)
+        invalidateTrackingReads()
         syncIsWatched(false)
         setStatus((t) => t('detail.notice.unmarked'))
       } else {
         await putUserListItem('watched', listItem)
+        invalidateTrackingReads()
         syncIsWatched(true)
         setStatus((t) => t('detail.notice.marked'))
       }
@@ -336,10 +354,12 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       setTracking((prev) => (prev ? optimistic(prev) : prev))
       if (req.scope === 'show') setBusy('watched')
       setStatus('')
+      invalidateTrackingReads()
 
       const run = async (): Promise<boolean> => {
         try {
           const res = await markWatchedRequest(data.id, req)
+          invalidateTrackingReads()
           confirmedRef.current = res.watched_episodes
           const have = new Set(res.watched_episodes.map((w) => watchKey(w.season, w.episode)))
           // Mirrors the server: the title is "watched" once every aired episode is.
@@ -389,20 +409,23 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
       markQueue.current = task
       return task
     },
-    [aired, data.id, isSeries, setStatus, signedIn, specials],
+    [aired, data.id, invalidateTrackingReads, isSeries, setStatus, signedIn, specials],
   )
 
   const toggleCollection = async (list: UserList) => {
     const exists = collectionIds.includes(list.id)
     setBusy(`collection-${list.id}`)
     setStatus('')
+    invalidateTrackingReads()
     try {
       if (exists) {
         await removeUserListItem(list.id, data.id)
+        invalidateTrackingReads()
         setCollectionIds((prev) => prev.filter((id) => id !== list.id))
         setStatus((t) => t('detail.notice.collectionRemoved', { name: list.name }))
       } else {
         await putUserListItem(list.id, listItem)
+        invalidateTrackingReads()
         setCollectionIds((prev) => (prev.includes(list.id) ? prev : [...prev, list.id]))
         setStatus((t) => t('detail.notice.collectionAdded', { name: list.name }))
       }
@@ -417,9 +440,11 @@ export function useTitleLibrary(data: MediaDetail, type: MediaType, signedIn: bo
   const createCollection = async (name: string): Promise<boolean> => {
     setBusy('collection-create')
     setStatus('')
+    invalidateTrackingReads()
     try {
       const created = await createUserList(name)
       await putUserListItem(created.id, listItem)
+      invalidateTrackingReads()
       setCollections((prev) => [...prev, created])
       setCollectionIds((prev) => [...prev, created.id])
       setStatus((t) => t('detail.notice.collectionCreated', { name: created.name }))

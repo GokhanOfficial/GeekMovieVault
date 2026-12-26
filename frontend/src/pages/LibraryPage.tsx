@@ -88,14 +88,32 @@ export default function LibraryPage() {
   const controllerRef = useRef<AbortController | null>(null)
   const collectionControllerRef = useRef<AbortController | null>(null)
   const listsControllerRef = useRef<AbortController | null>(null)
+  const tabSeqRef = useRef(0)
+  const collectionSeqRef = useRef(0)
+  const listsSeqRef = useRef(0)
+
+  const invalidateReads = useCallback(() => {
+    tabSeqRef.current += 1
+    collectionSeqRef.current += 1
+    listsSeqRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+    collectionControllerRef.current?.abort()
+    collectionControllerRef.current = null
+    listsControllerRef.current?.abort()
+    listsControllerRef.current = null
+  }, [])
 
   const refreshListsSummary = useCallback(() => {
     listsControllerRef.current?.abort()
     const controller = new AbortController()
     listsControllerRef.current = controller
+    const seq = ++listsSeqRef.current
     getUserLists(controller.signal, { background: true })
       .then((all) => {
-        if (!controller.signal.aborted && listsControllerRef.current === controller) setLists(all)
+        if (!controller.signal.aborted && listsControllerRef.current === controller && listsSeqRef.current === seq) {
+          setLists(all)
+        }
       })
       .catch(() => undefined)
   }, [])
@@ -104,6 +122,7 @@ export default function LibraryPage() {
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
+    const seq = ++tabSeqRef.current
     const silent = Boolean(options.silent)
     if (!silent) {
       setLoadedTab(null)
@@ -111,32 +130,35 @@ export default function LibraryPage() {
       setActionError(null)
     }
 
+    const isCurrent = () =>
+      !controller.signal.aborted && controllerRef.current === controller && tabSeqRef.current === seq
+
     const reqOpts = silent ? { background: true } : undefined
     const run = async () => {
       if (tab === 'continue') {
         const items = await getContinueWatching(50, controller.signal, reqOpts)
-        if (!controller.signal.aborted) setContinueItems(items)
+        if (isCurrent()) setContinueItems(items)
       } else if (tab === 'watchlist') {
         const res = await getUserListItems('watchlist', controller.signal, reqOpts)
-        if (!controller.signal.aborted) setWatchlistItems(res.items)
+        if (isCurrent()) setWatchlistItems(res.items)
       } else if (tab === 'watched') {
         const res = await getUserListItems('watched', controller.signal, reqOpts)
-        if (!controller.signal.aborted) setWatchedItems(res.items)
+        if (isCurrent()) setWatchedItems(res.items)
       } else if (tab === 'collections') {
         const all = await getUserLists(controller.signal, reqOpts)
-        if (!controller.signal.aborted) setLists(all)
+        if (isCurrent()) setLists(all)
       }
       // Favourites load themselves; see FavoritesPage.
     }
 
     run()
       .catch((err) => {
-        if (controller.signal.aborted) return
+        if (!isCurrent()) return
         console.error('Kütüphane sekmesi yüklenemedi', err)
         if (!silent) setLoadFailed(true)
       })
       .finally(() => {
-        if (controllerRef.current === controller) setLoadedTab(tab)
+        if (isCurrent()) setLoadedTab(tab)
       })
   }, [])
 
@@ -154,9 +176,12 @@ export default function LibraryPage() {
     if (initialTab.current === 'collections') return
     const controller = new AbortController()
     listsControllerRef.current = controller
+    const seq = ++listsSeqRef.current
     getUserLists(controller.signal, { background: true })
       .then((all) => {
-        if (!controller.signal.aborted) setLists((prev) => prev ?? all)
+        if (!controller.signal.aborted && listsControllerRef.current === controller && listsSeqRef.current === seq) {
+          setLists((prev) => prev ?? all)
+        }
       })
       .catch(() => undefined)
     return () => controller.abort()
@@ -166,6 +191,7 @@ export default function LibraryPage() {
     collectionControllerRef.current?.abort()
     const controller = new AbortController()
     collectionControllerRef.current = controller
+    const seq = ++collectionSeqRef.current
     const silent = Boolean(options.silent)
     if (!silent) {
       setOpenList(null)
@@ -174,19 +200,21 @@ export default function LibraryPage() {
       setCollectionError(null)
       setActionError(null)
     }
+    const isCurrent = () =>
+      !controller.signal.aborted && collectionControllerRef.current === controller && collectionSeqRef.current === seq
     getUserListItems(id, controller.signal, silent ? { background: true } : undefined)
       .then((res) => {
-        if (controller.signal.aborted || collectionControllerRef.current !== controller) return
+        if (!isCurrent()) return
         setCollectionItems(res.items)
         setOpenList(res.list)
       })
       .catch((err) => {
-        if (controller.signal.aborted || collectionControllerRef.current !== controller) return
+        if (!isCurrent()) return
         console.error('Koleksiyon içeriği yüklenemedi', err)
         if (!silent) setCollectionError({ err })
       })
       .finally(() => {
-        if (!silent && !controller.signal.aborted && collectionControllerRef.current === controller) {
+        if (isCurrent()) {
           setCollectionLoading(false)
         }
       })
@@ -203,16 +231,24 @@ export default function LibraryPage() {
     return () => collectionControllerRef.current?.abort()
   }, [listId, collectionAttempt, loadCollection])
 
-  useRevalidateOnFocus(() => {
-    if (activeTab === 'favorites') return
-    if (activeTab === 'collections' && listId) {
-      loadCollection(listId, { silent: true })
-      refreshListsSummary()
-      return
-    }
-    loadTab(activeTab, { silent: true })
-    if (activeTab !== 'collections') refreshListsSummary()
-  })
+  const initialLoading =
+    activeTab === 'collections' && listId
+      ? collectionLoading
+      : activeTab !== 'favorites' && loadedTab !== activeTab
+
+  useRevalidateOnFocus(
+    () => {
+      if (activeTab === 'favorites') return
+      if (activeTab === 'collections' && listId) {
+        loadCollection(listId, { silent: true })
+        refreshListsSummary()
+        return
+      }
+      loadTab(activeTab, { silent: true })
+      if (activeTab !== 'collections') refreshListsSummary()
+    },
+    { enabled: activeTab !== 'favorites' && !initialLoading && busyKey === null },
+  )
 
   const collections = (lists ?? []).filter((list) => list.kind === 'collection')
   const current = collections.find((list) => list.id === listId) ?? openList
@@ -254,7 +290,9 @@ export default function LibraryPage() {
   }, [activeTab, countKey])
 
   const handleCreateCollection = async (name: string) => {
+    invalidateReads()
     const created = await createUserList(name)
+    invalidateReads()
     setLists((prev) => [created, ...(prev ?? [])])
     setCreating(false)
   }
@@ -263,8 +301,10 @@ export default function LibraryPage() {
     const key = `del-col:${list.id}`
     setBusyKey(key)
     setActionError(null)
+    invalidateReads()
     try {
       await deleteUserList(list.id)
+      invalidateReads()
       setLists((prev) => (prev ?? []).filter((row) => row.id !== list.id))
       if (listId === list.id) selectTab('collections')
     } catch (err) {
@@ -280,8 +320,10 @@ export default function LibraryPage() {
     const key = `cw:${item.media_id}`
     setBusyKey(key)
     setActionError(null)
+    invalidateReads()
     try {
       await deleteProgress(item.media_id)
+      invalidateReads()
       setContinueItems((prev) => (prev ?? []).filter((row) => row.media_id !== item.media_id))
     } catch (err) {
       console.error('İlerleme silinemedi', err)
@@ -295,8 +337,10 @@ export default function LibraryPage() {
     const key = `list:${listRef}:${mediaId}`
     setBusyKey(key)
     setActionError(null)
+    invalidateReads()
     try {
       await removeUserListItem(listRef, mediaId)
+      invalidateReads()
       const without = (rows: UserListItem[] | null) => (rows ?? []).filter((row) => row.media_id !== mediaId)
       if (listRef === 'watchlist') setWatchlistItems(without)
       else if (listRef === 'watched') setWatchedItems(without)

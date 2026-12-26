@@ -175,21 +175,39 @@ interface ContinueWatchingRowProps {
 export default function ContinueWatchingRow({ limit = 12, className }: ContinueWatchingRowProps) {
   const t = useT()
   const [items, setItems] = useState<ProgressItem[]>([])
+  const [initialLoaded, setInitialLoaded] = useState(false)
   const [removingKey, setRemovingKey] = useState<string | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
+  const pendingMutationsRef = useRef(0)
+
+  const invalidateReads = useCallback(() => {
+    requestSeqRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+  }, [])
 
   const refresh = useCallback(
     (background: boolean) => {
+      if (background && pendingMutationsRef.current > 0) return
       controllerRef.current?.abort()
       const controller = new AbortController()
       controllerRef.current = controller
+      const seq = ++requestSeqRef.current
       getContinueWatching(limit, controller.signal, { background })
         .then((list) => {
-          if (controller.signal.aborted || controllerRef.current !== controller) return
+          if (controller.signal.aborted || controllerRef.current !== controller || requestSeqRef.current !== seq) {
+            return
+          }
           setItems(list)
         })
         .catch(() => {
           // Intentionally silent: HomePage must remain usable if tracking fails or user is logged out.
+        })
+        .finally(() => {
+          if (!controller.signal.aborted && controllerRef.current === controller) {
+            setInitialLoaded(true)
+          }
         })
     },
     [limit],
@@ -200,20 +218,24 @@ export default function ContinueWatchingRow({ limit = 12, className }: ContinueW
     return () => controllerRef.current?.abort()
   }, [refresh])
 
-  useRevalidateOnFocus(() => refresh(true))
+  useRevalidateOnFocus(() => refresh(true), { enabled: initialLoaded && removingKey === null })
 
   const handleRemove = useCallback(async (target: ProgressItem) => {
     const key = `${target.media_id}:${target.season}:${target.episode}`
     setRemovingKey(key)
+    pendingMutationsRef.current += 1
+    invalidateReads()
     try {
       await deleteProgress(target.media_id)
+      invalidateReads()
       setItems((prev) => prev.filter((row) => row.media_id !== target.media_id))
     } catch (err) {
       console.error('Devam et öğesi kaldırılamadı', err)
     } finally {
+      pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1)
       setRemovingKey((current) => (current === key ? null : current))
     }
-  }, [])
+  }, [invalidateReads])
 
   if (items.length === 0) return null
 

@@ -64,7 +64,7 @@ export default function AdminOverviewPage() {
         setError(status === 401 || status === 403 ? 'forbidden' : 'failed')
       })
       .finally(() => {
-        if (!silent && !controller.signal.aborted && controllerRef.current === controller) setLoading(false)
+        if (!controller.signal.aborted && controllerRef.current === controller) setLoading(false)
       })
   }, [])
 
@@ -73,7 +73,7 @@ export default function AdminOverviewPage() {
     return () => controllerRef.current?.abort()
   }, [attempt, load])
 
-  useRevalidateOnFocus(() => load(true))
+  useRevalidateOnFocus(() => load(true), { enabled: !loading })
 
   if (error === 'forbidden') {
     return (

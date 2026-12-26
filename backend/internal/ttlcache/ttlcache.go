@@ -15,7 +15,16 @@ type entry[V any] struct {
 // they were stored: the caller copies what it would change.
 type Cache[K comparable, V any] struct {
 	mu      sync.Mutex
+	gen     uint64
 	entries map[K]entry[V]
+}
+
+// Generation returns the current clear generation so callers can guard writes
+// against concurrent Clear calls.
+func (c *Cache[K, V]) Generation() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gen
 }
 
 // Get returns the value stored under key while it is live.
@@ -37,6 +46,21 @@ func (c *Cache[K, V]) Get(key K) (V, bool) {
 func (c *Cache[K, V]) Put(key K, value V, until time.Time, limit int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.putLocked(key, value, until, limit)
+}
+
+// PutIfGeneration stores value only if Clear has not run since gen was read.
+func (c *Cache[K, V]) PutIfGeneration(gen uint64, key K, value V, until time.Time, limit int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return false
+	}
+	c.putLocked(key, value, until, limit)
+	return true
+}
+
+func (c *Cache[K, V]) putLocked(key K, value V, until time.Time, limit int) {
 	if c.entries == nil {
 		c.entries = make(map[K]entry[V])
 	}
@@ -62,10 +86,11 @@ func (c *Cache[K, V]) evict(limit int) {
 	}
 }
 
-// Clear removes every entry.
+// Clear removes every entry and advances the cache generation.
 func (c *Cache[K, V]) Clear() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.gen++
 	clear(c.entries)
 }
 

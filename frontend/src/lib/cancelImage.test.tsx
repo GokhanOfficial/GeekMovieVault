@@ -108,4 +108,48 @@ describe('cancelUnfinishedImage', () => {
     broken.unmount()
     loaded.unmount()
   })
+
+  it('TestOverlappingHoldsCannotExceedContinuousPauseCeilingAndFreshSearchGetsNewWindow', () => {
+    vi.useFakeTimers()
+    const { img, unmount } = renderImage(false)
+
+    // Repeated overlapping 8s holds every 7s used to suspend artwork for 70+ seconds.
+    pauseUnfinishedImages(8_000)
+    expect(isArtworkPaused()).toBe(true)
+    expect(img).not.toHaveAttribute('src')
+
+    for (let step = 0; step < 3; step += 1) {
+      act(() => {
+        vi.advanceTimersByTime(7_000)
+      })
+      if (step < 2) {
+        expect(isArtworkPaused()).toBe(true)
+        pauseUnfinishedImages(8_000)
+      }
+    }
+
+    // By 21s elapsed (past the 20s continuous pause ceiling), artwork must have resumed.
+    expect(isArtworkPaused()).toBe(false)
+    expect(img).toHaveAttribute('src', POSTER)
+    expect(img).toHaveAttribute('srcset', SRC_SET)
+
+    // After artwork has resumed, a fresh user search gets its own full 8s hold window.
+    const releaseFresh = pauseUnfinishedImages(8_000)
+    expect(isArtworkPaused()).toBe(true)
+    expect(img).not.toHaveAttribute('src')
+
+    act(() => {
+      vi.advanceTimersByTime(7_500)
+    })
+    expect(isArtworkPaused()).toBe(true)
+
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(isArtworkPaused()).toBe(false)
+    expect(img).toHaveAttribute('src', POSTER)
+
+    releaseFresh()
+    unmount()
+  })
 })

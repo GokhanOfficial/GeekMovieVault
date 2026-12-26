@@ -1,13 +1,46 @@
+interface ActiveHold {
+  cancelTimer: () => void
+  onExpire?: () => void
+}
+
 const canceled = new WeakMap<HTMLImageElement, Array<[name: string, value: string]>>()
 const paused = new WeakMap<HTMLImageElement, Array<[name: string, value: string]>>()
 const mounted = new Set<HTMLImageElement>()
-const holds = new Set<symbol>()
+const holds = new Map<symbol, ActiveHold>()
 
 /** Ceiling for one pause hold so a stuck or throwing caller can never freeze artwork. */
 export const DEFAULT_PAUSE_TIMEOUT_MS = 8_000
 
+/** Hard ceiling for one continuous pause session, even when multiple holds overlap. */
+export const MAX_CONTINUOUS_PAUSE_MS = 20_000
+
+export interface PauseImagesOptions {
+  /** Called if the hold ends automatically due to its timeout or the continuous-pause ceiling. */
+  onExpire?: () => void
+}
+
 let onlineListening = false
 let retryPending = false
+let sessionDeadline: number | null = null
+let sessionTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearSessionTimer() {
+  if (sessionTimer !== null) {
+    clearTimeout(sessionTimer)
+    sessionTimer = null
+  }
+  sessionDeadline = null
+}
+
+function expireSession() {
+  clearSessionTimer()
+  if (holds.size === 0) return
+  const expired = [...holds.values()]
+  holds.clear()
+  for (const hold of expired) hold.cancelTimer()
+  resumeAll()
+  for (const hold of expired) hold.onExpire?.()
+}
 
 function takeAttributes(img: HTMLImageElement): Array<[string, string]> {
   const taken: Array<[string, string]> = []
@@ -75,31 +108,61 @@ function ensureOnlineListener() {
  * Temporarily pauses unfinished artwork downloads so interactive API requests
  * or video playback startup/recovery do not queue behind loading posters/stills.
  *
- * Returns an idempotent release callback. A safety timeout ensures a stuck,
- * aborted, or throwing request can never leave artwork paused indefinitely.
+ * Returns an idempotent release callback. Each hold has its own safety timeout
+ * and shares a non-extendable continuous-pause deadline so overlapping holds
+ * cannot suspend artwork indefinitely.
  */
-export function pauseUnfinishedImages(maxMs = DEFAULT_PAUSE_TIMEOUT_MS): () => void {
+export function pauseUnfinishedImages(
+  maxMs = DEFAULT_PAUSE_TIMEOUT_MS,
+  options?: PauseImagesOptions,
+): () => void {
+  const requestedMs =
+    maxMs > 0 && Number.isFinite(maxMs)
+      ? Math.min(maxMs, MAX_CONTINUOUS_PAUSE_MS)
+      : DEFAULT_PAUSE_TIMEOUT_MS
+  const now = Date.now()
+
+  if (holds.size > 0 && sessionDeadline !== null && now >= sessionDeadline) {
+    expireSession()
+    options?.onExpire?.()
+    return () => undefined
+  }
+
   const token = Symbol('artwork-pause')
   const wasIdle = holds.size === 0
-  holds.add(token)
-  if (wasIdle) pauseAll()
+  if (wasIdle) {
+    sessionDeadline = now + MAX_CONTINUOUS_PAUSE_MS
+    sessionTimer = setTimeout(expireSession, MAX_CONTINUOUS_PAUSE_MS)
+  }
+
+  const remainingSessionMs =
+    sessionDeadline !== null ? Math.max(0, sessionDeadline - now) : MAX_CONTINUOUS_PAUSE_MS
+  const effectiveMs = Math.min(requestedMs, remainingSessionMs)
 
   let timer: ReturnType<typeof setTimeout> | null = null
-  const release = () => {
-    if (!holds.has(token)) return
+  const cancelTimer = () => {
     if (timer !== null) {
       clearTimeout(timer)
       timer = null
     }
+  }
+  const release = (expired = false) => {
+    if (!holds.has(token)) return
+    cancelTimer()
     holds.delete(token)
-    if (holds.size === 0) resumeAll()
+    if (holds.size === 0) {
+      clearSessionTimer()
+      resumeAll()
+    }
+    if (expired) options?.onExpire?.()
   }
 
-  if (maxMs > 0 && Number.isFinite(maxMs)) {
-    timer = setTimeout(release, maxMs)
-  }
+  holds.set(token, { cancelTimer, onExpire: options?.onExpire })
+  if (wasIdle) pauseAll()
 
-  return release
+  timer = setTimeout(() => release(true), effectiveMs)
+
+  return () => release(false)
 }
 
 /** True while at least one priority action is holding unfinished artwork paused. */

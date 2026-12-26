@@ -81,6 +81,7 @@ func (h *Handler) liveStreams(ctx context.Context, card auth.AddonCardPayload, f
 		return provider.StreamsResult{}, errors.New("handler: provider client cannot list live streams")
 	}
 	key := liveKey(card.Provider, card.ID)
+	gen := h.live.Generation()
 	if !fresh {
 		if cached, hit := h.live.Get(key); hit {
 			return cached, nil
@@ -92,7 +93,7 @@ func (h *Handler) liveStreams(ctx context.Context, card auth.AddonCardPayload, f
 	if err != nil {
 		return provider.StreamsResult{}, err
 	}
-	h.live.Put(key, streams, time.Now().Add(liveCacheTTL), liveCacheMaxEntries)
+	h.live.PutIfGeneration(gen, key, streams, time.Now().Add(liveCacheTTL), liveCacheMaxEntries)
 	return streams, nil
 }
 

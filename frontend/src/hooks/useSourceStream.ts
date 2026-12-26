@@ -132,10 +132,17 @@ export function useSourceStream(): UseSourceStream {
     releaseArtwork()
     const controller = new AbortController()
     controllerRef.current = controller
-    const hold = pauseUnfinishedImages(10_000)
-    artworkHoldRef.current = hold
+    let expired = false
+    let hold: (() => void) | null = null
+    hold = pauseUnfinishedImages(10_000, {
+      onExpire: () => {
+        expired = true
+        if (artworkHoldRef.current === hold) artworkHoldRef.current = null
+      },
+    })
+    artworkHoldRef.current = expired ? null : hold
     const releaseHold = () => {
-      hold()
+      hold?.()
       if (artworkHoldRef.current === hold) artworkHoldRef.current = null
     }
 

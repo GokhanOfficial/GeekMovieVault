@@ -24,21 +24,34 @@ export default function AccountsPage() {
       : describeError(error.cause, t('admin.users.updateFailed')))
 
   const controllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
+
+  const invalidateReads = useCallback(() => {
+    requestSeqRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+  }, [])
+
   const load = useCallback((silent: boolean) => {
     controllerRef.current?.abort()
     const controller = new AbortController()
     controllerRef.current = controller
+    const seq = ++requestSeqRef.current
     listAccounts(controller.signal, silent ? { background: true } : undefined)
       .then(({ data }) => {
-        if (!controller.signal.aborted && controllerRef.current === controller) setAccounts(data)
+        if (!controller.signal.aborted && controllerRef.current === controller && requestSeqRef.current === seq) {
+          setAccounts(data)
+        }
       })
       .catch(() => {
-        if (!silent && !controller.signal.aborted && controllerRef.current === controller) {
+        if (!silent && !controller.signal.aborted && controllerRef.current === controller && requestSeqRef.current === seq) {
           setError({ key: 'loadFailed' })
         }
       })
       .finally(() => {
-        if (!silent && !controller.signal.aborted && controllerRef.current === controller) setLoading(false)
+        if (!controller.signal.aborted && controllerRef.current === controller && requestSeqRef.current === seq) {
+          setLoading(false)
+        }
       })
   }, [])
 
@@ -47,13 +60,15 @@ export default function AccountsPage() {
     return () => controllerRef.current?.abort()
   }, [load])
 
-  useRevalidateOnFocus(() => load(true))
+  useRevalidateOnFocus(() => load(true), { enabled: !loading && updating === null })
 
   async function changeApproval(id: number, approved: boolean) {
     setUpdating(id)
     setError(null)
+    invalidateReads()
     try {
       await setAccountApproval(id, approved)
+      invalidateReads()
       setAccounts((current) => current.map((account) => account.id === id ? { ...account, approved } : account))
     } catch (err) {
       setError({ key: 'updateFailed', cause: err })

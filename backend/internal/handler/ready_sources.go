@@ -100,12 +100,15 @@ func (r *readySources) fail(title titleKey, sourceID string) {
 	r.sources.Put(readyKey{title, sourceID}, readySource{failed: true}, time.Now().Add(listedSourceTTL), maxReadySources)
 }
 
-// currentEpoch reports the latest clear generation so an in-flight source scan
-// started before a manifest edit does not repopulate the cache after clear().
-func (r *readySources) currentEpoch() uint64 {
+// ifEpoch runs fn under the ready lock only if clear() has not advanced the
+// generation since epoch was captured.
+func (r *readySources) ifEpoch(epoch uint64, fn func() bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.epoch
+	if epoch != r.epoch {
+		return false
+	}
+	return fn()
 }
 
 // clear drops every candidate, and those still being fetched.

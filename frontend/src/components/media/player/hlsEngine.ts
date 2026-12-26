@@ -160,7 +160,15 @@ export async function attachHlsEngine(
     let recoveryHold: (() => void) | null = null
     const holdForRecovery = () => {
       if (isCancelled() || recoveryHold) return
-      recoveryHold = pauseUnfinishedImages(10_000)
+      let expired = false
+      let hold: (() => void) | null = null
+      hold = pauseUnfinishedImages(10_000, {
+        onExpire: () => {
+          expired = true
+          if (recoveryHold === hold) recoveryHold = null
+        },
+      })
+      recoveryHold = expired ? null : hold
     }
     const releaseRecoveryHold = () => {
       recoveryHold?.()
