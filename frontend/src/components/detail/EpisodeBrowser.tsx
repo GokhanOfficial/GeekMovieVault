@@ -199,7 +199,7 @@ export default function EpisodeBrowser({
             const isWatched = watchedKeys.has(watchKey(seasonNumber, ep.episode_number))
             return (
               <EpisodeRow
-                key={ep.episode_number}
+                key={`${seasonNumber}-${ep.episode_number}`}
                 ref={isWanted ? wantedRow : undefined}
                 episode={ep}
                 stacked={stacked}

@@ -39,8 +39,11 @@ export default function CollectionTile({
   deleting?: boolean
 }) {
   const t = useT()
-  const prints = STACK.map((place, index) => ({ place, src: posters?.[STACK.length - 1 - index] }))
   const empty = list.item_count === 0
+  const prints = STACK.map((place, index) => ({
+    place,
+    src: empty ? undefined : posters?.[STACK.length - 1 - index],
+  }))
 
   return (
     <div className="group relative">

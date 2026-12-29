@@ -38,8 +38,11 @@ export default function SearchPage() {
   useDocumentTitle(urlQuery.trim() ? t('search.documentTitle', { term: urlQuery.trim() }) : t('nav.search'))
 
   // Local mirror of the input so typing is not gated by the 400ms debounce.
+  // Keep trailing spaces the user is still typing when the URL catches up with the trimmed value.
   const [draft, setDraft] = useState(urlQuery)
-  useEffect(() => setDraft(urlQuery), [urlQuery])
+  useEffect(() => {
+    setDraft((prev) => (prev.trim() === urlQuery.trim() ? prev : urlQuery))
+  }, [urlQuery])
 
   useEffect(() => {
     if (draft.trim() === urlQuery.trim()) return
@@ -156,6 +159,7 @@ export default function SearchPage() {
     }
 
     const controller = new AbortController()
+    const requestKey = queryKey
     setLoading(true)
     setError(false)
     setMoreError(false)
@@ -163,14 +167,14 @@ export default function SearchPage() {
 
     searchMedia(urlQuery.trim(), urlType, 1, controller.signal)
       .then((res) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || requestKey !== queryKeyRef.current) return
         setItems(res.data.items ?? [])
         setPage(1)
         setHasMore(res.data.has_next)
         setTotal(res.data.total_exact ? res.data.total : null)
       })
       .catch((err) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || requestKey !== queryKeyRef.current) return
         // Clearing the list silently made a network failure look identical to
         // "no results"; the two states are now distinguishable.
         console.error('Arama başarısız', err)
@@ -179,7 +183,7 @@ export default function SearchPage() {
         setError(true)
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted && requestKey === queryKeyRef.current) setLoading(false)
       })
 
     return () => {

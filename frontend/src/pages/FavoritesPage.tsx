@@ -10,6 +10,7 @@ import MediaCard, { RatingBadge, TypeBadge } from '../components/media/MediaCard
 import { Button } from '../components/ui/button'
 import { EmptyState } from '../components/ui/empty-state'
 import { removeFavoriteFromList } from '../lib/favorites'
+import { useRevalidateOnFocus } from '../hooks/useRevalidateOnFocus'
 import {
   Dialog,
   DialogDescription,
@@ -53,23 +54,35 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
    */
   const inFlight = useRef(false)
   const controllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
 
-  const load = useCallback(() => {
+  const invalidateReads = useCallback(() => {
+    requestSeqRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+    inFlight.current = false
+  }, [])
+
+  const load = useCallback((options: { silent?: boolean } = {}) => {
     if (inFlight.current) return
+    const silent = Boolean(options.silent)
     const controller = new AbortController()
     controllerRef.current = controller
+    const seq = ++requestSeqRef.current
     inFlight.current = true
-    setLoading(true)
-    setError(null)
-    listFavorites({}, controller.signal)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
+    listFavorites({}, controller.signal, silent ? { background: true } : undefined)
       .then((res) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || requestSeqRef.current !== seq) return
         setData(res.data)
       })
       .catch((err) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || requestSeqRef.current !== seq) return
         console.error('Favoriler yüklenemedi', err)
-        setError('loadFailed')
+        if (!silent) setError('loadFailed')
       })
       .finally(() => {
         // Identity check, same reason as SearchPage's loadMore: `abort()` only
@@ -80,9 +93,11 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
         if (controllerRef.current !== controller) return
         controllerRef.current = null
         inFlight.current = false
-        setLoading(false)
+        if (!controller.signal.aborted && requestSeqRef.current === seq) setLoading(false)
       })
   }, [])
+
+  useRevalidateOnFocus(() => load({ silent: true }), { enabled: !loading && !removing })
 
   useEffect(() => {
     load()
@@ -106,8 +121,10 @@ export default function FavoritesPage({ embedded = false, onCount }: FavoritesPa
     if (!pendingRemoval) return
     setRemoving(true)
     const target = pendingRemoval
+    invalidateReads()
     try {
       await removeFavorite(target.media_id, target.media_type)
+      invalidateReads()
       // The whole payload moves with the row, not just `items`: the header
       // renders `unresolved`, and `counts` is what a genre filter counts.
       setData((prev) => (prev ? removeFavoriteFromList(prev, target) : prev))

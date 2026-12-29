@@ -88,8 +88,12 @@ func TestAccessLevels(t *testing.T) {
 		{"unknown", 401, 401, "authentication_required"},
 		{"", 401, 401, "authentication_required"},
 	} {
-		if rec, _, _ := serve(m.Required, requestAs("GET", tc.token)); rec.Code != tc.required {
-			t.Errorf("%q: Required = %d, want %d", tc.token, rec.Code, tc.required)
+		reqRec, _, _ := serve(m.Required, requestAs("GET", tc.token))
+		if reqRec.Code != tc.required {
+			t.Errorf("%q: Required = %d, want %d", tc.token, reqRec.Code, tc.required)
+		}
+		if reqRec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%q: Required Cache-Control = %q, want no-store", tc.token, reqRec.Header().Get("Cache-Control"))
 		}
 		rec, username, isAdmin := serve(m.AdminRequired, requestAs("GET", tc.token))
 		if rec.Code != tc.admin || !strings.Contains(rec.Body.String(), tc.code) {

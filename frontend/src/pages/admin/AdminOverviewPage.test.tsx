@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AdminOverviewPage from './AdminOverviewPage'
 import { axe } from '../../test/axe'
-import { callsTo, onRoute, replyWith, resetApiMock } from '../../test/apiMock'
+import { callsTo, deferredResponse, onRoute, replyWith, resetApiMock } from '../../test/apiMock'
 
 vi.mock('../../api/client', async () => {
   const { apiMockClient } = await import('../../test/apiMock')
@@ -155,5 +155,34 @@ describe('AdminOverviewPage', () => {
     expect(rows()).toHaveLength(12)
 
     expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('TestAdminOverviewPageDoesNotStickOnSkeletonWhenFocusFiresDuringInitialLoad', async () => {
+    const first = deferredResponse()
+    const second = deferredResponse()
+    let call = 0
+    onRoute('get', OVERVIEW_URL, () => {
+      call += 1
+      return call === 1 ? first.promise : second.promise
+    })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    render(<AdminOverviewPage />)
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
+
+    // Focus/visibility return while the initial request is still in flight.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    first.resolve({ data: overview() })
+    second.resolve({ data: overview() })
+
+    expect(await screen.findByText('41')).toBeInTheDocument()
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull()
   })
 })

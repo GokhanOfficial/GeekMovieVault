@@ -33,6 +33,7 @@ import { readSkipPrefs, writeSkipPrefs, type SkipPrefs } from '../components/med
 import { Button } from '../components/ui/button'
 import { Skeleton } from '../components/ui/skeleton'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useRevalidateOnFocus } from '../hooks/useRevalidateOnFocus'
 import { describeError } from '../lib/apiError'
 import { formatDate, serverText, useT, type Translate } from '../i18n'
 import { parseDateTime } from '../lib/utils'
@@ -228,6 +229,18 @@ export default function SettingsPage() {
     }
   }, [load])
 
+  const invalidateStatusRefresh = useCallback(() => {
+    refreshRef.current?.controller.abort()
+    refreshRef.current = null
+  }, [])
+
+  useRevalidateOnFocus(
+    () => {
+      void refreshStatuses().catch(() => undefined)
+    },
+    { enabled: !loading && busyAction === null },
+  )
+
   useEffect(() => {
     const providerParam = searchParams.get('integration')
     const statusParam = searchParams.get('status')
@@ -315,7 +328,9 @@ export default function SettingsPage() {
       if (provider === 'mdblist' && form.api_key.trim()) payload.api_key = form.api_key.trim()
       if (provider !== 'mdblist' && form.access_token.trim()) payload.access_token = form.access_token.trim()
 
+      invalidateStatusRefresh()
       const updated = await saveIntegration(provider, payload)
+      invalidateStatusRefresh()
       setStatuses((prev) => ({ ...prev, [provider]: mergeStatus(prev[provider], updated) }))
       setForms((prev) => ({ ...prev, [provider]: emptyForm(formEnabledFor(updated)) }))
       setMessages((prev) => ({ ...prev, [provider]: { kind: 'ok', text: (t: Translate) => t('integrations.notice.saved') } }))
@@ -342,7 +357,9 @@ export default function SettingsPage() {
     setBusyAction(`${provider}:toggle`)
     setMessages((prev) => ({ ...prev, [provider]: undefined }))
     try {
+      invalidateStatusRefresh()
       const updated = await saveIntegration(provider, { enabled })
+      invalidateStatusRefresh()
       setStatuses((prev) => ({ ...prev, [provider]: mergeStatus(prev[provider], updated) }))
       updateForm(provider, { enabled: formEnabledFor(updated) })
     } catch (err) {
@@ -412,6 +429,7 @@ export default function SettingsPage() {
     wasConnected: boolean,
     change: 'appSaved' | 'reverted',
   ) => {
+    invalidateStatusRefresh()
     setStatuses((prev) => ({ ...prev, [provider]: mergeStatus(prev[provider], updated) }))
     setForms((prev) => ({ ...prev, [provider]: emptyForm(formEnabledFor(updated)) }))
     setDeviceCodes((prev) => ({ ...prev, [provider]: undefined }))

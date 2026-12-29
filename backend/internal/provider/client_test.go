@@ -1634,3 +1634,89 @@ func slicesContain(haystack []string, needle string) bool {
 	}
 	return false
 }
+
+func TestClearCacheRejectsStaleInFlightStoreAndSplitsSingleflight(t *testing.T) {
+	t.Run("in-flight request started before ClearCache does not repopulate cache", func(t *testing.T) {
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(entered)
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"streams":[{"provider":"provider-stale","url":"https://cdn.example.test/old.m3u8","quality":"1080p","format":"hls"}],"failed":[]}`))
+		}))
+		defer srv.Close()
+
+		client := newTestClient(t, srv)
+		req := StreamRequest{TMDBID: 603, MediaType: "movie"}
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := client.Sources(context.Background(), req)
+			done <- err
+		}()
+
+		<-entered
+		client.ClearCache()
+		close(release)
+
+		if err := <-done; err != nil {
+			t.Fatalf("Sources: %v", err)
+		}
+		if got, ok := client.CachedSources(req); ok {
+			t.Fatalf("stale in-flight request repopulated cache after ClearCache: %+v", got)
+		}
+	})
+
+	t.Run("post-ClearCache caller does not join pre-ClearCache singleflight", func(t *testing.T) {
+		firstEntered := make(chan struct{})
+		releaseFirst := make(chan struct{})
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n := calls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			if n == 1 {
+				close(firstEntered)
+				<-releaseFirst
+				_, _ = w.Write([]byte(`{"streams":[{"provider":"provider-stale","url":"https://cdn.example.test/old.m3u8","quality":"1080p","format":"hls"}],"failed":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"streams":[{"provider":"provider-fresh","url":"https://cdn.example.test/new.m3u8","quality":"1080p","format":"hls"}],"failed":[]}`))
+		}))
+		defer srv.Close()
+
+		client := newTestClient(t, srv)
+		req := StreamRequest{TMDBID: 603, MediaType: "movie"}
+
+		firstDone := make(chan error, 1)
+		go func() {
+			_, err := client.Sources(context.Background(), req)
+			firstDone <- err
+		}()
+
+		<-firstEntered
+		client.ClearCache()
+
+		freshCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		fresh, err := client.Sources(freshCtx, req)
+		if err != nil {
+			close(releaseFirst)
+			t.Fatalf("post-ClearCache Sources blocked or failed (likely joined stale singleflight): %v", err)
+		}
+		if len(fresh.Sources) != 1 || fresh.Sources[0].Provider != "provider-fresh" {
+			close(releaseFirst)
+			t.Fatalf("post-ClearCache Sources = %+v, want provider-fresh", fresh.Sources)
+		}
+
+		close(releaseFirst)
+		if err := <-firstDone; err != nil {
+			t.Fatalf("first Sources: %v", err)
+		}
+
+		cached, ok := client.CachedSources(req)
+		if !ok || len(cached.Sources) != 1 || cached.Sources[0].Provider != "provider-fresh" {
+			t.Fatalf("cached sources = %+v (ok=%v), want provider-fresh intact", cached.Sources, ok)
+		}
+	})
+}

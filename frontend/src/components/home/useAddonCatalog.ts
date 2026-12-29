@@ -22,6 +22,7 @@ export function useAddonCatalog() {
       controller.signal,
     )
       .then((res) => {
+        if (controller.signal.aborted || controllerRef.current !== controller) return
         const incoming = res.data.shelf?.items ?? []
         setItems((prev) => {
           if (!append) return incoming
@@ -33,12 +34,12 @@ export function useAddonCatalog() {
         setHasNext(Boolean(res.data.has_next))
       })
       .catch((err) => {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || controllerRef.current !== controller) return
         console.error('Katalog yüklenemedi', err)
         setError(true)
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
+        if (!controller.signal.aborted && controllerRef.current === controller) setLoading(false)
       })
   }, [])
 

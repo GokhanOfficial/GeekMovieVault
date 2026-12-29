@@ -352,3 +352,47 @@ func TestLivePlay(t *testing.T) {
 		}
 	})
 }
+
+type blockingLiveSources struct {
+	*fakeSources
+	entered chan struct{}
+	release chan struct{}
+	result  provider.StreamsResult
+}
+
+func (b *blockingLiveSources) LiveStreams(_ context.Context, _, _ string) (provider.StreamsResult, error) {
+	close(b.entered)
+	<-b.release
+	return b.result, nil
+}
+
+func TestForgetReadySourcesPreventsInFlightLiveFetchFromRepopulatingCache(t *testing.T) {
+	h, _, _, _ := addonHandler(t)
+	blocker := &blockingLiveSources{
+		fakeSources: newFakeSources(),
+		entered:     make(chan struct{}),
+		release:     make(chan struct{}),
+		result: provider.StreamsResult{
+			Candidates: []provider.Candidate{liveCandidate("https://cdn.example/stale.m3u8", "1080p")},
+		},
+	}
+	h.Providers = blocker
+	card := auth.AddonCardPayload{ID: "tv:channel-1", Provider: "5-live-tv", Live: true}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.liveStreams(context.Background(), card, true)
+		done <- err
+	}()
+
+	<-blocker.entered
+	h.ForgetReadySources()
+	close(blocker.release)
+
+	if err := <-done; err != nil {
+		t.Fatalf("liveStreams: %v", err)
+	}
+	if cached, ok := h.live.Get(liveKey(card.Provider, card.ID)); ok {
+		t.Fatalf("in-flight liveStreams repopulated cache after ForgetReadySources: %+v", cached)
+	}
+}

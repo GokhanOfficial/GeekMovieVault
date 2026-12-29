@@ -15,6 +15,7 @@ import (
 
 	"geekmovievault/internal/config"
 	"geekmovievault/internal/manifests"
+	"geekmovievault/internal/provider"
 )
 
 // newManifestHandler builds a Handler wired to a real migrated database and the
@@ -1177,5 +1178,46 @@ func TestUpdateManifestCatalogs(t *testing.T) {
 		if !c.Enabled {
 			t.Errorf("catalog %s not re-enabled in DB", c.CatalogID)
 		}
+	}
+}
+
+func TestForgetReadySourcesClearsProviderAddonStreamAndLiveCaches(t *testing.T) {
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"streams":[{"provider":"provider-a","url":"https://cdn.example.test/video.m3u8","quality":"1080p","format":"hls"}],"partial":false,"failed":[]}`))
+	}))
+	defer sidecar.Close()
+
+	client := provider.NewClient(&config.Config{},
+		provider.WithBaseURL(sidecar.URL),
+		provider.WithHTTPClient(sidecar.Client()),
+	)
+	req := provider.StreamRequest{TMDBID: 603, MediaType: "movie"}
+	if _, err := client.Sources(context.Background(), req); err != nil {
+		t.Fatalf("Sources: %v", err)
+	}
+	if _, ok := client.CachedSources(req); !ok {
+		t.Fatal("expected provider source cache hit before invalidation")
+	}
+
+	h := newEmptyManifestHandler(t, &config.Config{})
+	h.Providers = client
+	h.streamRuns = map[string]*streamRun{"k": {key: "k"}}
+	h.addonState = map[string]*addonShelvesCache{"tr": {fingerprint: "fp"}}
+	h.live.Put("p\x00ch", provider.StreamsResult{}, time.Now().Add(time.Minute), 16)
+
+	h.ForgetReadySources()
+
+	if _, ok := client.CachedSources(req); ok {
+		t.Error("provider source cache was not cleared by ForgetReadySources")
+	}
+	if len(h.streamRuns) != 0 {
+		t.Errorf("streamRuns len = %d, want 0", len(h.streamRuns))
+	}
+	if h.addonState != nil {
+		t.Error("addonState was not cleared by ForgetReadySources")
+	}
+	if _, ok := h.live.Get("p\x00ch"); ok {
+		t.Error("live cache was not cleared by ForgetReadySources")
 	}
 }

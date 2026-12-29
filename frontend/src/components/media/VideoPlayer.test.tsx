@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import VideoPlayer, { HLS_CONFIG, sanitizeVttText } from './VideoPlayer'
+import CardImage from './CardImage'
+import { isArtworkPaused } from '../../lib/cancelImage'
 import { registerLocale, resetI18n, setLanguage } from '../../i18n'
 import tr from '../../i18n/locales/tr'
 import type { TrackChoice } from '../../api/preferences'
@@ -1154,5 +1156,71 @@ describe('VideoPlayer opening tracks', () => {
     expect(audioTracks.map((entry) => entry.enabled)).toEqual([true, false])
     act(() => void video.dispatchEvent(new Event('loadedmetadata')))
     expect(textTracks.map((entry) => entry.mode)).toEqual(['disabled', 'showing'])
+  })
+
+  it('re-acquires playback and HLS recovery artwork holds after an earlier hold times out', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false)
+    const artwork = render(<CardImage src="https://images.example.com/poster.jpg" alt="" />)
+    const img = artwork.container.querySelector('img')!
+
+    const player = render(<VideoPlayer src="/play" format="hls" title="T" />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const art = mockState.artInstance!
+    const hls = mockState.hlsInstance!
+    expect(art).not.toBeNull()
+    expect(hls).not.toBeNull()
+
+    // Initial 20s startup hold pauses artwork, then expires on timeout.
+    expect(isArtworkPaused()).toBe(true)
+    expect(img).not.toHaveAttribute('src')
+    act(() => {
+      vi.advanceTimersByTime(20_000)
+    })
+    expect(isArtworkPaused()).toBe(false)
+    expect(img).toHaveAttribute('src', 'https://images.example.com/poster.jpg')
+
+    // After the startup hold timed out, buffering (video:waiting) must pause artwork again.
+    act(() => {
+      art.emit('video:waiting')
+    })
+    expect(isArtworkPaused()).toBe(true)
+    expect(img).not.toHaveAttribute('src')
+
+    // Let the buffering hold time out, then verify seeking also pauses artwork again.
+    act(() => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(isArtworkPaused()).toBe(false)
+    act(() => {
+      art.emit('video:seeking')
+    })
+    expect(isArtworkPaused()).toBe(true)
+    act(() => {
+      art.emit('video:playing')
+    })
+    expect(isArtworkPaused()).toBe(false)
+
+    // First HLS fatal network error pauses artwork; let the 10s recovery hold expire.
+    act(() => {
+      hls.emit('hlsError', { fatal: true, type: 'networkError' })
+    })
+    expect(isArtworkPaused()).toBe(true)
+    act(() => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(isArtworkPaused()).toBe(false)
+
+    // Second HLS fatal network error after expiry must pause artwork again.
+    act(() => {
+      hls.emit('hlsError', { fatal: true, type: 'networkError' })
+    })
+    expect(isArtworkPaused()).toBe(true)
+
+    player.unmount()
+    artwork.unmount()
+    vi.useRealTimers()
   })
 })

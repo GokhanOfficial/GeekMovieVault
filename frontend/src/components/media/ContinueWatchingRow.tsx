@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Play, X } from 'lucide-react'
 import { deleteProgress, getContinueWatching, type ProgressItem } from '../../api/tracking'
 import { MEDIA_TYPE_LABEL } from '../../api/media'
+import { useRevalidateOnFocus } from '../../hooks/useRevalidateOnFocus'
 import { tmdbSize } from '../../lib/image'
 import { cn } from '../../lib/utils'
 import Rail, { RailItem, SLOT } from '../home/Rail'
@@ -174,33 +175,67 @@ interface ContinueWatchingRowProps {
 export default function ContinueWatchingRow({ limit = 12, className }: ContinueWatchingRowProps) {
   const t = useT()
   const [items, setItems] = useState<ProgressItem[]>([])
+  const [initialLoaded, setInitialLoaded] = useState(false)
   const [removingKey, setRemovingKey] = useState<string | null>(null)
+  const controllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
+  const pendingMutationsRef = useRef(0)
+
+  const invalidateReads = useCallback(() => {
+    requestSeqRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
+  }, [])
+
+  const refresh = useCallback(
+    (background: boolean) => {
+      if (background && pendingMutationsRef.current > 0) return
+      controllerRef.current?.abort()
+      const controller = new AbortController()
+      controllerRef.current = controller
+      const seq = ++requestSeqRef.current
+      getContinueWatching(limit, controller.signal, { background })
+        .then((list) => {
+          if (controller.signal.aborted || controllerRef.current !== controller || requestSeqRef.current !== seq) {
+            return
+          }
+          setItems(list)
+        })
+        .catch(() => {
+          // Intentionally silent: HomePage must remain usable if tracking fails or user is logged out.
+        })
+        .finally(() => {
+          if (!controller.signal.aborted && controllerRef.current === controller) {
+            setInitialLoaded(true)
+          }
+        })
+    },
+    [limit],
+  )
 
   useEffect(() => {
-    const controller = new AbortController()
-    getContinueWatching(limit, controller.signal)
-      .then((list) => {
-        if (controller.signal.aborted) return
-        setItems(list)
-      })
-      .catch(() => {
-        // Intentionally silent: HomePage must remain usable if tracking fails or user is logged out.
-      })
-    return () => controller.abort()
-  }, [limit])
+    refresh(false)
+    return () => controllerRef.current?.abort()
+  }, [refresh])
+
+  useRevalidateOnFocus(() => refresh(true), { enabled: initialLoaded && removingKey === null })
 
   const handleRemove = useCallback(async (target: ProgressItem) => {
     const key = `${target.media_id}:${target.season}:${target.episode}`
     setRemovingKey(key)
+    pendingMutationsRef.current += 1
+    invalidateReads()
     try {
       await deleteProgress(target.media_id)
+      invalidateReads()
       setItems((prev) => prev.filter((row) => row.media_id !== target.media_id))
     } catch (err) {
       console.error('Devam et öğesi kaldırılamadı', err)
     } finally {
+      pendingMutationsRef.current = Math.max(0, pendingMutationsRef.current - 1)
       setRemovingKey((current) => (current === key ? null : current))
     }
-  }, [])
+  }, [invalidateReads])
 
   if (items.length === 0) return null
 

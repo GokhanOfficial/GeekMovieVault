@@ -100,6 +100,17 @@ func (r *readySources) fail(title titleKey, sourceID string) {
 	r.sources.Put(readyKey{title, sourceID}, readySource{failed: true}, time.Now().Add(listedSourceTTL), maxReadySources)
 }
 
+// ifEpoch runs fn under the ready lock only if clear() has not advanced the
+// generation since epoch was captured.
+func (r *readySources) ifEpoch(epoch uint64, fn func() bool) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if epoch != r.epoch {
+		return false
+	}
+	return fn()
+}
+
 // clear drops every candidate, and those still being fetched.
 func (r *readySources) clear() {
 	r.mu.Lock()
@@ -108,10 +119,18 @@ func (r *readySources) clear() {
 	r.sources.Clear()
 }
 
-// ForgetReadySources makes every play ask the current providers. It runs at a panel edit,
-// and again once the sidecar has the edit: until then it still answers for a provider the
-// operator has disabled.
-func (h *Handler) ForgetReadySources() { h.ready.clear() }
+// ForgetReadySources invalidates cached sources, replayable stream runs, live
+// channel listings and addon shelves so manifest/provider edits take effect on
+// the next request instead of waiting out cache TTLs.
+func (h *Handler) ForgetReadySources() {
+	h.ready.clear()
+	h.clearStreamRuns()
+	h.clearAddonShelves()
+	h.live.Clear()
+	if cache, ok := h.Providers.(interface{ ClearCache() }); ok {
+		cache.ClearCache()
+	}
+}
 
 // started reports whether a request begins a play that has not been counted yet.
 func (r *readySources) started(play playStart) bool {

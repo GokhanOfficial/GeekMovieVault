@@ -160,8 +160,9 @@ type Client struct {
 
 	// cache is the source cache behind Sources and Resolve. See sources.go for why
 	// it exists, what it is keyed by, and why a filtered request bypasses it.
-	cacheMu sync.Mutex
-	cache   map[string]cacheEntry
+	cacheMu  sync.Mutex
+	cacheGen uint64
+	cache    map[string]cacheEntry
 
 	// flight collapses concurrent cache misses for one title onto a single
 	// fan-out. A fan-out costs a dozen third-party requests and seconds to tens of

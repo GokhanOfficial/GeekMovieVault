@@ -136,6 +136,24 @@ func (c *Client) CachedSources(req StreamRequest) (SourcesResult, bool) {
 	return buildSourcesResult(cloneStreamsResult(entry.streams)), true
 }
 
+// CacheGeneration returns the current clear generation so in-flight scans can
+// guard cache stores and singleflight keys against concurrent ClearCache calls.
+func (c *Client) CacheGeneration() uint64 {
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	return c.cacheGen
+}
+
+// ClearCache drops every cached fan-out answer and advances the cache generation
+// so manifest or provider changes take effect on the next source lookup and
+// pre-clear in-flight requests cannot repopulate the cache.
+func (c *Client) ClearCache() {
+	c.cacheMu.Lock()
+	c.cacheGen++
+	clear(c.cache)
+	c.cacheMu.Unlock()
+}
+
 // StoreStreamResult caches a completed stream.
 //
 // The truncated rule is the same one fanOutOnce applies, and it is the reason this
@@ -149,6 +167,15 @@ func (c *Client) StoreStreamResult(req StreamRequest, streams StreamsResult) boo
 	}
 	c.store(req, cloneStreamsResult(streams))
 	return true
+}
+
+// StoreStreamResultForGeneration atomically caches a completed stream only if
+// ClearCache has not run since gen was captured.
+func (c *Client) StoreStreamResultForGeneration(gen uint64, req StreamRequest, streams StreamsResult) bool {
+	if streams.truncated {
+		return false
+	}
+	return c.storeIfGen(gen, req, cloneStreamsResult(streams))
 }
 
 // Sources resolves a title or episode and returns the client-facing view.
@@ -415,7 +442,8 @@ func (c *Client) targetedStreams(ctx context.Context, req StreamRequest, target 
 	req.Order = nil
 	req.Exclude = nil
 	req.Cap = 0
-	key := "target|" + cacheKey(req) + "|" + req.IMDbID + "|" + target
+	gen := c.CacheGeneration()
+	key := "target|" + strconv.FormatUint(gen, 10) + "|" + cacheKey(req) + "|" + req.IMDbID + "|" + target
 	ch := c.flight.DoChan(key, func() (any, error) {
 		targeted, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
@@ -592,7 +620,8 @@ func (c *Client) fanOutOnce(ctx context.Context, req StreamRequest, useCache boo
 		return c.Streams(ctx, req)
 	}
 
-	key := cacheKey(req)
+	gen := c.CacheGeneration()
+	key := strconv.FormatUint(gen, 10) + "|" + cacheKey(req)
 	// There is no forceRefresh flag here, and the plan asked for one. It is not
 	// needed, and the reason is worth writing down because it looks like it is.
 	//
@@ -641,10 +670,10 @@ func (c *Client) fanOutOnce(ctx context.Context, req StreamRequest, useCache boo
 		if err != nil {
 			return StreamsResult{}, err
 		}
-		// Stored unconditionally; store() picks the TTL from the result. A cut-off
-		// answer is kept for truncatedTTL rather than refused — see that constant
-		// and the note on store.
-		c.store(req, streams)
+		// Stored only if ClearCache has not advanced cacheGen since this flight
+		// started; storeIfGen picks the TTL from the result. A cut-off answer is
+		// kept for truncatedTTL rather than refused — see that constant and store.
+		c.storeIfGen(gen, req, streams)
 		return streams, nil
 	})
 
@@ -728,6 +757,22 @@ func (c *Client) lookup(req StreamRequest, maxAge time.Duration) (cacheEntry, bo
 // caller of store would inherit whichever rule it happened to be given. A short
 // TTL is a better answer than a refusal anyway: see truncatedTTL.
 func (c *Client) store(req StreamRequest, streams StreamsResult) {
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	c.storeLocked(req, streams)
+}
+
+func (c *Client) storeIfGen(gen uint64, req StreamRequest, streams StreamsResult) bool {
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	if c.cacheGen != gen {
+		return false
+	}
+	c.storeLocked(req, streams)
+	return true
+}
+
+func (c *Client) storeLocked(req StreamRequest, streams StreamsResult) {
 	key := cacheKey(req)
 	ttl := sourcesTTL
 	if streams.truncated {
@@ -736,8 +781,6 @@ func (c *Client) store(req StreamRequest, streams StreamsResult) {
 	now := c.now()
 	entry := cacheEntry{streams: streams, createdAt: now, expiresAt: now.Add(ttl)}
 
-	c.cacheMu.Lock()
-	defer c.cacheMu.Unlock()
 	if _, exists := c.cache[key]; !exists && len(c.cache) >= cacheMaxEntries {
 		c.evictLocked()
 	}

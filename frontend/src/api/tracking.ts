@@ -237,13 +237,21 @@ export interface DevicePollResponse {
 
 // --- Progress & Continue Watching ---
 
-export async function getContinueWatching(limit = 20, signal?: AbortSignal): Promise<ProgressItem[]> {
-  const res = await api.get<{ items?: ProgressItem[] }>('/user/continue-watching', { params: { limit }, signal })
+export async function getContinueWatching(
+  limit = 20,
+  signal?: AbortSignal,
+  options?: { background?: boolean },
+): Promise<ProgressItem[]> {
+  const res = await api.get<{ items?: ProgressItem[] }>('/user/continue-watching', {
+    params: { limit },
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
   return Array.isArray(res.data?.items) ? res.data.items : []
 }
 
 export async function upsertProgress(input: UpsertProgressInput): Promise<ProgressItem | null> {
-  const res = await api.put<{ item?: ProgressItem }>('/user/progress', input)
+  const res = await api.put<{ item?: ProgressItem }>('/user/progress', input, { skipArtworkPause: true })
   return res.data?.item ?? null
 }
 
@@ -251,8 +259,15 @@ export async function deleteProgress(mediaId: string, params?: { season?: number
   return api.delete(`/user/progress/${encodeURIComponent(mediaId)}`, { params })
 }
 
-export async function getMediaTrackingStatus(mediaId: string, signal?: AbortSignal): Promise<MediaTrackingStatus> {
-  const res = await api.get<MediaTrackingStatus>(`/user/media/${encodeURIComponent(mediaId)}/status`, { signal })
+export async function getMediaTrackingStatus(
+  mediaId: string,
+  signal?: AbortSignal,
+  options?: { background?: boolean },
+): Promise<MediaTrackingStatus> {
+  const res = await api.get<MediaTrackingStatus>(`/user/media/${encodeURIComponent(mediaId)}/status`, {
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
   return {
     media_id: res.data?.media_id ?? mediaId,
     in_watchlist: Boolean(res.data?.in_watchlist),
@@ -278,16 +293,26 @@ export async function markWatched(mediaId: string, input: WatchedRequest): Promi
 
 // --- Lists (Watchlist, Watched, Collections) ---
 
-export async function getUserLists(signal?: AbortSignal): Promise<UserList[]> {
-  const res = await api.get<{ lists?: UserList[] }>('/user/lists', { signal })
+export async function getUserLists(
+  signal?: AbortSignal,
+  options?: { background?: boolean },
+): Promise<UserList[]> {
+  const res = await api.get<{ lists?: UserList[] }>('/user/lists', {
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
   return Array.isArray(res.data?.lists) ? res.data.lists : []
 }
 
 export async function getUserListItems(
   listRef: number | 'watchlist' | 'watched',
   signal?: AbortSignal,
+  options?: { background?: boolean },
 ): Promise<{ list: UserList | null; items: UserListItem[] }> {
-  const res = await api.get<{ list?: UserList; items?: UserListItem[] }>(`/user/lists/${listRef}/items`, { signal })
+  const res = await api.get<{ list?: UserList; items?: UserListItem[] }>(`/user/lists/${listRef}/items`, {
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
   return {
     list: res.data?.list ?? null,
     items: Array.isArray(res.data?.items) ? res.data.items : [],
@@ -374,7 +399,7 @@ export async function startIntegrationSync(provider: IntegrationProvider): Promi
 /** Tells the server the viewer is on the site. Always `204`; never throws. */
 export function touchIntegrations(): void {
   try {
-    void api.post('/user/integrations/touch').catch(() => undefined)
+    void api.post('/user/integrations/touch', undefined, { skipArtworkPause: true }).catch(() => undefined)
   } catch {
     // Nothing waits on this.
   }

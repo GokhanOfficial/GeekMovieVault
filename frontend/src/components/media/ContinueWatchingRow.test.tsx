@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithRouter } from '../../test/render'
 import { axe } from '../../test/axe'
@@ -86,5 +86,70 @@ describe('ContinueWatchingRow lifecycle', () => {
     const { container } = renderWithRouter(<ContinueWatchingRow />)
     await waitFor(() => expect(callsTo('/user/continue-watching')).toHaveLength(1))
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('refreshes silently when returning to a hidden tab', async () => {
+    const added = makeProgressItem({ media_id: 'tmdb:movie:777', media_type: 'movie', season: 0, episode: 0, title: 'Arrived Later' })
+    let step = 0
+    onRoute('get', '/user/continue-watching', () => {
+      step += 1
+      return { data: { items: step === 1 ? [base] : [added, base] } }
+    })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderWithRouter(<ContinueWatchingRow />)
+    expect(await screen.findByText('Breaking Bad')).toBeInTheDocument()
+    expect(screen.queryByText('Arrived Later')).toBeNull()
+
+    // Simulate switching away and coming back 2 seconds later.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(await screen.findByText('Arrived Later')).toBeInTheDocument()
+    expect(callsTo('/user/continue-watching')).toHaveLength(2)
+  })
+
+  it('does not let a delayed focus refresh resurrect a deleted item', async () => {
+    const second = makeProgressItem({ media_id: 'tmdb:movie:603', media_type: 'movie', season: 0, episode: 0, title: 'The Matrix' })
+    const focusRefresh = deferredResponse()
+    let getCount = 0
+    onRoute('get', '/user/continue-watching', () => {
+      getCount += 1
+      if (getCount === 1) return { data: { items: [base, second] } }
+      return focusRefresh.promise
+    })
+    replyWith('delete', `/user/progress/${encodeURIComponent(base.media_id)}`, { ok: true })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    renderWithRouter(<ContinueWatchingRow />)
+    expect(await screen.findByText('Breaking Bad')).toBeInTheDocument()
+    expect(screen.getByText('The Matrix')).toBeInTheDocument()
+
+    // Trigger a silent focus refresh that stays in flight while the user deletes Breaking Bad.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(callsTo('/user/continue-watching')).toHaveLength(2))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Breaking Bad — devam et listesinden çıkar' }))
+    await waitFor(() => expect(screen.queryByText('Breaking Bad')).toBeNull())
+
+    // The stale pre-delete focus response arrives late: Breaking Bad must stay gone.
+    await act(async () => {
+      focusRefresh.resolve({ data: { items: [base, second] } })
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('Breaking Bad')).toBeNull()
+    expect(screen.getByText('The Matrix')).toBeInTheDocument()
   })
 })

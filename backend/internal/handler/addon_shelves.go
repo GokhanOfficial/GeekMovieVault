@@ -168,6 +168,14 @@ func (h *Handler) addonShelves(ctx context.Context) *addonShelvesCache {
 	return h.addonState[lang]
 }
 
+// clearAddonShelves drops every cached addon shelf and failure pause across all
+// languages so operator manifest or catalog changes appear on the next request.
+func (h *Handler) clearAddonShelves() {
+	h.addonMu.Lock()
+	h.addonState = nil
+	h.addonMu.Unlock()
+}
+
 // CatalogFetcher is the one method the shelf builder needs from the catalogue
 // client.
 //

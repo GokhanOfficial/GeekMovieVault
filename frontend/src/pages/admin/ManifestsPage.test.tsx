@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ManifestsPage from './ManifestsPage'
 import type { Manifest } from '../../api/admin'
 import { axe } from '../../test/axe'
-import { callsTo, onRoute, replyWith, resetApiMock } from '../../test/apiMock'
+import { callsTo, deferredResponse, onRoute, replyWith, resetApiMock } from '../../test/apiMock'
 
 vi.mock('../../api/client', async () => {
   const { apiMockClient } = await import('../../test/apiMock')
@@ -765,5 +765,81 @@ describe('ManifestsPage provider list', () => {
     await expand('Addon One')
 
     expect(await axe(container)).toHaveNoViolations()
+  })
+
+  it('TestManifestsPageFollowsUpAfterAsyncCreateSoLoadedProvidersAppear', async () => {
+    const initial = manifest({ id: '9', label: 'New Addon', last_checked_at: null, providers: [] })
+    const synced = manifest({
+      id: '9',
+      label: 'New Addon',
+      last_checked_at: '2026-12-26 12:00:00',
+      providers: [
+        {
+          id: 'p1',
+          name: 'Loaded Provider',
+          filename: 'p1.js',
+          categories: ['movie'],
+          formats: ['hls'],
+          loaded: true,
+          load_error: '',
+          sha256: 'abc',
+          size_bytes: 128,
+        },
+      ],
+    })
+    listAnswers([], [initial], [synced])
+    replyWith('post', MANIFESTS_URL, initial)
+
+    render(<ManifestsPage />)
+    const urlInput = await screen.findByLabelText('Manifest adresi')
+    await userEvent.type(urlInput, 'https://addon.example/manifest.json')
+    await userEvent.click(screen.getByRole('button', { name: 'Ekle' }))
+
+    await screen.findByRole('heading', { name: 'New Addon' })
+    expect(screen.getByText('henüz kontrol edilmedi')).toBeInTheDocument()
+
+    // Background follow-up refresh picks up the sidecar-loaded provider without a manual reload.
+    expect(await screen.findByText('1 sağlayıcı', undefined, { timeout: 5_000 })).toBeInTheDocument()
+  })
+
+  it('TestManifestsPageDelayedFocusRefreshDoesNotResurrectDeletedManifest', async () => {
+    const first = manifest({ id: '1', label: 'Addon One' })
+    const second = manifest({ id: '2', label: 'Addon Two' })
+    const staleRefresh = deferredResponse()
+    let step = 0
+    onRoute('get', MANIFESTS_URL, () => {
+      step += 1
+      if (step === 1) return { data: [first, second] }
+      if (step === 2) return staleRefresh.promise
+      return { data: [second] }
+    })
+    replyWith('delete', `${MANIFESTS_URL}/1`, { ok: true })
+
+    let now = 10_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+
+    render(<ManifestsPage />)
+    await expand('Addon One')
+
+    // Start a silent focus refresh while the operator deletes Addon One.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    now += 2_000
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(callsTo(MANIFESTS_URL)).toHaveLength(2))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sil' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Kalıcı olarak sil' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Addon One' })).toBeNull())
+
+    // The earlier focus refresh lands after the delete completed; Addon One must stay gone.
+    await act(async () => {
+      staleRefresh.resolve({ data: [first, second] })
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByRole('heading', { name: 'Addon One' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Addon Two' })).toBeInTheDocument()
   })
 })

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listAccounts, setAccountApproval, type Account } from '../../api/admin'
 import { useAuth } from '../../auth/AuthContext'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { useRevalidateOnFocus } from '../../hooks/useRevalidateOnFocus'
 import { describeError } from '../../lib/apiError'
 import { useT } from '../../i18n'
 
@@ -22,20 +23,52 @@ export default function AccountsPage() {
       ? t('admin.users.loadFailed')
       : describeError(error.cause, t('admin.users.updateFailed')))
 
-  useEffect(() => {
-    const controller = new AbortController()
-    listAccounts(controller.signal)
-      .then(({ data }) => { if (!controller.signal.aborted) setAccounts(data) })
-      .catch(() => { if (!controller.signal.aborted) setError({ key: 'loadFailed' }) })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
+  const controllerRef = useRef<AbortController | null>(null)
+  const requestSeqRef = useRef(0)
+
+  const invalidateReads = useCallback(() => {
+    requestSeqRef.current += 1
+    controllerRef.current?.abort()
+    controllerRef.current = null
   }, [])
+
+  const load = useCallback((silent: boolean) => {
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
+    const seq = ++requestSeqRef.current
+    listAccounts(controller.signal, silent ? { background: true } : undefined)
+      .then(({ data }) => {
+        if (!controller.signal.aborted && controllerRef.current === controller && requestSeqRef.current === seq) {
+          setAccounts(data)
+        }
+      })
+      .catch(() => {
+        if (!silent && !controller.signal.aborted && controllerRef.current === controller && requestSeqRef.current === seq) {
+          setError({ key: 'loadFailed' })
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && controllerRef.current === controller && requestSeqRef.current === seq) {
+          setLoading(false)
+        }
+      })
+  }, [])
+
+  useEffect(() => {
+    load(false)
+    return () => controllerRef.current?.abort()
+  }, [load])
+
+  useRevalidateOnFocus(() => load(true), { enabled: !loading && updating === null })
 
   async function changeApproval(id: number, approved: boolean) {
     setUpdating(id)
     setError(null)
+    invalidateReads()
     try {
       await setAccountApproval(id, approved)
+      invalidateReads()
       setAccounts((current) => current.map((account) => account.id === id ? { ...account, approved } : account))
     } catch (err) {
       setError({ key: 'updateFailed', cause: err })

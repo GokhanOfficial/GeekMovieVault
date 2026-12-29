@@ -48,8 +48,16 @@ export interface FavoriteUpsertOut {
   media_type: MediaType
 }
 
-export const listFavorites = (params: { sort?: FavoriteSort; type?: MediaType | ''; limit?: number } = {}, signal?: AbortSignal) =>
-  api.get<FavoritesOut>('/favorites', { params, signal })
+export const listFavorites = (
+  params: { sort?: FavoriteSort; type?: MediaType | ''; limit?: number } = {},
+  signal?: AbortSignal,
+  options?: { background?: boolean },
+) =>
+  api.get<FavoritesOut>('/favorites', {
+    params,
+    signal,
+    ...(options?.background ? { skipArtworkPause: true } : undefined),
+  })
 
 export const putFavorite = (mediaId: string, mediaType: MediaType) =>
   api.put<FavoriteUpsertOut>(`/favorites/${mediaId}/${mediaType}`)
