@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"geekmovievault/internal/catalog"
 	"geekmovievault/internal/httputil"
 	"geekmovievault/internal/middleware"
 	"geekmovievault/internal/ttlcache"
@@ -84,12 +85,13 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only the viewer and URL survive the preparing request. Its body, cookies,
+	// Only the viewer, language and URL survive the preparing request. Its body, cookies,
 	// pooled router state, and cancellation must not follow the ticket.
 	base := h.SyncBase
 	if base == nil {
 		base = context.Background()
 	}
+	base = catalog.WithLanguage(base, downloadLanguage(r))
 	ctx, cancel := context.WithCancel(context.WithValue(base, middleware.UserContextKey, user))
 	u := *r.URL
 	req := &http.Request{Method: http.MethodGet, URL: &u, Header: make(http.Header)}

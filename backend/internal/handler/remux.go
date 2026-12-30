@@ -157,7 +157,7 @@ func (h *Handler) downloadStream(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	logID := h.createOrFetchDownloadLog(user.ID, mediaID.String(), string(mediaID.Type))
-	baseName := filenameFor(mediaID, candidate.URL)
+	baseName := h.downloadStem(r, target)
 	h.recordPlayStart(user.ID, target, true)
 
 	// Direct MP4/MKV sources stream straight through without spawning ffmpeg.
@@ -193,7 +193,7 @@ func (h *Handler) downloadStream(w http.ResponseWriter, r *http.Request) error {
 	if sub != nil {
 		sub.URL = bridge.SubtitleURL
 	}
-	downloadName := replaceOrAppendExt(baseName, "."+format)
+	downloadName := baseName + "." + format
 	contentType := "video/x-matroska"
 	if format == "mp4" {
 		contentType = "video/mp4"
@@ -449,18 +449,6 @@ func withDefaultAccept(headers map[string]string) map[string]string {
 		out["Accept"] = "*/*"
 	}
 	return out
-}
-
-func replaceOrAppendExt(filename, ext string) string {
-	curExt := path.Ext(filename)
-	if mediaExtensions[strings.ToLower(curExt)] {
-		filename = strings.TrimSuffix(filename, curExt)
-	}
-	filename = strings.TrimSpace(filename)
-	if filename == "" {
-		filename = "video"
-	}
-	return filename + ext
 }
 
 // lazyRemuxWriter defers sending HTTP 200 and download headers until ffmpeg

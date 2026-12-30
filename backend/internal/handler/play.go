@@ -87,7 +87,12 @@ func (h *Handler) Play(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	download := r.URL.Query().Get("download") == "1"
-	filename := filenameFor(mediaID, candidate.URL)
+	var filename string
+	if download {
+		filename = h.downloadStem(r, target)
+	} else {
+		filename = filenameFor(mediaID, candidate.URL)
+	}
 
 	// One download log row per (user, media, type) inside 12 h, as before, kept for
 	// HLS too: the log is what the admin panel counts, and "watched" is the same
@@ -606,12 +611,7 @@ func isPlaylistURL(rawURL string) bool {
 	return strings.HasSuffix(strings.ToLower(path.Ext(u.Path)), ".m3u8")
 }
 
-// filenameFor picks the download name for a play request.
-//
-// The media id is the only identity this handler has — the detail payload lives on
-// the detail route — and it is a better name than a CDN hash. It goes through the
-// sanitiser because the id's separator is a colon, which is not a legal filename
-// character on Windows.
+// filenameFor preserves the upstream name for inline playback only.
 func filenameFor(id catalog.ID, rawURL string) string {
 	if name := extractOriginalFilename(rawURL); name != "" {
 		return name

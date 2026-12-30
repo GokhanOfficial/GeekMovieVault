@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"geekmovievault/internal/proxy"
 )
 
 // createOrFetchDownloadLog creates or reuses a download log entry (within 12h window).
@@ -53,15 +55,6 @@ var readablePattern = regexp.MustCompile(`[a-zA-Z]{3,}`)
 // ("a3f9c2d1e4", "deadbeef99"). A separator or a space makes a stem a name and
 // exempts it, so "Alien-3" and "Movie" are kept while "deadbeef99" is not.
 var machineStemPattern = regexp.MustCompile(`^[A-Za-z0-9]*[0-9][A-Za-z0-9]*$`)
-
-// mediaExtensions are the file extensions an upstream video link may carry. A
-// name without one of them is not a video file we recognise, so it is not
-// trusted as the user's filename.
-var mediaExtensions = map[string]bool{
-	".mkv": true, ".mp4": true, ".m4v": true, ".avi": true, ".mov": true,
-	".webm": true, ".ts": true, ".m3u8": true, ".mpd": true, ".flv": true,
-	".ogv": true, ".mpg": true, ".mpeg": true, ".wmv": true,
-}
 
 // maxFilenameBytes caps the sanitized title. Windows' legacy MAX_PATH and many
 // filesystems/extraction tools die well below the 255-byte per-component limit,
@@ -173,8 +166,7 @@ func extractOriginalFilename(rawURL string) string {
 		return ""
 	}
 
-	ext := strings.ToLower(path.Ext(filename))
-	if !mediaExtensions[ext] {
+	if proxy.MediaExtension(filename) == "" {
 		return ""
 	}
 	// The extension is stripped with the *original* case so the stem is exactly

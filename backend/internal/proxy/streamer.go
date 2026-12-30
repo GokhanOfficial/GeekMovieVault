@@ -27,7 +27,7 @@ import (
 // StreamOptions configures a single proxy stream operation.
 type StreamOptions struct {
 	Download    bool   // true = Content-Disposition: attachment
-	Filename    string // filename for downloads
+	Filename    string // inline filename, or the extensionless title for downloads
 	ContentType string // fallback content type
 	LogID       int    // download_logs.id for byte tracking (0 = skip)
 
@@ -390,7 +390,9 @@ func (s *Streamer) ProxyStream(w http.ResponseWriter, r *http.Request, upstreamU
 
 	if opts.Download {
 		h.Set("Content-Type", "application/octet-stream")
-		h.Set("Content-Disposition", contentDisposition("attachment", opts.Filename))
+		ext := directDownloadExtension(resp, upstreamURL)
+		filename := strings.TrimSuffix(opts.Filename, ext) + ext
+		h.Set("Content-Disposition", contentDisposition("attachment", filename))
 	} else {
 		h.Set("Content-Disposition", contentDisposition("inline", opts.Filename))
 		// Playback: relay the upstream's type only when it is one of the media
