@@ -54,6 +54,7 @@ export default {
   cross_origin_rejected: 'Request rejected because it came from another site.',
 
   // Downloads, episodes, favorites and genres.
+  download_subtitle_failed: 'Couldn’t add the selected external subtitles to the file.',
   download_start_failed: 'Couldn’t start the download. Try another source or format.',
   episode_pair_required: 'Select both a season and an episode.',
   episode_unavailable: 'Episode not found or hasn’t aired yet.',

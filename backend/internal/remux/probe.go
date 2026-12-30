@@ -18,7 +18,7 @@ func ProbeWithBinary(ctx context.Context, binaryPath, inputURL string, headers m
 		binaryPath = "ffprobe"
 	}
 
-	res, err := runFFprobe(ctx, binaryPath, inputURL, headers, false)
+	res, err := runFFprobe(ctx, binaryPath, inputURL, httpInputArgs(headers))
 	if err == nil && (res.HasVideo || len(res.AudioTracks) > 0) {
 		return res, nil
 	}
@@ -28,7 +28,7 @@ func ProbeWithBinary(ctx context.Context, binaryPath, inputURL string, headers m
 
 	// Retry explicitly as HLS with -allowed_extensions ALL for playlists
 	// whose segments carry non-standard extensions (.gif, .jpg, .html, etc.).
-	hlsRes, hlsErr := runFFprobe(ctx, binaryPath, inputURL, headers, true)
+	hlsRes, hlsErr := runFFprobe(ctx, binaryPath, inputURL, append([]string{"-f", "hls", "-allowed_extensions", "ALL"}, httpInputArgs(headers)...))
 	if hlsErr == nil && (hlsRes.HasVideo || len(hlsRes.AudioTracks) > 0) {
 		return hlsRes, nil
 	}
@@ -38,7 +38,7 @@ func ProbeWithBinary(ctx context.Context, binaryPath, inputURL string, headers m
 	return res, nil
 }
 
-func runFFprobe(ctx context.Context, binaryPath, inputURL string, headers map[string]string, forceHLS bool) (ProbeResult, error) {
+func runFFprobe(ctx context.Context, binaryPath, inputURL string, inputArgs []string) (ProbeResult, error) {
 	args := []string{
 		"-v", "quiet",
 		"-probesize", "5M", "-analyzeduration", "3M",
@@ -47,10 +47,7 @@ func runFFprobe(ctx context.Context, binaryPath, inputURL string, headers map[st
 		"-show_programs",
 		"-show_format",
 	}
-	if forceHLS {
-		args = append(args, "-f", "hls", "-allowed_extensions", "ALL")
-	}
-	args = append(args, httpInputArgs(headers)...)
+	args = append(args, inputArgs...)
 	args = append(args, "-i", inputURL)
 
 	cmd := newProcessGroupCmd(ctx, binaryPath, args...)
@@ -197,6 +194,10 @@ func ParseProbeJSON(raw []byte) (ProbeResult, error) {
 			codec := strings.ToLower(strings.TrimSpace(st.CodecName))
 			lang := normalizeLang(tagFold(st.Tags, "language"))
 			title := strings.TrimSpace(tagFold(st.Tags, "title"))
+			if res.IsHLS && title == "" {
+				// The HLS demuxer reports the rendition NAME as a comment.
+				title = strings.TrimSpace(tagFold(st.Tags, "comment"))
+			}
 			res.SubtitleTracks = append(res.SubtitleTracks, SubtitleTrack{
 				StreamIndex:   st.Index,
 				SubtitleIndex: subOrd,

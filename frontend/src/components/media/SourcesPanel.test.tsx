@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SourcesPanel from './SourcesPanel'
 import type { SourceStreamState } from '../../hooks/useSourceStream'
@@ -233,6 +233,56 @@ async function openRowActions() {
 
 describe('SourcesPanel row actions', () => {
   const SOURCE = makeSource({ id: 'provider-a:1080p:5b5d37e41cb3132d' })
+
+  it('cancels the pending download on episode change and ignores a late ticket', async () => {
+    let respond!: (response: Response) => void
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise((resolve) => { respond = resolve }))
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    try {
+      const { rerender, props } = renderPanel(
+        { sources: [SOURCE] },
+        { target: { mediaId: 'tmdb:serie:12', type: 'serie', season: 1, episode: 2 } },
+      )
+      await openRowActions()
+      await userEvent.dblClick(screen.getByRole('link', { name: /MP4 olarak indir/ }))
+      expect(fetchMock).toHaveBeenCalledOnce()
+      const [input, init] = fetchMock.mock.calls[0]
+      const url = new URL(String(input), location.origin)
+      expect(url.pathname).toBe('/api/stream/download')
+      expect(url.searchParams.get('format')).toBe('mp4')
+      expect(url.searchParams.get('prepare')).toBe('1')
+      expect(url.searchParams.has('subtitle')).toBe(false)
+      expect(screen.getByRole('status')).toHaveTextContent(/hazırlanıyor/)
+      rerender(<SourcesPanel {...props} target={{ ...props.target, episode: 3 }} />)
+      expect(init?.signal?.aborted).toBe(true)
+      await act(async () => respond(Response.json({ ticket: 'late' })))
+      expect(save).not.toHaveBeenCalled()
+      expect(screen.queryByRole('status')).toBeNull()
+    } finally {
+      fetchMock.mockRestore()
+      save.mockRestore()
+    }
+  })
+
+  it.each([
+    () => Response.json({ code: 'download_start_failed' }, { status: 502 }),
+    () => Response.json({ ticket: '' }),
+    () => new Response('error', { status: 502 }),
+    () => new Response('media', { headers: { 'Content-Type': 'video/mp4' } }),
+  ])('shows failed or invalid preparation responses instead of saving them (%#)', async (response) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response())
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    try {
+      renderPanel({ sources: [SOURCE] })
+      await openRowActions()
+      await userEvent.click(screen.getByRole('link', { name: /MP4 olarak indir/ }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/İndirme başlatılamadı/)
+      expect(save).not.toHaveBeenCalled()
+    } finally {
+      fetchMock.mockRestore()
+      save.mockRestore()
+    }
+  })
 
   it('TestSourcesPanelDownloadLinkUsesRemuxDownloadEndpointForMkvAndMp4', async () => {
     renderPanel({ sources: [SOURCE] })

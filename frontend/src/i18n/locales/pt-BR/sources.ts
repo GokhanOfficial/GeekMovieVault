@@ -9,6 +9,11 @@ export default {
   partial: 'Alguns provedores não responderam a tempo. Tente novamente para encontrar mais fontes.',
   partialNamed:
     'Alguns provedores não responderam a tempo ({providers}). Tente novamente para encontrar mais fontes.',
+  download: {
+    preparing: 'Preparando o download…',
+    includesSubtitle: 'O arquivo incluirá as legendas externas selecionadas. Você poderá ativá-las ou desativá-las.',
+    without: 'Baixar sem legendas',
+  },
   stream: {
     failed: 'Não foi possível buscar as fontes. Tente novamente.',
     failedLater: 'Não foi possível buscar as fontes. Tente novamente em alguns minutos.',

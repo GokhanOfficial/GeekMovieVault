@@ -4,7 +4,8 @@ import { Button } from '../ui/button'
 import { cn } from '../../lib/utils'
 import { emptySourcesMessage, partialSourcesMessage, sourceLabel } from '../../lib/sourceCopy'
 import { parseSourceQuality } from '../../lib/sourceQuality'
-import { directUrl, downloadUrl } from '../../lib/stream'
+import { directUrl, type DownloadSubtitle } from '../../lib/stream'
+import { useDownload } from '../../hooks/useDownload'
 import { languageHeader } from '../../api/languageHeader'
 import { bodyText } from '../../i18n/errors'
 import { formatNumber } from '../../i18n/format'
@@ -38,6 +39,7 @@ export interface SourcesPanelProps {
   onRetry: () => void
   /** True while the previous selection is still playing here, to mark its row. */
   activeSourceId?: string | null
+  downloadSubtitle?: DownloadSubtitle
   /**
    * Whether a session exists. Idle means two different things to two viewers —
    * "sign in" and "choose an episode" — and the panel cannot tell them apart
@@ -71,6 +73,7 @@ export default function SourcesPanel({
   onSelect,
   onRetry,
   activeSourceId,
+  downloadSubtitle,
   signedIn,
   target,
   onCollapse,
@@ -206,6 +209,7 @@ export default function SourcesPanel({
                 <SourceRow
                   source={source}
                   target={target}
+                  downloadSubtitle={downloadSubtitle}
                   active={activeSourceId != null && activeSourceId === source.id}
                   onSelect={() => onSelect(source)}
                 />
@@ -431,11 +435,13 @@ function SourceBadges({ info, extras = [] }: { info?: SourceInfo; extras?: strin
 function SourceRow({
   source,
   target,
+  downloadSubtitle,
   active,
   onSelect,
 }: {
   source: StreamSource
   target: SourcesTarget
+  downloadSubtitle?: DownloadSubtitle
   active: boolean
   onSelect: () => void
 }) {
@@ -454,6 +460,7 @@ function SourceRow({
     season: target.season,
     episode: target.episode,
   }
+  const download = useDownload(playTarget, downloadSubtitle)
 
   const copyDirect = async () => {
     try {
@@ -544,15 +551,14 @@ function SourceRow({
       {moreOpen && (
         <div id={moreId} className="flex flex-wrap items-center gap-x-1 pb-2 pl-[3.75rem] pr-2">
           <a
-            href={downloadUrl(playTarget, 'mkv')}
-            download
+            {...download.linkProps('mkv')}
             className={quiet}
             aria-label={t('sources.row.downloadMkv', { source: label })}
             title={t('sources.row.downloadMkvTitle')}
           >
             <Download className="h-4 w-4" aria-hidden="true" /> MKV
           </a>
-          <a href={downloadUrl(playTarget, 'mp4')} download className={quiet} aria-label={t('sources.row.downloadMp4', { source: label })}>
+          <a {...download.linkProps('mp4')} className={quiet} aria-label={t('sources.row.downloadMp4', { source: label })}>
             <Download className="h-4 w-4" aria-hidden="true" /> MP4
           </a>
           <button
@@ -563,6 +569,7 @@ function SourceRow({
           >
             <Copy className="h-4 w-4" aria-hidden="true" /> {t('sources.row.copy')}
           </button>
+          {download.feedback && <div className="w-full px-3 pb-1">{download.feedback}</div>}
           {copied.state !== 'idle' && (
             <span role="status" className="w-full px-3 pb-1 text-sm text-muted-foreground">
               {copied.state === 'error'

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import MediaDetailPage from './MediaDetailPage'
@@ -17,6 +17,7 @@ vi.mock('../api/client', async () => {
 const playerMocks = vi.hoisted(() => ({
   hlsLoadSource: vi.fn(),
   artUrls: [] as string[],
+  openTracks: null as (() => void) | null,
 }))
 
 vi.mock('hls.js', () => {
@@ -64,6 +65,11 @@ vi.mock('artplayer', () => {
     subtitleOffset = 0
     notice = { show: '' }
     subtitle = { show: false, switch: vi.fn().mockResolvedValue('') }
+    controls = {
+      add(item: { name: string; click: () => void }) {
+        if (item.name === 'tracks') playerMocks.openTracks = item.click
+      },
+    }
     setting = { find: vi.fn(), add: vi.fn(), update: vi.fn(), remove: vi.fn() }
     on = vi.fn(() => this)
     once = vi.fn(() => this)
@@ -185,6 +191,7 @@ beforeEach(() => {
   resetApiMock()
   playerMocks.hlsLoadSource.mockReset()
   playerMocks.artUrls = []
+  playerMocks.openTracks = null
   Object.defineProperty(window, 'MediaSource', {
     value: class {
       static isTypeSupported() {
@@ -964,6 +971,87 @@ describe('MediaDetailPage accessibility of the theatre', () => {
 })
 
 describe('MediaDetailPage theater UX, collapsible sources & library tracking', () => {
+  async function playWithExternalSubtitle() {
+    const stream = installNdjsonStream('/api/media/media/tmdb:serie:8/sources/stream')
+    stream.install()
+    replyWith('get', SERIES_URL, seriesDetail({
+      seasons: [makeSeason({
+        season_number: 1,
+        episodes: [
+          makeEpisode({ episode_number: 1, name: 'Başlangıç' }),
+          makeEpisode({ episode_number: 2, name: 'Devam' }),
+        ],
+      })],
+    }))
+    replyWith('get', `${SERIES_URL}/subtitles`, {
+      subtitles: [{
+        id: 's1', lang: 'tur', srclang: 'tr', label: 'Türkçe · Version A', source: 'addon-1',
+        url: '/api/stream/subtitle?id=s1&k=private',
+      }],
+    })
+    renderDetail(`/media/${SERIES_ID}?type=serie`)
+    await userEvent.click(await screen.findByRole('button', { name: 'S1 B1: Başlangıç — izle' }))
+    await waitFor(() => expect(stream.calls()).toBe(1))
+    stream.push(readyEvent([{ key: 'provider-a', display: 'Provider A' }]))
+    stream.push(sourceEvent({ id: 'provider-a:1080p:abc', provider: 'provider-a', display: 'Provider A' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Provider A · 1080p kaynağını oynat/ }))
+    await waitFor(() => expect(playerMocks.openTracks).toBeTypeOf('function'))
+    act(() => playerMocks.openTracks!())
+    await userEvent.click(await screen.findByRole('button', { name: 'Version A' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Altyazıyı yarım saniye geciktir' }))
+    expect(screen.getByText(/Seçili harici altyazı/)).toBeInTheDocument()
+  }
+
+  it('only includes the playing subtitle in the source sheet for that episode', async () => {
+    await playWithExternalSubtitle()
+    await userEvent.click(screen.getByRole('button', { name: /Kaynağı değiştir/ }))
+    await userEvent.click(screen.getByRole('button', { name: /indir ve bağlantı/ }))
+    const mp4 = () => new URL(screen.getByRole<HTMLAnchorElement>('link', { name: /MP4 olarak indir/ }).href)
+    expect(mp4().searchParams.get('subtitle')).toBe('s1')
+    expect(mp4().searchParams.get('subtitleOffset')).toBe('0.5')
+    await userEvent.click(screen.getByRole('button', { name: 'Kaynakları gizle' }))
+
+    const next = installNdjsonStream('/api/media/media/tmdb:serie:8/sources/stream')
+    next.install()
+    await userEvent.click(screen.getByRole('button', { name: 'S1 B2: Devam — izle' }))
+    await waitFor(() => expect(next.calls()).toBe(1))
+    next.push(readyEvent([{ key: 'provider-a', display: 'Provider A' }]))
+    next.push(sourceEvent({ id: 'provider-a:1080p:abc', provider: 'provider-a', display: 'Provider A' }))
+    await userEvent.click(await screen.findByRole('button', { name: /indir ve bağlantı/ }))
+    expect(mp4().searchParams.get('episode')).toBe('2')
+    expect(mp4().searchParams.has('subtitle')).toBe(false)
+    expect(mp4().searchParams.has('subtitleOffset')).toBe(false)
+  })
+
+  it('prepares the selected external subtitle with its delay and only retries without it on request', async () => {
+    await playWithExternalSubtitle()
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const requests: URL[] = []
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      requests.push(new URL(String(input), location.origin))
+      return requests.length === 1
+        ? Response.json({ code: 'download_subtitle_failed' }, { status: 502 })
+        : Response.json({ ticket: 'ticket-1' })
+    })
+    await userEvent.click(screen.getByRole('link', { name: 'İndir (MKV)' }))
+    expect(requests).toHaveLength(1)
+    expect(Object.fromEntries(requests[0].searchParams)).toEqual({
+      media: SERIES_ID, type: 'serie', season: '1', episode: '1', src: 'provider-a:1080p:abc',
+      format: 'mkv', prepare: '1', subtitle: 's1', subtitleOffset: '0.5',
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/altyazı/i)
+    expect(save).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: /Altyazısız indir/ }))
+    expect(requests).toHaveLength(2)
+    expect(Object.fromEntries(requests[1].searchParams)).toEqual({
+      media: SERIES_ID, type: 'serie', season: '1', episode: '1', src: 'provider-a:1080p:abc',
+      format: 'mkv', prepare: '1',
+    })
+    expect(save).toHaveBeenCalledOnce()
+    expect(save.mock.instances[0]).toHaveAttribute('href', '/api/stream/download?ticket=ticket-1')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('TestMediaDetailPageCollapsesSourcesAfterSelectionAndOffersActiveSourceControls', async () => {
     const stream = installNdjsonStream(STREAM_PATH)
     stream.install()

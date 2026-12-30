@@ -74,16 +74,22 @@ export function livePlayUrl(token: string, sourceId: string): string {
   return `${url.pathname}${url.search}`
 }
 
+/** Only the opaque track id and the timing picked in the player leave the browser. */
+export interface DownloadSubtitle {
+  id: string
+  offset: number
+}
+
 /**
  * Builds the proxied remux download URL:
  * `/api/stream/download?src=…&media=…&type=…[&season=…&episode=…]&format=mkv|mp4`.
  *
  * For HLS sources the backend performs a realtime `-c copy` remux preserving
  * all audio tracks (DUAL) and built-in subtitles instead of downloading a
- * `.m3u8` text playlist. Direct MP4/MKV sources are streamed as attachment.
+ * `.m3u8` text playlist. A selected external subtitle requests a remux even for direct files.
  */
-export function downloadUrl(target: DirectTarget, format: 'mkv' | 'mp4' = 'mkv'): string {
-  return withTarget('/api/stream/download', target, { format })
+export function downloadUrl(target: DirectTarget, format: 'mkv' | 'mp4' = 'mkv', subtitle?: DownloadSubtitle): string {
+  return withTarget('/api/stream/download', target, { format, subtitle })
 }
 
 /**
@@ -122,7 +128,7 @@ export type DirectTarget = Omit<PlayTarget, 'download' | 'hls'>
 function withTarget(
   pathname: string,
   target: DirectTarget,
-  options?: { download?: boolean; hls?: boolean; format?: 'mkv' | 'mp4'; token?: string },
+  options?: { download?: boolean; hls?: boolean; format?: 'mkv' | 'mp4'; subtitle?: DownloadSubtitle; token?: string },
 ): string {
   const url = new URL(pathname, window.location.origin)
   url.searchParams.set('src', target.sourceId)
@@ -133,6 +139,10 @@ function withTarget(
   if (options?.download) url.searchParams.set('download', '1')
   if (options?.hls) url.searchParams.set('hls', '1')
   if (options?.format) url.searchParams.set('format', options.format)
+  if (options?.subtitle) {
+    url.searchParams.set('subtitle', options.subtitle.id)
+    url.searchParams.set('subtitleOffset', String(options.subtitle.offset))
+  }
   if (options?.token) url.searchParams.set('token', options.token)
   return `${url.pathname}${url.search}`
 }

@@ -108,21 +108,25 @@ func remuxURLExpired(expiry int64, now time.Time) bool {
 	return now.Unix() >= expiry
 }
 
-// Download handles GET /api/stream/download.
+// downloadStream writes the media for either a direct request or a prepared download.
 //
 // For HLS sources, it performs a realtime pure-remux (ffmpeg -c copy, zero
 // temp disk) into Matroska (format=mkv, default) or fragmented MP4 (format=mp4),
 // preserving all audio tracks (DUAL) and built-in subtitles.
-// For direct MP4/MKV sources, it streams directly via Streamer.ProxyStream.
-func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
+// Direct files without a selected external track bypass the muxer.
+func (h *Handler) downloadStream(w http.ResponseWriter, r *http.Request) error {
 	user, scope := middleware.RequireViewer(w, r)
 	if user == nil {
-		return
+		return nil
 	}
 
+	if scope != nil && r.URL.Query().Has("subtitle") {
+		middleware.WriteLinkForbidden(w)
+		return nil
+	}
 	target, ok := h.resolvePlayTarget(w, r, scope)
 	if !ok {
-		return
+		return nil
 	}
 	mediaID, candidate := target.id, target.candidate
 
@@ -132,15 +136,32 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 	}
 	if format != "mkv" && format != "mp4" {
 		httputil.ErrorCode(w, http.StatusBadRequest, httputil.CodeInvalidDownloadFormat, "Desteklenmeyen indirme formatı (mkv veya mp4 olmalıdır)")
-		return
+		return nil
 	}
 
+	isHLS := candidate.Format == provider.FormatHLS || isPlaylistURL(candidate.URL)
+	remuxDownload := isHLS || r.URL.Query().Has("subtitle")
+	var sub *remux.HLSSubtitleInput
+	var vtt []byte
+	if remuxDownload {
+		if !h.acquireRemuxDownload(w) {
+			return nil
+		}
+		defer h.downloads.remux.Add(-1)
+		if r.URL.Query().Has("subtitle") {
+			sub, vtt = h.downloadSubtitle(r, user.ID, target)
+			if sub == nil {
+				writeDownloadSubtitleError(w)
+				return nil
+			}
+		}
+	}
 	logID := h.createOrFetchDownloadLog(user.ID, mediaID.String(), string(mediaID.Type))
 	baseName := filenameFor(mediaID, candidate.URL)
 	h.recordPlayStart(user.ID, target, true)
 
 	// Direct MP4/MKV sources stream straight through without spawning ffmpeg.
-	if candidate.Format != provider.FormatHLS && !isPlaylistURL(candidate.URL) {
+	if !remuxDownload {
 		cw := &countingResponseWriter{ResponseWriter: w}
 		defer func() {
 			if n := cw.BytesWritten(); n > 0 {
@@ -154,26 +175,37 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 			Range:    r.Header.Get("Range"),
 			LogID:    logID,
 		}); err != nil {
-			slog.Warn("direct download proxy failed", "id", mediaID.String(), "err", err)
+			slog.Warn("direct download proxy failed", "id", mediaID.String())
+			if cw.BytesWritten() > 0 && r.Context().Err() == nil {
+				return err
+			}
 		}
-		return
+		return nil
 	}
 
-	// HLS source -> realtime pure remux into MKV or fragmented MP4 over stdout.
+	// Only the bridge sees provider headers and remote media addresses.
+	bridge, err := h.Streamer.NewDownloadBridge(r.Context(), candidate.URL, withDefaultAccept(candidate.Headers), isHLS, vtt)
+	if err != nil {
+		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeDownloadStartFailed, "Akış indirme başlatılamadı, lütfen tekrar deneyin")
+		return nil
+	}
+	defer bridge.Close()
+	if sub != nil {
+		sub.URL = bridge.SubtitleURL
+	}
 	downloadName := replaceOrAppendExt(baseName, "."+format)
 	contentType := "video/x-matroska"
 	if format == "mp4" {
 		contentType = "video/mp4"
 	}
 
-	headers := withDefaultAccept(candidate.Headers)
 	lw := &lazyRemuxWriter{
 		w:           w,
 		contentType: contentType,
 		disposition: proxy.ContentDisposition("attachment", downloadName),
 	}
 
-	written, err := h.remuxManager().StreamDownload(r.Context(), lw, candidate.URL, headers, format)
+	written, err := h.remuxManager().StreamBridgedDownload(r.Context(), lw, bridge.InputURL, format, bridge.ValidateURL, sub)
 	if written > 0 {
 		h.RecordProviderTransfer(candidate.Provider, candidate.Display, written, true)
 	}
@@ -183,18 +215,25 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if !lw.started {
 			if errors.Is(err, context.Canceled) {
-				return
+				return nil
 			}
-			slog.Warn("hls remux download failed before first byte",
+			if errors.Is(err, remux.ErrSelectedSubtitle) {
+				writeDownloadSubtitleError(w)
+				return nil
+			}
+			slog.Warn("remux download failed before first byte",
 				"id", mediaID.String(), "provider", candidate.Provider, "format", format, "err", err)
 			httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeDownloadStartFailed, "Akış indirme başlatılamadı, lütfen tekrar deneyin")
-			return
+			return nil
 		}
 		if !errors.Is(err, context.Canceled) {
-			slog.Warn("hls remux download interrupted",
+			slog.Warn("remux download interrupted",
 				"id", mediaID.String(), "provider", candidate.Provider, "format", format, "bytes", written, "err", err)
+			// A normal EOF would make a partial chunked download look complete.
+			return err
 		}
 	}
+	return nil
 }
 
 // ServeRemuxHLS starts or reuses a realtime MP4/MKV -> HLS pure-remux session

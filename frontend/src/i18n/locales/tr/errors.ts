@@ -61,6 +61,7 @@ export default {
   cross_origin_rejected: 'İstek başka bir siteden geldiği için reddedildi.',
 
   // Downloads, episodes, favourites and genres.
+  download_subtitle_failed: 'Seçili harici altyazı dosyaya eklenemedi.',
   download_start_failed: 'İndirme başlatılamadı. Başka bir kaynak ya da biçimle tekrar dene.',
   episode_pair_required: 'Sezon ve bölüm bilgisi birlikte seçilmeli.',
   episode_unavailable: 'Bölüm bulunamadı ya da henüz yayınlanmadı.',

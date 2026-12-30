@@ -38,6 +38,7 @@ const (
 	CodeDeviceCodeRequired            = "device_code_required"
 	CodeDeviceCredentialsRequired     = "device_credentials_required"
 	CodeDownloadStartFailed           = "download_start_failed"
+	CodeDownloadSubtitleFailed        = "download_subtitle_failed"
 	CodeEpisodePairRequired           = "episode_pair_required"
 	CodeEpisodeUnavailable            = "episode_unavailable"
 	CodeFavoriteNotFound              = "favorite_not_found"

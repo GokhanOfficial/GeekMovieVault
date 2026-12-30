@@ -46,6 +46,7 @@ export default {
 
   cross_origin_rejected: 'Запрос отклонён, так как он пришёл с другого сайта.',
 
+  download_subtitle_failed: 'Не удалось добавить выбранные внешние субтитры в файл.',
   download_start_failed: 'Не удалось начать загрузку. Попробуй другой источник или формат.',
   episode_pair_required: 'Нужно указать и сезон, и серию.',
   episode_unavailable: 'Серия не найдена или ещё не вышла.',

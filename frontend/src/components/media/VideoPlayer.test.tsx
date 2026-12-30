@@ -364,7 +364,8 @@ describe('VideoPlayer on-demand subtitles and DUAL multi-audio', () => {
       { id: 's2', lang: 'eng', srclang: 'en', label: 'İngilizce · SubSource', source: 'SubPool', url: '/api/stream/subtitle?id=s2' },
     ]
 
-    render(<VideoPlayer src="/api/stream/play?src=a" format="hls" title="Yedi" subtitles={subs} />)
+    const changed = vi.fn()
+    render(<VideoPlayer src="/api/stream/play?src=a" format="hls" title="Yedi" subtitles={subs} onExternalSubtitle={changed} />)
 
     await waitFor(() => {
       expect(mockState.artInstance?.controls.items.has('tracks')).toBe(true)
@@ -391,9 +392,11 @@ describe('VideoPlayer on-demand subtitles and DUAL multi-audio', () => {
     // The offset stepper appears only while an external subtitle is active.
     fireEvent.click(within(panel).getByRole('button', { name: 'Altyazıyı yarım saniye geciktir' }))
     expect(mockState.artInstance?.subtitleOffset).toBe(0.5)
+    expect(changed).toHaveBeenLastCalledWith({ id: 's1', offset: 0.5 })
 
     // Switching back to Kapalı hides subtitles; controls stay inside TrackPanel (no external <select>).
     fireEvent.click(within(panel).getByRole('button', { name: 'Kapalı' }))
+    expect(changed).toHaveBeenLastCalledWith(null)
     expect(mockState.artInstance?.subtitle.show).toBe(false)
     expect(within(panel).queryByRole('button', { name: 'Altyazıyı yarım saniye geciktir' })).toBeNull()
     expect(document.querySelector('select')).toBeNull()
@@ -1028,8 +1031,9 @@ describe('VideoPlayer opening tracks', () => {
     const choice: TrackChoice = {
       subtitle: { kind: 'external', lang: 'tr', name: '', release: 'Some.Show.S01E01.10bit.WEBRip-GRPA', source: '' },
     }
+    const changed = vi.fn()
     const player = (settled: boolean) => (
-      <VideoPlayer src="/play" format="hls" title="T" tracks={setup({}, choice)} subtitles={settled ? LIST : []} subtitlesSettled={settled} />
+      <VideoPlayer src="/play" format="hls" title="T" tracks={setup({}, choice)} subtitles={settled ? LIST : []} subtitlesSettled={settled} onExternalSubtitle={changed} />
     )
     const { rerender } = render(player(false))
     const art = await mounted()
@@ -1044,6 +1048,10 @@ describe('VideoPlayer opening tracks', () => {
     expect(art.subtitle.switch).toHaveBeenCalledWith('/web', expect.anything())
     expect(art.subtitle.show).toBe(true)
     expect(art.notice.show).toBe('')
+    expect(changed).toHaveBeenLastCalledWith({ id: 'web', offset: 0 })
+    const tracks = openTracks()
+    fireEvent.click(within(tracks).getAllByRole('button', { name: /Gömülü altyazı/ })[0])
+    expect(changed).toHaveBeenLastCalledWith(null)
   })
 
   it('keeps a pick made before the list and the preferences arrive', async () => {

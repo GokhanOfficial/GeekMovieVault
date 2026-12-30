@@ -9,6 +9,11 @@ export default {
   partial: 'Algunos proveedores no respondieron a tiempo. Inténtalo de nuevo para encontrar más fuentes.',
   partialNamed:
     'Algunos proveedores no respondieron a tiempo ({providers}). Inténtalo de nuevo para encontrar más fuentes.',
+  download: {
+    preparing: 'Preparando la descarga…',
+    includesSubtitle: 'El archivo incluirá los subtítulos externos seleccionados. Podrás activarlos o desactivarlos.',
+    without: 'Descargar sin subtítulos',
+  },
   stream: {
     failed: 'No se pudieron obtener las fuentes. Inténtalo de nuevo.',
     failedLater: 'No se pudieron obtener las fuentes. Inténtalo de nuevo en unos minutos.',

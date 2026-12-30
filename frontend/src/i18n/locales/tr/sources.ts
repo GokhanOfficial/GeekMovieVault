@@ -10,6 +10,11 @@ export default {
   partial: 'Bazı sağlayıcılar zamanında yanıt vermedi. Tekrar deneyerek daha fazla kaynak bulabilirsin.',
   partialNamed:
     'Bazı sağlayıcılar zamanında yanıt vermedi ({providers}). Tekrar deneyerek daha fazla kaynak bulabilirsin.',
+  download: {
+    preparing: 'İndirme hazırlanıyor…',
+    includesSubtitle: 'Seçili harici altyazı dosyaya eklenecek. İzlerken kapatabilirsin.',
+    without: 'Altyazısız indir',
+  },
   stream: {
     failed: 'Kaynaklar alınamadı. Tekrar dene.',
     failedLater: 'Kaynaklar alınamadı. Birkaç dakika sonra tekrar dene.',

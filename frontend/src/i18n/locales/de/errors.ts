@@ -46,6 +46,7 @@ export default {
 
   cross_origin_rejected: 'Anfrage abgelehnt, da sie von einer anderen Website stammt.',
 
+  download_subtitle_failed: 'Die ausgewählten externen Untertitel konnten nicht zur Datei hinzugefügt werden.',
   download_start_failed: 'Download konnte nicht gestartet werden. Probiere eine andere Quelle oder ein anderes Format.',
   episode_pair_required: 'Staffel und Folge müssen gemeinsam angegeben werden.',
   episode_unavailable: 'Folge nicht gefunden oder noch nicht erschienen.',

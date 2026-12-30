@@ -8,6 +8,11 @@ export default {
   timedOutNamed: 'Providers didn’t respond in time ({providers}). Try again.',
   partial: 'Some providers didn’t respond in time. Try again to find more sources.',
   partialNamed: 'Some providers didn’t respond in time ({providers}). Try again to find more sources.',
+  download: {
+    preparing: 'Preparing your download…',
+    includesSubtitle: 'The file will include the selected external subtitles. You can turn them on or off.',
+    without: 'Download without subtitles',
+  },
   stream: {
     failed: 'Couldn’t load sources. Try again.',
     failedLater: 'Couldn’t load sources. Try again in a few minutes.',

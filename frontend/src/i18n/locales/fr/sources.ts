@@ -8,6 +8,11 @@ export default {
   timedOutNamed: 'Les fournisseurs n’ont pas répondu à temps ({providers}). Réessaie.',
   partial: 'Certains fournisseurs n’ont pas répondu à temps. Réessaie pour trouver plus de sources.',
   partialNamed: 'Certains fournisseurs n’ont pas répondu à temps ({providers}). Réessaie pour trouver plus de sources.',
+  download: {
+    preparing: 'Préparation du téléchargement…',
+    includesSubtitle: 'Le fichier inclura les sous-titres externes sélectionnés. Tu pourras les activer ou les désactiver.',
+    without: 'Télécharger sans sous-titres',
+  },
   stream: {
     failed: 'Impossible de récupérer les sources. Réessaie.',
     failedLater: 'Impossible de récupérer les sources. Réessaie dans quelques minutes.',

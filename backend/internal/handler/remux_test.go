@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,10 +106,18 @@ func TestDownloadHLSRemuxMKVAndMP4(t *testing.T) {
 	argsFile := filepath.Join(tmp, "args.txt")
 	ffmpegPath, ffprobePath := writeFakeRemuxBinaries(t, tmp, argsFile)
 
+	var upstreamHits atomic.Int32
+	upstream := hlsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits.Add(1)
+		if r.Header.Get("Accept") != "*/*" || r.Header.Get("Referer") != "https://player.example/" {
+			t.Errorf("missing upstream headers: %v", r.Header)
+		}
+		_, _ = w.Write([]byte("#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\npart?index=1\n#EXT-X-ENDLIST\n"))
+	})
 	h, fake := playbackHandler(t, nil)
 	fake.candidate = provider.Candidate{
 		Provider: "stub",
-		URL:      "https://cdn.example/streams/The-Matrix.m3u8",
+		URL:      upstream.URL + "/streams/movie.m3u8",
 		Format:   provider.FormatHLS,
 		Headers:  map[string]string{"Referer": "https://player.example/"},
 	}
@@ -153,8 +162,8 @@ func TestDownloadHLSRemuxMKVAndMP4(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read ffmpeg args: %v", err)
 		}
-		if !strings.Contains(string(argsRaw), "Accept: */*") {
-			t.Errorf("expected Accept: */* header passed to ffmpeg:\n%s", string(argsRaw))
+		if upstreamHits.Load() == 0 || !strings.Contains(string(argsRaw), "http://127.0.0.1:") || strings.Contains(string(argsRaw), upstream.URL) || strings.Contains(string(argsRaw), "player.example") || strings.Contains(string(argsRaw), "-headers") || strings.Contains(string(argsRaw), "-allowed_extensions") {
+			t.Errorf("expected only local bridge addresses and default extension checks in ffmpeg args:\n%s", string(argsRaw))
 		}
 		if !strings.Contains(string(argsRaw), "matroska") {
 			t.Errorf("expected matroska format in ffmpeg args:\n%s", string(argsRaw))

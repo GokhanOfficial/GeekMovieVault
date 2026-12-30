@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -128,7 +129,8 @@ func (h *Handler) cacheSubtitleList(key string, tracks []manifests.SubtitleTrack
 // Queries all enabled manifests declaring `has_subtitles` (using the title's
 // IMDb id resolved from TMDB) and returns client-safe signed proxy URLs.
 func (h *Handler) Subtitles(w http.ResponseWriter, r *http.Request) {
-	if middleware.UserFromContext(r.Context()) == nil {
+	user := middleware.UserFromContext(r.Context())
+	if user == nil {
 		httputil.ErrorCode(w, http.StatusUnauthorized, httputil.CodeAuthenticationRequired, "Altyazıları görmek için giriş yapmalısınız")
 		return
 	}
@@ -183,6 +185,7 @@ func (h *Handler) Subtitles(w http.ResponseWriter, r *http.Request) {
 	for _, t := range tracks {
 		trackID := auth.SubtitleTrackID(secret, t.URL)
 		h.subtitleURLs.Put(trackID, t.URL, expiresAt, maxSubtitleURLCache)
+		h.downloadSubtitles.Put(downloadSubtitleKey{user.ID, id, season, episode, trackID}, downloadSubtitleInfo{t.SrcLang, t.Label}, expiresAt, maxSubtitleURLCache)
 
 		q := url.Values{}
 		q.Set("id", trackID)
@@ -234,38 +237,41 @@ func (h *Handler) SubtitleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if cached, ok := h.subtitleBodies.Get(trackID); ok {
-		hdr := w.Header()
-		hdr.Set("Content-Type", "text/vtt; charset=utf-8")
-		hdr.Set("Cache-Control", "private, max-age=1800")
-		hdr.Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(cached)
-		return
-	}
-
-	upstreamURL, ok := h.subtitleURLs.Get(trackID)
-	if !ok {
+	vtt, err := h.subtitleBody(r.Context(), trackID)
+	if errors.Is(err, errMissingSubtitle) {
 		httputil.ErrorCode(w, http.StatusNotFound, httputil.CodeSubtitleNotFound, "Altyazı bulunamadı, sayfayı yenileyin")
 		return
 	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), subtitleProxyBudget)
-	defer cancel()
-
-	body, err := h.Streamer.FetchOnce(ctx, upstreamURL, nil, maxSubtitleBytes)
 	if err != nil {
-		slog.Warn("subtitle proxy fetch failed", "track_id", trackID, "url", manifests.RedactURL(upstreamURL), "err", err)
+		slog.Warn("subtitle proxy fetch failed", "track_id", trackID)
 		httputil.ErrorCode(w, http.StatusBadGateway, httputil.CodeSubtitleDownloadFailed, "Altyazı indirilemedi")
 		return
 	}
-
-	vtt := manifests.SRTToWebVTT(body)
-	h.subtitleBodies.Put(trackID, vtt, time.Now().Add(subtitleBodyTTL), maxSubtitleBodyCache)
 	hdr := w.Header()
 	hdr.Set("Content-Type", "text/vtt; charset=utf-8")
 	hdr.Set("Cache-Control", "private, max-age=1800")
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(vtt)
+}
+
+var errMissingSubtitle = errors.New("subtitle is not registered")
+
+func (h *Handler) subtitleBody(ctx context.Context, trackID string) ([]byte, error) {
+	if cached, ok := h.subtitleBodies.Get(trackID); ok {
+		return cached, nil
+	}
+	upstreamURL, ok := h.subtitleURLs.Get(trackID)
+	if !ok {
+		return nil, errMissingSubtitle
+	}
+	ctx, cancel := context.WithTimeout(ctx, subtitleProxyBudget)
+	defer cancel()
+	body, err := h.Streamer.FetchOnce(ctx, upstreamURL, nil, maxSubtitleBytes)
+	if err != nil {
+		return nil, err
+	}
+	vtt := manifests.SRTToWebVTT(body)
+	h.subtitleBodies.Put(trackID, vtt, time.Now().Add(subtitleBodyTTL), maxSubtitleBodyCache)
+	return vtt, nil
 }

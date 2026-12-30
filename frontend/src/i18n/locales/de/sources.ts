@@ -9,6 +9,11 @@ export default {
   partial: 'Einige Anbieter haben nicht rechtzeitig geantwortet. Ein neuer Versuch findet vielleicht weitere Quellen.',
   partialNamed:
     'Einige Anbieter haben nicht rechtzeitig geantwortet ({providers}). Ein neuer Versuch findet vielleicht weitere Quellen.',
+  download: {
+    preparing: 'Download wird vorbereitet…',
+    includesSubtitle: 'Die Datei enthält die ausgewählten externen Untertitel. Du kannst sie ein- und ausschalten.',
+    without: 'Ohne Untertitel herunterladen',
+  },
   stream: {
     failed: 'Quellen konnten nicht abgerufen werden. Versuche es erneut.',
     failedLater: 'Quellen konnten nicht abgerufen werden. Versuche es in ein paar Minuten erneut.',

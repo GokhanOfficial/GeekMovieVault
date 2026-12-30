@@ -1,6 +1,8 @@
 import { forwardRef, type ReactNode } from 'react'
 import { Copy, Download, ListVideo, SkipBack, SkipForward } from 'lucide-react'
 import type { StreamSource } from '../../api/media'
+import { useDownload } from '../../hooks/useDownload'
+import type { DirectTarget, DownloadSubtitle } from '../../lib/stream'
 import { sourceLangLabel } from '../../lib/sourceLang'
 import { parseSourceQuality } from '../../lib/sourceQuality'
 import { cn } from '../../lib/utils'
@@ -13,7 +15,8 @@ interface TheatreProps {
   /** How many sources are known for what is playing; 0 hides the number. */
   sourceCount: number
   onChangeSource: () => void
-  downloads: { mkv: string; mp4: string }
+  target: DirectTarget
+  downloadSubtitle?: DownloadSubtitle
   onCopyLink: () => void
   copyPending: boolean
   /** Present for a series, disabled at its ends. */
@@ -35,7 +38,8 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
     source,
     sourceCount,
     onChangeSource,
-    downloads,
+    target,
+    downloadSubtitle,
     onCopyLink,
     copyPending,
     episodes,
@@ -46,6 +50,7 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
   ref,
 ) {
   const t = useT()
+  const download = useDownload(target, downloadSubtitle)
   return (
     <section
       ref={ref}
@@ -116,10 +121,10 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
               ? t('detail.theatre.changeSourceCount', { total: sourceCount })
               : t('detail.theatre.changeSource')}
           </button>
-          <a href={downloads.mkv} download className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label={t('detail.theatre.downloadMkv')} title={t('detail.theatre.mkvHint')}>
+          <a {...download.linkProps('mkv')} className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label={t('detail.theatre.downloadMkv')} title={t('detail.theatre.mkvHint')}>
             <Download className="h-4 w-4" aria-hidden="true" /> MKV
           </a>
-          <a href={downloads.mp4} download className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label={t('detail.theatre.downloadMp4')}>
+          <a {...download.linkProps('mp4')} className={cn(QUIET, 'flex-1 lg:flex-none')} aria-label={t('detail.theatre.downloadMp4')}>
             <Download className="h-4 w-4" aria-hidden="true" /> MP4
           </a>
           <button
@@ -137,6 +142,7 @@ const Theatre = forwardRef<HTMLElement, TheatreProps>(function Theatre(
         </div>
       </div>
 
+      {download.feedback && <div className="gutter bg-background pb-3">{download.feedback}</div>}
       {linkError && (
         <p className="gutter bg-background pb-3 text-sm text-destructive" role="alert">
           {linkError}

@@ -4,6 +4,7 @@ import { ChevronLeft } from 'lucide-react'
 import type Artplayer from 'artplayer'
 import type Hls from 'hls.js'
 import type { SkipSegment, SubtitleTrack } from '../../api/media'
+import type { DownloadSubtitle } from '../../lib/stream'
 import { t } from '../../i18n/core'
 import { formatNumber } from '../../i18n/format'
 import { useLanguage, useT } from '../../i18n/react'
@@ -61,6 +62,8 @@ export interface VideoPlayerProps {
   subtitles?: SubtitleTrack[]
   /** False while `subtitles` is still being loaded. */
   subtitlesSettled?: boolean
+  /** Includes automatic selections. Embedded tracks and subtitles off both report null. */
+  onExternalSubtitle?: (subtitle: DownloadSubtitle | null) => void
   /** Default languages and remembered picks; without it the stream's own defaults stand. */
   tracks?: TrackSetup
   /** Optional intro/recap/outro spans; the active one gets a skip button. */
@@ -95,6 +98,7 @@ export default function VideoPlayer({
   poster,
   subtitles = NO_SUBTITLES,
   subtitlesSettled = true,
+  onExternalSubtitle,
   tracks,
   segments = NO_SEGMENTS,
   initialTime,
@@ -173,6 +177,10 @@ export default function VideoPlayer({
   // URLs are fetched until one is chosen, by the viewer or by their preferences.
   const [selectedSubtitleKey, setSelectedSubtitleKey] = useState('')
   const [subtitleOffset, setSubtitleOffset] = useState(0)
+  const externalId = subtitles.find((track) => track.id === selectedSubtitleKey)?.id
+  useEffect(() => {
+    onExternalSubtitle?.(externalId ? { id: externalId, offset: subtitleOffset } : null)
+  }, [externalId, subtitleOffset, onExternalSubtitle])
   const [look, setLook] = useState<SubtitleLook>(readSubtitleLook)
   const [panelOpen, setPanelOpen] = useState(false)
   const [sheet, setSheet] = useState(false)

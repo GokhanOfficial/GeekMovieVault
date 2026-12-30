@@ -29,7 +29,9 @@ flowchart TB
 - Runs unprivileged (`10001:10001`) with `read_only: true`, `cap_drop: ALL`, `no-new-privileges:true`, and a 40-second grace period so SQLite WAL checkpoints cleanly on shutdown.
 - Manages TMDB catalog browsing, user library, playback continuity, Trakt/SIMKL/MDBList sync, intro/outro skip segments, manifest storage, and EWMA provider scoring.
 - **Signed HLS Proxy (`/api/stream/hls`)**: Every variant playlist, audio track, and media segment inside an upstream M3U8 is rewritten to an HMAC-SHA256 signed same-origin URL (`JWT_SECRET`-derived key, 4h default TTL). Upstream `Referer`/`Cookie` headers are replayed strictly toward hosts named by that provider's manifest.
-- **Pure-Remux Engine**: Uses `ffmpeg -c copy` (no transcoding) for MKV/dual-audio-to-HLS playback and streaming HLS-to-MKV downloads.
+- **Media remuxing** copies video and audio without re-encoding for MKV/dual-audio-to-HLS playback and for HLS downloads as MKV or fragmented MP4. Direct files stream unchanged unless the viewer selects an external subtitle.
+- **Downloads (`/api/stream/download`)** use a per-download loopback proxy for remuxing. Go fetches the media with the provider's headers and rewrites HLS playlists to local URLs with suitable extensions. FFprobe and FFmpeg receive local URLs, including one for the selected subtitle. The server applies the player's timing offset and embeds that track as a switchable default. If the subtitle is unavailable, the viewer can retry without it.
+- The signed-in UI sends `prepare=1` and waits for the first media bytes. Startup errors appear in the UI. On success, the browser redeems a short-lived, single-use `ticket` on the same endpoint to stream the existing transfer. Both steps and external subtitle selection require a session. Shared playback links retain the single-request download for their authorized film or episode.
 
 ### 3. `provider` (Isolated Node 24 Sidecar)
 
@@ -62,7 +64,7 @@ Tracker updates, add-on matching and stream resolution remain independent of the
 
 | Threat | Mitigation |
 |---|---|
-| SSRF via manifest or stream URLs | Go `ValidateMediaURL` + redirect guards + a dialer that checks the resolved address (ffmpeg opens its own connections and only gets the URL check) AND Node sidecar 3-layer guard (`fetch` redirect loop, `dns.lookup`, `net.Socket.connect`) blocking loopback, RFC1918, link-local, unique-local, CGNAT, and cloud metadata IPs. |
+| SSRF via manifest or stream URLs | Go applies `ValidateMediaURL`, redirect guards and a dialer that checks the resolved address, including for the download proxy. Playback remuxing still lets FFmpeg open connections after the initial URL check. The Node sidecar checks redirects, DNS and socket addresses to block loopback, private, link-local, CGNAT and cloud metadata IPs. |
 | Extension code escaping the SSRF guard | Permission Model without child processes, workers, add-ons or WASI; the socket guard vets the address the connection really uses. The Permission Model has no network scope and UDP is not covered, so an egress rule for the container is a sensible second barrier. |
 | Leaked playback link | The token names one film or one episode; `/play`, `/direct` and `/download` refuse any other, every other route refuses the token. It lasts 24 hours and stays out of the logs. |
 | Stolen database file or backup | Tracker credentials are AES-256-GCM ciphertext under `INTEGRATIONS_ENC_KEY`, bound to their user, provider and column. Only `integrations.Store` reads and writes them. |

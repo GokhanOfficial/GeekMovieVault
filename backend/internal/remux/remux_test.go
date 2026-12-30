@@ -907,7 +907,7 @@ esac
 `)
 		var out bytes.Buffer
 		cfg := Config{FFmpegPath: ffmpeg}.withDefaults()
-		_, err := streamDownloadStagedMKV(context.Background(), cfg, &out, "https://cdn.example/master.m3u8", nil, hlsProbe)
+		_, err := downloadOptions{}.stagedMKV(context.Background(), cfg, &out, "https://cdn.example/master.m3u8", nil, hlsProbe)
 		if err == nil {
 			t.Fatal("expected error when stage 1 crashed, got nil (silent truncated MKV)")
 		}
@@ -933,7 +933,7 @@ esac
 		var out bytes.Buffer
 		cfg := Config{FFmpegPath: ffmpeg}.withDefaults()
 		start := time.Now()
-		_, err := streamDownloadStagedMKV(context.Background(), cfg, &out, "https://cdn.example/master.m3u8", nil, hlsProbe)
+		_, err := downloadOptions{}.stagedMKV(context.Background(), cfg, &out, "https://cdn.example/master.m3u8", nil, hlsProbe)
 		if err == nil || !strings.Contains(err.Error(), "stage2 mux failed") {
 			t.Fatalf("err = %v, want stage2 stderr", err)
 		}
@@ -958,7 +958,7 @@ esac
 `)
 		cfg := Config{FFmpegPath: ffmpeg}.withDefaults()
 		start := time.Now()
-		_, err := streamDownloadStagedMKV(context.Background(), cfg, disconnectedWriter{}, "https://cdn.example/master.m3u8", nil, hlsProbe)
+		_, err := downloadOptions{}.stagedMKV(context.Background(), cfg, disconnectedWriter{}, "https://cdn.example/master.m3u8", nil, hlsProbe)
 		if !errors.Is(err, os.ErrClosed) || time.Since(start) > 2*time.Second {
 			t.Fatalf("disconnect: err=%v elapsed=%v", err, time.Since(start))
 		}

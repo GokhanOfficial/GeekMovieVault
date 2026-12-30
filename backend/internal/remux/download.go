@@ -2,6 +2,7 @@ package remux
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,15 @@ import (
 // Matroska (mkv) or fragmented MP4 (mp4) directly to stdout (pipe:1) with zero
 // temporary disk usage and zero video/audio re-encoding.
 func BuildDownloadArgs(inputURL string, headers map[string]string, format string, probe ProbeResult) []string {
+	return downloadOptions{}.buildArgs(inputURL, headers, format, probe)
+}
+
+type downloadOptions struct {
+	bridge   func(string) error
+	selected *HLSSubtitleInput
+}
+
+func (d downloadOptions) buildArgs(inputURL string, headers map[string]string, format string, probe ProbeResult) []string {
 	fmtNorm := strings.ToLower(strings.TrimSpace(format))
 	if fmtNorm != "mp4" {
 		fmtNorm = "mkv"
@@ -25,14 +35,25 @@ func BuildDownloadArgs(inputURL string, headers map[string]string, format string
 		"-hide_banner",
 		"-loglevel", "error",
 	}
-	if isHLS {
-		args = append(args, "-f", "hls", "-allowed_extensions", "ALL")
+	if d.bridge != nil {
+		args = append(args, bridgeInputArgs(inputURL)...)
+		hdrArgs = []string{"-protocol_whitelist", "http,tcp"}
+	} else {
+		if isHLS {
+			args = append(args, "-f", "hls", "-allowed_extensions", "ALL")
+		}
+		args = append(args, hdrArgs...)
 	}
-	args = append(args, hdrArgs...)
 	args = append(args, "-i", inputURL)
+	if d.selected != nil {
+		args = append(args, "-protocol_whitelist", "http,tcp", "-f", "webvtt", "-i", d.selected.URL)
+	}
 
-	// Extra WebVTT inputs discovered from HLS #EXT-X-MEDIA:TYPE=SUBTITLES
-	// renditions (which ffmpeg's HLS demuxer does not expose directly).
+	// Prefer a verified single-file rendition. Some HLS demuxers expose
+	// the same WebVTT track but produce no cues for it.
+	if isHLS && len(probe.ExternalHLSSubtitles) != 0 {
+		probe.SubtitleTracks = withoutDiscoveredVTT(probe.SubtitleTracks, probe.ExternalHLSSubtitles)
+	}
 	for _, sub := range probe.ExternalHLSSubtitles {
 		if strings.TrimSpace(sub.URL) == "" {
 			continue
@@ -59,14 +80,22 @@ func BuildDownloadArgs(inputURL string, headers map[string]string, format string
 
 	// Track how many subtitle streams have been mapped so metadata indices match.
 	mappedSubs := 0
-	if fmtNorm == "mkv" {
+	firstExternal := 1
+	// Map the selected subtitle first. Some players prefer the first track
+	// even when a later one is marked default.
+	if d.selected != nil {
+		args = append(args, "-map", "1:s:0")
+		mappedSubs++
+		firstExternal++
+	}
+	if fmtNorm == "mkv" && len(probe.ExternalHLSSubtitles) == 0 {
 		args = append(args, "-map", "0:s?")
-		mappedSubs = len(probe.SubtitleTracks)
+		mappedSubs += len(probe.SubtitleTracks)
 	} else {
 		// Fragmented MP4: only map text subtitles (bitmap PGS/DVD subtitles
 		// cannot be muxed into MP4 and would fail the remux).
 		for _, sub := range probe.SubtitleTracks {
-			if !sub.IsText {
+			if fmtNorm == "mp4" && !sub.IsText {
 				continue
 			}
 			args = append(args, "-map", fmt.Sprintf("0:s:%d", sub.SubtitleIndex))
@@ -80,12 +109,21 @@ func BuildDownloadArgs(inputURL string, headers map[string]string, format string
 		if strings.TrimSpace(sub.URL) == "" {
 			continue
 		}
+		args = append(args, "-map", fmt.Sprintf("%d:0", firstExternal+extSubCount))
 		extSubCount++
-		args = append(args, "-map", fmt.Sprintf("%d:0", extSubCount))
 	}
 
 	if fmtNorm == "mkv" {
 		args = append(args, "-c", "copy")
+		if d.selected != nil {
+			args = append(args, "-c:s:0", "srt")
+			// MP4 timed text cannot be copied directly into Matroska.
+			for i, sub := range probe.SubtitleTracks {
+				if sub.Codec == "mov_text" {
+					args = append(args, fmt.Sprintf("-c:s:%d", i+1), "srt")
+				}
+			}
+		}
 	} else {
 		args = append(args, "-c:v", "copy", "-c:a", "copy")
 		if mappedSubs+extSubCount > 0 {
@@ -119,6 +157,7 @@ func BuildDownloadArgs(inputURL string, headers map[string]string, format string
 		}
 	}
 
+	args = d.selectedMetadata(args)
 	// Preserve language/title metadata for embedded HLS WebVTT subtitles.
 	extIdx := 0
 	for _, sub := range probe.ExternalHLSSubtitles {
@@ -146,6 +185,22 @@ func BuildDownloadArgs(inputURL string, headers map[string]string, format string
 		"pipe:1",
 	)
 	return args
+}
+
+func withoutDiscoveredVTT(tracks []SubtitleTrack, discovered []HLSSubtitleInput) []SubtitleTrack {
+	kept := make([]SubtitleTrack, 0, len(tracks))
+nextTrack:
+	for _, track := range tracks {
+		if track.Codec == "webvtt" {
+			for _, input := range discovered {
+				if input.URL != "" && input.Language == track.Language && input.Title == track.Title {
+					continue nextTrack
+				}
+			}
+		}
+		kept = append(kept, track)
+	}
+	return kept
 }
 
 // needsStagedMKVPipe reports whether streaming MKV to a non-seekable pipe
@@ -179,31 +234,48 @@ func streamDownloadWithConfig(ctx context.Context, cfg Config, w io.Writer, inpu
 		return 0, ctx.Err()
 	}
 
+	return downloadOptions{}.stream(ctx, cfg, w, inputURL, headers, format)
+}
+
+func (d downloadOptions) stream(ctx context.Context, cfg Config, w io.Writer, inputURL string, headers map[string]string, format string) (int64, error) {
 	var probe ProbeResult
 	probeCtx, cancelProbe := context.WithTimeout(ctx, cfg.ProbeTimeout)
-	p, err := ProbeWithBinary(probeCtx, cfg.FFprobePath, inputURL, headers)
+	var p ProbeResult
+	var err error
+	if d.bridge != nil {
+		p, err = runFFprobe(probeCtx, cfg.FFprobePath, inputURL, bridgeInputArgs(inputURL))
+	} else {
+		p, err = ProbeWithBinary(probeCtx, cfg.FFprobePath, inputURL, headers)
+	}
 	cancelProbe()
 	if err != nil {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
 		// Best-effort probe: fall back cleanly to default stream mapping.
-		slog.Warn("remux: ffprobe failed during download, using fallback stream map", "err", err)
+		slog.Warn("remux: ffprobe failed during download, using fallback stream map")
 	} else {
+		if d.bridge != nil && !p.HasVideo {
+			return 0, errors.New("remux: missing video stream")
+		}
 		probe = p
 	}
 
 	if probe.IsHLS || (probe.FormatName == "" && looksLikeHLSURL(inputURL)) {
 		subCtx, cancelSub := context.WithTimeout(ctx, 5*time.Second)
-		probe.ExternalHLSSubtitles = DiscoverHLSSubtitles(subCtx, inputURL, headers, cfg.URLValidator)
+		validate := cfg.URLValidator
+		if d.bridge != nil {
+			validate = d.bridge
+		}
+		probe.ExternalHLSSubtitles = DiscoverHLSSubtitles(subCtx, inputURL, headers, validate)
 		cancelSub()
 	}
 
 	if needsStagedMKVPipe(inputURL, format, probe) {
-		return streamDownloadStagedMKV(ctx, cfg, w, inputURL, headers, probe)
+		return d.stagedMKV(ctx, cfg, w, inputURL, headers, probe)
 	}
 
-	args := BuildDownloadArgs(inputURL, headers, format, probe)
+	args := d.buildArgs(inputURL, headers, format, probe)
 	pipeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := newProcessGroupCmd(pipeCtx, cfg.FFmpegPath, args...)
@@ -237,11 +309,11 @@ func streamDownloadWithConfig(ctx context.Context, cfg Config, w io.Writer, inpu
 	return written, nil
 }
 
-func streamDownloadStagedMKV(ctx context.Context, cfg Config, w io.Writer, inputURL string, headers map[string]string, probe ProbeResult) (int64, error) {
+func (d downloadOptions) stagedMKV(ctx context.Context, cfg Config, w io.Writer, inputURL string, headers map[string]string, probe ProbeResult) (int64, error) {
 	pipeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	stage1Args := BuildDownloadArgs(inputURL, headers, "mp4", probe)
+	stage1Args := d.buildArgs(inputURL, headers, "mp4", probe)
 	cmd1 := newProcessGroupCmd(pipeCtx, cfg.FFmpegPath, stage1Args...)
 	stage1Out, err := cmd1.StdoutPipe()
 	if err != nil {
@@ -250,7 +322,7 @@ func streamDownloadStagedMKV(ctx context.Context, cfg Config, w io.Writer, input
 	stderr1 := &limitedBuffer{limit: maxStderrCapture}
 	cmd1.Stderr = stderr1
 
-	hasSubs := len(probe.ExternalHLSSubtitles) > 0
+	hasSubs := d.selected != nil || len(probe.ExternalHLSSubtitles) > 0
 	if !hasSubs {
 		for _, sub := range probe.SubtitleTracks {
 			if sub.IsText {
@@ -263,7 +335,7 @@ func streamDownloadStagedMKV(ctx context.Context, cfg Config, w io.Writer, input
 	stage2Args := []string{
 		"-hide_banner",
 		"-loglevel", "error",
-		"-i", "pipe:0",
+		"-protocol_whitelist", "pipe", "-f", "mov", "-i", "pipe:0",
 		"-map", "0",
 		"-c:v", "copy",
 		"-c:a", "copy",
@@ -271,6 +343,7 @@ func streamDownloadStagedMKV(ctx context.Context, cfg Config, w io.Writer, input
 	if hasSubs {
 		stage2Args = append(stage2Args, "-c:s", "srt")
 	}
+	stage2Args = d.selectedMetadata(stage2Args)
 	stage2Args = append(stage2Args, "-f", "matroska", "pipe:1")
 
 	cmd2 := newProcessGroupCmd(pipeCtx, cfg.FFmpegPath, stage2Args...)

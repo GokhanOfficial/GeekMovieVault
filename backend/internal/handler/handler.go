@@ -85,6 +85,8 @@ type Handler struct {
 	// Opaque track id -> upstream subtitle URL, so that addon URLs, which may carry a
 	// credential, never leave the server.
 	subtitleURLs ttlcache.Cache[string, string]
+	// A signed player URL alone does not grant access to remux another viewer's track.
+	downloadSubtitles ttlcache.Cache[downloadSubtitleKey, downloadSubtitleInfo]
 	// Track id -> converted WebVTT, so that choosing a subtitle again does not download it.
 	subtitleBodies  ttlcache.Cache[string, []byte]
 	subtitleLists   ttlcache.Cache[string, []manifests.SubtitleTrack]
@@ -101,6 +103,7 @@ type Handler struct {
 	// builtRemux is the lazily built ffmpeg session manager. See remuxManager.
 	remuxMu    sync.Mutex
 	builtRemux *remux.Manager
+	downloads  downloadState
 
 	// providerUsage batches the per-provider counters. See usageTracker.
 	providerUsageOnce sync.Once

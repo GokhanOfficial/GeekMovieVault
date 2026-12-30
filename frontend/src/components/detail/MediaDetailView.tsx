@@ -15,7 +15,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useSourceStream } from '../../hooks/useSourceStream'
 import { useStreamToken } from '../../hooks/useStreamToken'
 import { useTrackMemory } from '../../hooks/useTrackMemory'
-import { downloadUrl, playUrl, shareableUrl } from '../../lib/stream'
+import { playUrl, shareableUrl, type DownloadSubtitle } from '../../lib/stream'
 import Ambient from '../layout/Ambient'
 import SourcesPanel from '../media/SourcesPanel'
 import VideoPlayer from '../media/VideoPlayer'
@@ -96,6 +96,11 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
   const [selection, setSelection] = useState<Selection | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [loadedSubtitles, setLoadedSubtitles] = useState<LoadedSubtitles>({ selection: null, tracks: NO_SUBTITLES })
+  const [pickedSubtitle, setPickedSubtitle] = useState<{ selection: Selection; track: DownloadSubtitle } | null>(null)
+  const onExternalSubtitle = useCallback((track: DownloadSubtitle | null) => {
+    setPickedSubtitle(selection && track ? { selection, track } : null)
+  }, [selection])
+  const downloadSubtitle = pickedSubtitle?.selection === selection ? pickedSubtitle.track : undefined
   const [segments, setSegments] = useState<SkipSegment[]>([])
   const [playerFailed, setPlayerFailed] = useState(false)
 
@@ -559,7 +564,8 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
           source={selection.source}
           sourceCount={listMatchesPlaying ? sources.sources.length : 0}
           onChangeSource={() => openSources({ season: selection.season, episode: selection.episode })}
-          downloads={{ mkv: downloadUrl(activeTarget, 'mkv'), mp4: downloadUrl(activeTarget, 'mp4') }}
+          target={activeTarget}
+          downloadSubtitle={downloadSubtitle}
           onCopyLink={() => void copyPlayerLink()}
           copyPending={linkPending}
           linkError={linkError}
@@ -586,6 +592,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
             poster={data.backdrop || data.poster || undefined}
             subtitles={subtitles}
             subtitlesSettled={subtitlesSettled}
+            onExternalSubtitle={onExternalSubtitle}
             tracks={trackSetup}
             segments={segments}
             initialTime={resumeInitialTime}
@@ -650,6 +657,7 @@ export default function MediaDetailView({ data, type, wantedSeason, wantedEpisod
             state={sources}
             signedIn={signedIn}
             activeSourceId={selection && sameTarget(selection, pending) ? selection.source.id : null}
+            downloadSubtitle={selection && sameTarget(selection, pending) ? downloadSubtitle : undefined}
             target={{ mediaId: data.id, type, season: pending.season, episode: pending.episode }}
             onSelect={handleSelectSource}
             onRetry={() => startStream(pending)}

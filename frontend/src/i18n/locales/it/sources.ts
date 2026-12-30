@@ -8,6 +8,11 @@ export default {
   timedOutNamed: 'I provider non hanno risposto in tempo ({providers}). Riprova.',
   partial: 'Alcuni provider non hanno risposto in tempo. Riprova per trovare più fonti.',
   partialNamed: 'Alcuni provider non hanno risposto in tempo ({providers}). Riprova per trovare più fonti.',
+  download: {
+    preparing: 'Preparazione del download…',
+    includesSubtitle: 'Il file includerà i sottotitoli esterni selezionati. Potrai attivarli o disattivarli.',
+    without: 'Scarica senza sottotitoli',
+  },
   stream: {
     failed: 'Impossibile caricare le fonti. Riprova.',
     failedLater: 'Impossibile caricare le fonti. Riprova tra qualche minuto.',

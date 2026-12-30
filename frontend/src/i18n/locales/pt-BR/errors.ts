@@ -57,6 +57,7 @@ export default {
   cross_origin_rejected: 'Solicitação recusada porque veio de outro site.',
 
   // Downloads, episodes, favourites and genres.
+  download_subtitle_failed: 'Não foi possível adicionar as legendas externas selecionadas ao arquivo.',
   download_start_failed: 'Não foi possível iniciar o download. Tente outra fonte ou formato.',
   episode_pair_required: 'Temporada e episódio devem ser informados juntos.',
   episode_unavailable: 'Episódio não encontrado ou ainda não lançado.',
